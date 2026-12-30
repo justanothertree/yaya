@@ -1,5 +1,6 @@
 import { Component, type ReactNode } from 'react'
 import { PageLoadError, retryLazyPages, type LoadFailure } from './lazyRetry'
+import { startOver, wouldAsk } from './startOver'
 
 /**
  * What a visitor sees when something below here throws.
@@ -19,6 +20,12 @@ import { PageLoadError, retryLazyPages, type LoadFailure } from './lazyRetry'
  * all (see lazyRetry: the browser holds the failure against that url for the life of the page), so
  * that case gets a refresh button and no false promise. A page that failed because the network
  * dropped genuinely can be retried, so that one gets both.
+ *
+ * ⚠️ AND WHERE NOTHING CAN BE LOST, IT PRESSES THAT REFRESH ITSELF, ONCE. Somebody who has only
+ * just opened the page, and done nothing on it, is asked to press a button for no reason they
+ * could guess. `mayStartOver` is the shell saying so (App, by useJustArrived), and no editor on the
+ * page may object either. Anybody in the middle of something keeps the card and decides for
+ * themselves. startOver.ts holds the "once".
  */
 
 type Props = {
@@ -27,8 +34,19 @@ type Props = {
   resetKey?: string | number
   /** True for the boundary inside the shell, where a call may still be running above it. */
   scoped?: boolean
+  /** Has nobody done anything here yet that loading the page again would take? Unsaid is no. */
+  mayStartOver?: () => boolean
 }
-type State = { error: unknown; had: boolean }
+type State = { error: unknown; had: boolean; over: 'going' | 'tried' | null }
+
+/** ⚠️ A reload can be stopped, by the browser's own Stop button or a dead connection, and the page
+    is then still here with nothing on it to press. After this long the card comes back. */
+const GIVE_UP_MS = 10_000
+
+const STILL_NOT = {
+  title: "That page still isn't loading",
+  detail: 'The site has already loaded itself again once. Give it a few minutes, then refresh.',
+}
 
 const WORDING: Record<LoadFailure | 'unknown', { title: string; detail: string }> = {
   gone: {
@@ -51,7 +69,8 @@ const WORDING: Record<LoadFailure | 'unknown', { title: string; detail: string }
 }
 
 export class ErrorBoundary extends Component<Props, State> {
-  state: State = { error: null, had: false }
+  state: State = { error: null, had: false, over: null }
+  private waiting = 0
 
   static getDerivedStateFromError(error: unknown) {
     return { error, had: true }
@@ -59,6 +78,17 @@ export class ErrorBoundary extends Component<Props, State> {
 
   componentDidCatch(error: unknown) {
     console.error('App error:', error)
+    if (!(error instanceof PageLoadError) || error.reason !== 'gone') return
+    if (!this.props.mayStartOver?.() || wouldAsk()) return
+    const over = startOver()
+    if (over === 'no') return
+    this.setState({ over })
+    if (over === 'going')
+      this.waiting = window.setTimeout(() => this.setState({ over: null }), GIVE_UP_MS)
+  }
+
+  componentWillUnmount() {
+    window.clearTimeout(this.waiting)
   }
 
   componentDidUpdate(prev: Props) {
@@ -66,7 +96,10 @@ export class ErrorBoundary extends Component<Props, State> {
   }
 
   /** Navigating away: the next page's chunk is its own, so nothing needs re-fetching. */
-  clear = () => this.setState({ error: null, had: false })
+  clear = () => {
+    window.clearTimeout(this.waiting)
+    this.setState({ error: null, had: false, over: null })
+  }
 
   /**
    * The button. Unlike a navigation reset this DISCARDS the failed page load first, because React
@@ -80,9 +113,15 @@ export class ErrorBoundary extends Component<Props, State> {
 
   render() {
     if (!this.state.had) return this.props.children
+    if (this.state.over === 'going')
+      return (
+        <p className="container muted" role="status">
+          Getting the latest version…
+        </p>
+      )
 
     const reason = this.state.error instanceof PageLoadError ? this.state.error.reason : 'unknown'
-    const { title, detail } = WORDING[reason]
+    const { title, detail } = this.state.over === 'tried' ? STILL_NOT : WORDING[reason]
     /* a chunk that is genuinely gone needs new html — offering a retry would be a button that
        cannot succeed */
     const canRetry = reason !== 'gone'
@@ -93,9 +132,7 @@ export class ErrorBoundary extends Component<Props, State> {
           <h2>{title}</h2>
           <p className="muted">{detail}</p>
           {this.props.scoped && (
-            <p className="muted">
-              A call or the music is still going. Refreshing is what would stop it.
-            </p>
+            <p className="muted">If a call or music is going, refreshing stops it.</p>
           )}
           <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
             {canRetry && (

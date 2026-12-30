@@ -113,6 +113,89 @@
            that either (24 Dec 2026), so the page is left exactly as it was. */
       }
     </script>
+    <!--
+      ⚠️ WHEN THE SITE'S OWN FIRST SCRIPT IS GONE, NOTHING ELSE CAN SAY SO. A deploy replaces every
+      file on the host, and a browser may keep its copy of this page for ten minutes, so somebody
+      back inside that time could be handed a page asking for a script that is no longer there: a
+      blank screen until they reloaded (seen in three browsers, 30 Dec 2026). This loads the page
+      again, once, by itself. If that does not help, it says so and gives them a button.
+
+      ⚠️ IT ASKS WHETHER THE FILE IS REALLY GONE, because the browser says "failed" for one that is
+      only on its way when somebody leaves or presses Stop: Firefox of the script and the styles,
+      Chrome of the styles after Stop. Reloading for that took people back from wherever they had
+      just asked to go (found in review, 30 Dec 2026).
+
+      ⚠️ "ONCE" HAS TWO LOCKS: a mark in this tab's storage, and never from a page that is itself a
+      reload. src/startOver.ts does the same for a missing room, by the same mark, and says why;
+      src/site/landing.meta.test.ts runs the two side by side.
+
+      ⚠️ ONLY THIS SITE'S OWN FILES, AND ONLY BEFORE THE APP IS UP. An ad blocker stops the visitor
+      counter at the foot of this page on every visit, and once the app has drawn anything there
+      may be something open to lose. (With only the styles gone the app can come up while this is
+      asking. It still goes then, unless somebody has already pressed something.) A preload that
+      fails is left to the script that wanted it.
+    -->
+    <script>
+      ;(function () {
+        var going = false
+        var used = false
+        function root() {
+          return document.getElementById('root')
+        }
+        function up() {
+          return !!(root() && root().firstChild)
+        }
+        function press() {
+          used = true
+        }
+        window.addEventListener(
+          'error',
+          function (e) {
+            var el = e.target
+            var file = String(el.src || el.href)
+            if (file.indexOf(location.origin + '/assets/') !== 0) return
+            if ((el.rel && el.rel !== 'stylesheet') || up()) return
+            function say() {
+              /* with only the styles missing the page can still be read */
+              if (going || el.rel || !root() || up()) return
+              root().innerHTML =
+                '<div role="alert" style="max-width:40rem;margin:0 auto;padding:2.5rem 1.25rem;font:1rem/1.6 system-ui,sans-serif">' +
+                '<h1 style="font-size:1.6rem;line-height:1.2">This page did not load.</h1>' +
+                '<p>The site may have just been updated, or the connection dropped. Loading it again usually fixes it.</p>' +
+                '<button type="button" class="btn" style="font:inherit;min-height:44px;padding:0.5rem 1.1rem" onclick="location.reload()">Load it again</button></div>'
+            }
+            window.addEventListener('pointerdown', press, true)
+            window.addEventListener('keydown', press, true)
+            window.addEventListener('click', press, true)
+            fetch(file, { method: 'HEAD', cache: 'no-store' })
+              .then(function (r) {
+                /* a host may answer for a missing file with a page, so the kind is asked too */
+                if (r.ok && /script|css/.test(r.headers.get('content-type'))) return say()
+                var key = 'yaya.startover.v1'
+                var app = document.querySelector('script[type="module"][src^="/assets/"]')
+                var build = app.getAttribute('src')
+                var last = JSON.parse(sessionStorage.getItem(key))
+                var load = performance.getEntriesByType('navigation')[0]
+                if (
+                  going ||
+                  (load && load.type === 'reload') ||
+                  !(!last || (last.build !== build && Date.now() - last.at > 600000)) ||
+                  (up() && used)
+                )
+                  return say()
+                sessionStorage.setItem(key, JSON.stringify({ build: build, at: Date.now() }))
+                going = true
+                location.reload()
+              })
+              /* no connection, or it could not remember having reloaded, so it does not */
+              .catch(say)
+            /* a connection that takes the question and never answers */
+            setTimeout(say, 8000)
+          },
+          true,
+        )
+      })()
+    </script>
     <!-- ⚠️ WHO THIS IS, FOR A MACHINE, AND NOTHING THE PAGE DOES NOT ALREADY SAY. A name, this
          address, and the two profiles the hero links to. No job title and no skills list: those
          would be claims made where no visitor can see them, which is the opposite of what the

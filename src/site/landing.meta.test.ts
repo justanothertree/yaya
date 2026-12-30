@@ -10,6 +10,7 @@ import sitemap from '../../public/sitemap.xml?raw'
 import appSource from '../App.tsx?raw'
 import { site } from '../config/site'
 import siteCss from '../index.css?raw'
+import { AGAIN_AFTER, mayStartOver, START_OVER_KEY, type Mark } from '../startOver'
 import { HOME } from './homeContent'
 
 /**
@@ -124,6 +125,11 @@ describe('index.html: what a visitor is promised before they arrive', () => {
   })
 })
 
+/** the page's own small scripts, in the order they run: the theme, then the way back */
+const early = [
+  ...html.slice(0, html.indexOf('<body')).matchAll(/<script>([\s\S]*?)<\/script>/g),
+].map((m) => m[1])
+
 describe('index.html: the theme, named before the first paint', () => {
   /* ⚠️ THE SAME RULE IN TWO FILES, SO ONE OF THEM IS ASKED WHAT THE OTHER SAYS. The stylesheet
      reaches a browser before the app does and draws the dark theme when none is named, so a
@@ -131,9 +137,6 @@ describe('index.html: the theme, named before the first paint', () => {
      page, 24 Dec 2026). The script in the head names the theme early by the app's rule. A copy
      kept in step by a comment is a copy that drifts: the app's rule is read out of App.tsx here
      and run beside the script, and the two have to agree for every visitor there is. */
-  const head = html.slice(0, html.indexOf('<body'))
-  const early = [...head.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1])
-
   /** what the app's `theme` state starts as: its own initialiser, lifted out of the source */
   const appRule = (() => {
     const found = /useState<'light' \| 'dark' \| 'alt'>\(\(\) => \{([\s\S]*?)\n {2}\}\)/.exec(
@@ -210,8 +213,9 @@ describe('index.html: the theme, named before the first paint', () => {
     for (const system of ['light', 'dark', 'unknown'] as const)
       for (const own of [null, '0', '1']) visitors.push({ saved, system, own })
 
-  it('is one small script in the head, ahead of the app', () => {
-    expect(early.length).toBe(1)
+  it('is the first of two small scripts in the head, ahead of the app', () => {
+    expect(early.length).toBe(2)
+    expect(early[0]).toContain("setAttribute('data-theme'")
     /* small enough to sit in the page itself: it holds up the first paint while it runs. (1,055
        characters on 25 Dec 2026, a third of them for the size of the text.) */
     expect(early[0].length).toBeLessThan(1200)
@@ -386,6 +390,344 @@ describe('index.html: the theme, named before the first paint', () => {
       expect(b.style).toEqual({})
       expect(b.bar).toEqual({ content: '#0b0f19' })
     }
+  })
+})
+
+describe('index.html: when the page’s own first script is gone', () => {
+  /* ⚠️ THE THINGS THIS MUST NEVER DO ARE GO ROUND AND ROUND, TAKE AWAY A PAGE SOMEBODY IS USING,
+     AND TAKE BACK SOMEBODY WHO IS LEAVING. So the script is run here in a tab that can be loaded again: `reload()` below makes the
+     next page the way a browser does, with the same storage and a navigation that says so. */
+  const SITE = 'https://evancook.dev'
+  const NOW = 1_800_000_000_000
+
+  type Tab = {
+    /** what this page says its first script is, or null for a page with none */
+    build: string | null
+    /** the mark left in this tab, if any */
+    mark?: Mark | null
+    /** how the page was reached */
+    by?: 'navigate' | 'reload' | 'back_forward'
+    /** what the host says when it is asked about the file; unsaid, that it is gone */
+    host?: 'gone' | 'there' | 'a page instead' | 'busy' | 'no answer' | 'offline'
+    refuses?: boolean
+    now?: number
+    /** has the app drawn anything */
+    up?: boolean
+  }
+
+  /** one page load, and what became of it */
+  function page(t: Tab) {
+    const store = new Map<string, string>()
+    if (t.mark) store.set(START_OVER_KEY, JSON.stringify(t.mark))
+    let up = t.up ?? false
+    const root = {
+      innerHTML: '',
+      get firstChild() {
+        return up || root.innerHTML ? {} : null
+      },
+    }
+    const heard: Array<[string, (e: unknown) => void]> = []
+    const seen: string[] = []
+    const asked: Array<[string, unknown]> = []
+    const later: Array<() => void> = []
+    const answer = (file: string) => {
+      const kind = file.endsWith('.css') ? 'text/css; charset=utf-8' : 'application/javascript'
+      const says = (status: number, type: string) =>
+        Promise.resolve(new Response(null, { status, headers: { 'content-type': type } }))
+      switch (t.host ?? 'gone') {
+        case 'gone':
+          return says(404, 'text/html')
+        case 'there':
+          return says(200, kind)
+        case 'a page instead':
+          return says(200, 'text/html')
+        case 'busy':
+          return says(503, 'text/plain')
+        case 'no answer':
+          return new Promise<Response>(() => {})
+        case 'offline':
+          return Promise.reject(new TypeError('Failed to fetch'))
+      }
+    }
+    const fakes = {
+      window: {
+        addEventListener: (type: string, fn: (e: unknown) => void, capture: boolean) => {
+          /* an element's own error does not bubble: heard on the way down, or not at all */
+          if (capture === true) heard.push([type, fn])
+        },
+      },
+      fetch: (file: string, how: unknown) => {
+        asked.push([file, how])
+        return answer(file)
+      },
+      setTimeout: (fn: () => void) => void later.push(fn),
+      document: {
+        getElementById: (id: string) => (id === 'root' ? root : null),
+        querySelector: () => (t.build === null ? null : { getAttribute: () => t.build }),
+      },
+      location: { origin: SITE, reload: () => void seen.push('reload') },
+      sessionStorage: {
+        getItem: (k: string) => {
+          if (t.refuses) throw new Error('The operation is insecure.')
+          return store.get(k) ?? null
+        },
+        setItem: (k: string, v: string) => {
+          if (t.refuses) throw new Error('The operation is insecure.')
+          seen.push('mark')
+          store.set(k, v)
+        },
+      },
+      performance: { getEntriesByType: () => [{ type: t.by ?? 'navigate' }] },
+      Date: { now: () => t.now ?? NOW },
+    }
+    new Function(...Object.keys(fakes), early[1])(...Object.values(fakes))
+    const send = (type: string, e: unknown) =>
+      [...heard].filter(([t]) => t === type).forEach(([, fn]) => fn(e))
+    return {
+      root,
+      seen,
+      store,
+      asked,
+      /** a file fails, and whatever is asked about it is answered */
+      fail: async (target: object) => {
+        send('error', { target })
+        await new Promise((r) => setTimeout(r, 0))
+      },
+      press: (type: string) => send(type, {}),
+      /** the app draws itself */
+      rise: () => void (up = true),
+      /** the time runs out for a question nobody answered */
+      wait: () => later.forEach((fn) => fn()),
+    }
+  }
+
+  const script = (src: string) => ({ src: SITE + src })
+  const link = (rel: string, href: string) => ({ rel, href: SITE + href })
+  const OLD = '/assets/index-aaaaaaaa.js'
+  const NEW = '/assets/index-bbbbbbbb.js'
+
+  it('is small, and in place before anything it listens for', () => {
+    expect(early[1]).toContain('location.reload()')
+    /* it is in the way of the first paint, as the theme's is. (2,857 characters, 30 Dec 2026, a
+       quarter of them the spaces it is laid out with.) */
+    expect(early[1].length).toBeLessThan(3000)
+    const at = html.indexOf(early[1])
+    expect(at).toBeLessThan(html.indexOf('</head>'))
+    expect(at).toBeLessThan(html.indexOf('<script type="module"'))
+  })
+
+  it('loads the page again, once, and writes that down first', async () => {
+    const p = page({ build: OLD })
+    await p.fail(script(OLD))
+    expect(p.seen).toEqual(['mark', 'reload'])
+    expect(JSON.parse(p.store.get(START_OVER_KEY)!)).toEqual({ build: OLD, at: NOW })
+    /* one question, about that file, asked past the browser's own copy, with nothing sent */
+    expect(p.asked).toEqual([[SITE + OLD, { method: 'HEAD', cache: 'no-store' }]])
+    /* the rest of the page's files going missing behind it change nothing */
+    await p.fail(script(OLD))
+    await p.fail(link('stylesheet', '/assets/index-cccccccc.css'))
+    p.wait()
+    expect(p.seen).toEqual(['mark', 'reload'])
+    expect(p.root.innerHTML).toBe('')
+  })
+
+  it('does it for the styles too, which can go missing on their own', async () => {
+    const p = page({ build: OLD })
+    await p.fail(link('stylesheet', '/assets/index-cccccccc.css'))
+    expect(p.seen).toEqual(['mark', 'reload'])
+    expect(p.asked[0][0]).toBe(SITE + '/assets/index-cccccccc.css')
+  })
+
+  it('goes once when both are missing, and both answers are on their way together', async () => {
+    const p = page({ build: OLD })
+    await Promise.all([
+      p.fail(link('stylesheet', '/assets/index-cccccccc.css')),
+      p.fail(script(OLD)),
+    ])
+    p.wait()
+    expect(p.seen).toEqual(['mark', 'reload'])
+    expect(p.root.innerHTML).toBe('')
+  })
+
+  it('does not take back somebody who is leaving, or who pressed Stop', async () => {
+    /* ⚠️ THE FILE IS WHERE IT WAS. Firefox reports a script it was still fetching as failed when
+       the page is left, and an earlier version of this reloaded for it, in place of the page they
+       had asked for (found in review, 30 Dec 2026). The words are for whoever pressed Stop. */
+    const p = page({ build: OLD, host: 'there' })
+    await p.fail(script(OLD))
+    expect(p.root.innerHTML).toContain('This page did not load.')
+    p.wait()
+    expect(p.seen).toEqual([])
+    const plain = page({ build: OLD, host: 'there' })
+    await plain.fail(link('stylesheet', '/assets/index-cccccccc.css'))
+    plain.wait()
+    expect(plain.seen).toEqual([])
+    expect(plain.root.innerHTML).toBe('')
+  })
+
+  it('takes any answer that is not the file for a missing one', async () => {
+    for (const host of ['a page instead', 'busy'] as const) {
+      const p = page({ build: OLD, host })
+      await p.fail(script(OLD))
+      expect(p.seen, host).toEqual(['mark', 'reload'])
+    }
+  })
+
+  it('says so when nobody answers, and does not wait for ever', async () => {
+    const p = page({ build: OLD, host: 'no answer' })
+    await p.fail(script(OLD))
+    expect(p.root.innerHTML).toBe('')
+    p.wait()
+    expect(p.root.innerHTML).toContain('This page did not load.')
+    expect(p.seen).toEqual([])
+  })
+
+  it('leaves the app alone when it came up without its styles and somebody has begun', async () => {
+    /* the styles alone do not stop the app from starting while the question is out */
+    for (const [hand, goes] of [
+      [null, true],
+      ['pointerdown', false],
+      ['keydown', false],
+      /* all that Firefox passes on of a press made through a screen reader */
+      ['click', false],
+    ] as const) {
+      const p = page({ build: OLD })
+      const answered = p.fail(link('stylesheet', '/assets/index-cccccccc.css'))
+      p.rise()
+      if (hand) p.press(hand)
+      await answered
+      p.wait()
+      expect(p.seen, String(hand)).toEqual(goes ? ['mark', 'reload'] : [])
+      expect(p.root.innerHTML, String(hand)).toBe('')
+    }
+  })
+
+  it('says so, with a button, when that did not help', async () => {
+    const p = page({ build: OLD, mark: { build: OLD, at: NOW - 300 }, by: 'reload' })
+    await p.fail(script(OLD))
+    expect(p.seen).toEqual([])
+    expect(text(p.root.innerHTML)).toBe(
+      'This page did not load. The site may have just been updated, or the connection dropped. ' +
+        'Loading it again usually fixes it. Load it again',
+    )
+    expect(p.root.innerHTML).toMatch(/role="alert"/)
+    expect(p.root.innerHTML).toMatch(/<button type="button"[^>]*min-height:44px[^>]*reload\(\)/)
+    /* and leaves a page that is only unstyled alone: it can still be read */
+    const plain = page({ build: OLD, mark: { build: OLD, at: NOW - 300 }, by: 'reload' })
+    await plain.fail(link('stylesheet', '/assets/index-cccccccc.css'))
+    expect(plain.seen).toEqual([])
+    expect(plain.root.innerHTML).toBe('')
+  })
+
+  describe('can never go round and round', () => {
+    /** keep loading a page whose first script is always missing, until it stops by itself */
+    const loadUntilStill = async (over: (n: number, mark: Mark | null) => Tab) => {
+      let mark: Mark | null = null
+      for (let n = 1; n <= 20; n++) {
+        const tab = over(n, mark)
+        const p = page({ by: n === 1 ? 'navigate' : 'reload', mark, ...tab })
+        await p.fail(script(tab.build ?? OLD))
+        if (!p.seen.includes('reload')) return { loads: n, said: p.root.innerHTML !== '' }
+        mark = JSON.parse(p.store.get(START_OVER_KEY) ?? 'null') as Mark | null
+      }
+      return { loads: Infinity, said: false }
+    }
+
+    it('when the script is gone for good', async () => {
+      expect(await loadUntilStill(() => ({ build: OLD }))).toEqual({ loads: 2, said: true })
+    })
+
+    it('when the host hands out two builds by turns, both of them broken', async () => {
+      expect(await loadUntilStill((n) => ({ build: n % 2 ? OLD : NEW }))).toEqual({
+        loads: 2,
+        said: true,
+      })
+    })
+
+    it('with only the mark to stop it: a browser that never says "reload"', async () => {
+      const deaf = { by: 'navigate' as const }
+      expect(await loadUntilStill(() => ({ build: OLD, ...deaf }))).toEqual({
+        loads: 2,
+        said: true,
+      })
+      expect(await loadUntilStill((n) => ({ build: n % 2 ? OLD : NEW, ...deaf }))).toEqual({
+        loads: 2,
+        said: true,
+      })
+    })
+
+    it('with only the browser’s word to stop it: storage that takes the mark and forgets it', async () => {
+      expect(await loadUntilStill(() => ({ build: OLD, mark: null }))).toEqual({
+        loads: 2,
+        said: true,
+      })
+    })
+
+    it('when storage refuses: it says so at once, and does not reload', async () => {
+      expect(await loadUntilStill(() => ({ build: OLD, refuses: true }))).toEqual({
+        loads: 1,
+        said: true,
+      })
+    })
+  })
+
+  it('does not reload somebody who is offline, or a page whose first script it cannot name', async () => {
+    for (const t of [{ build: OLD, host: 'offline' as const }, { build: null }]) {
+      const p = page(t)
+      await p.fail(script(OLD))
+      expect(p.seen, JSON.stringify(t)).toEqual([])
+      expect(p.root.innerHTML, JSON.stringify(t)).not.toBe('')
+    }
+  })
+
+  it('takes no notice of anything else that fails', async () => {
+    /* the visitor counter is the one that matters: an ad blocker stops it on every visit */
+    const [counter] = tags('script').filter((s) => s.src?.startsWith('https://'))
+    expect(counter.src).toMatch(/cloudflareinsights/)
+    for (const [what, target] of [
+      ['the visitor counter', { src: counter.src }],
+      ['a preload', link('modulepreload', '/assets/react-dddddddd.js')],
+      ['the icon', link('icon', '/icon.svg')],
+      ['an error in a script, which arrives with the window as its target', {}],
+      ['a picture in the page, with an address that is not text', { href: { baseVal: '/x' } }],
+    ] as const) {
+      const p = page({ build: OLD })
+      await p.fail(target)
+      expect(p.asked, what).toEqual([])
+      expect(p.seen, what).toEqual([])
+      expect(p.root.innerHTML, what).toBe('')
+    }
+  })
+
+  it('and none at all once the app is up: there may be something open', async () => {
+    const p = page({ build: OLD, up: true })
+    await p.fail(script('/assets/PaintRoom-eeeeeeee.js'))
+    await p.fail(link('stylesheet', '/assets/PaintRoom-eeeeeeee.css'))
+    expect(p.asked).toEqual([])
+    expect(p.seen).toEqual([])
+    expect(p.root.innerHTML).toBe('')
+  })
+
+  it('keeps the same mark by the same rule as the app does for a missing room', async () => {
+    /* ⚠️ TWO COPIES OF ONE RULE, SO THEY ARE RUN SIDE BY SIDE. One is in the page and one is in
+       src/startOver.ts, and if they disagreed the two recoveries could take turns: the page
+       reloads for its script, the app for its room, and neither remembers the other. */
+    const ages = [-AGAIN_AFTER, 0, 1, AGAIN_AFTER - 1, AGAIN_AFTER, AGAIN_AFTER + 1, 1e12]
+    const marks: Array<Mark | null> = [null]
+    for (const build of [OLD, NEW]) for (const age of ages) marks.push({ build, at: NOW - age })
+    const goes = { yes: 0, no: 0 }
+    for (const mark of marks) {
+      const p = page({ build: OLD, mark })
+      await p.fail(script(OLD))
+      const went = p.seen.includes('reload')
+      expect(went, JSON.stringify(mark)).toBe(mayStartOver(mark, OLD, NOW))
+      goes[went ? 'yes' : 'no']++
+    }
+    /* said outright, so the two cannot be wrong together: no mark at all, and another build's
+       from more than ten minutes ago (two of the seven ages) */
+    expect(goes).toEqual({ yes: 3, no: 12 })
+    expect(AGAIN_AFTER).toBe(10 * 60 * 1000)
+    expect(early[1]).toContain(`'${START_OVER_KEY}'`)
   })
 })
 
