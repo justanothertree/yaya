@@ -56,9 +56,9 @@ export const isParkAudience = (s: unknown): s is ParkAudience =>
 export const parkLink = (host: string): string =>
   `${location.origin}${location.pathname}#games?play=park&park=${encodeURIComponent(host)}`
 
-/** Whose park this page was opened for, if any. Loose on purpose: it is only ever a username. */
-export function parkFromHash(): string | null {
-  const m = (window.location.hash || '').match(/[?&]park=([^&]+)/)
+/** Whose park a hash was opened for, if any. Loose on purpose: it is only ever a username. */
+export function parkFromHash(hash: string): string | null {
+  const m = hash.match(/[?&]park=([^&]+)/)
   if (!m) return null
   try {
     return decodeURIComponent(m[1]).trim().slice(0, 40) || null

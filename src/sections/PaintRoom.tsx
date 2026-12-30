@@ -115,6 +115,7 @@ import { keptNoteMs, madeNote, stampNext, type Note } from '../pets/madeNote'
 import { PaintNote, StampDoor } from '../pets/PaintNote'
 import { subscribeWins, winsWith } from '../park/records'
 import { backIfSent, type Errand } from '../pets/errand'
+import { errandEnds, MINIONS_AT } from '../nav/places'
 import {
   PART_DOES,
   PART_WORDS,
@@ -2223,8 +2224,13 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
    * asked to be sent to the games room when they are done, and sending them would be worse than
    * the walk. The outward journey is what earns the return one, which is why this is a ref set on
    * arrival rather than a setting.
+   *
+   * ⚠️ AND SOMEBODY A GAME SENT GOES BACK TO THAT GAME, with the friend's scrap or park they were
+   * on their way to still in the address. `errandTo` is read with the errand, because the bar may
+   * say anything by the time it is finished — see errandEnds.
    */
   const errand = useRef<Errand | null>(null)
+  const errandTo = useRef<`#${string}`>(MINIONS_AT)
   useEffect(() => {
     const q = new URLSearchParams(window.location.hash.split('?')[1] ?? '')
     const make = q.get('make')
@@ -2233,6 +2239,7 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
       setMaking(true)
     } else if (make === 'minion') {
       errand.current = 'minion'
+      errandTo.current = errandEnds(window.location.hash)
       startPetWizard()
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -2302,7 +2309,7 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
   }, [petAsk])
 
   /**
-   * Back to the minions room, once, if that is where the errand started — see errand.ts.
+   * Back to the games room, once, if that is where the errand started — see errand.ts.
    *
    * ⚠️ ASKED FOR WITH THE SAVE, TAKEN AFTER ITS COMMIT. The return tells App at once (goHere), and
    * App answers by moving `active`, which off the canvas deletes this room. Called straight from
@@ -2316,7 +2323,7 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
    */
   const [wayBack, setWayBack] = useState<{ from: Errand } | null>(null)
   useEffect(() => {
-    if (wayBack) backIfSent(errand, wayBack.from)
+    if (wayBack) backIfSent(errand, wayBack.from, errandTo.current)
   }, [wayBack])
   const goBackIfSent = (from: Errand) => setWayBack({ from })
 

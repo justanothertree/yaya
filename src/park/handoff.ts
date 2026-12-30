@@ -22,9 +22,10 @@ export type SaveDoor = { label: string; to: `#${string}` }
 /**
  * The door beside "Kept …" in the map maker, for a map that landed in THIS browser.
  *
- * ⚠️ WITH NO MINION THE PARK DRAWS NOTHING AT ALL — the room has nobody to walk in as, so it
- * renders empty under the Games bar. A door there would be a press that lands on a blank page, so
- * it says what is missing and leads to the room where one is made.
+ * ⚠️ WITH NO MINION THERE IS NO GATE TO LEAD TO — nobody to walk in as, so the games room says to
+ * make one first (NeedsMinion) where the park would be. A door that promised the park and opened
+ * on that would be a press that did not do what it said, so this one says what is missing and
+ * leads to the room where one is made.
  */
 export const exploreNext = (map: string, minions: number): SaveDoor =>
   minions > 0
@@ -125,11 +126,13 @@ function hearDoors(): void {
  * again with nothing pressed in between is the gate as anybody walking up to it finds it.
  *
  * ⚠️ AND NOT UNTIL THERE IS SOMEBODY TO WALK IN AS. With no minions the park draws nothing at all,
- * so there is no gate, and a room that took the door then would spend it on a blank page. That is
- * a real moment and not only an empty browser: signed in on a new device, the park can open before
+ * so there is no gate, and a room that took the door then would spend it on nobody. That is a real
+ * moment and not only an empty browser: signed in on a new device, the park can be asked for before
  * the account's minions have arrived (App starts the library sync after sign-in is confirmed), and
  * the link that named one of them chose nobody. They arrive together — library/cloud.ts adopts
- * every row in one go — so the first render with any of them is the render with all of them.
+ * every row in one go — so the first render with any of them is the render with all of them. The
+ * games room does not mount the park until then either (NeedsMinion stands in for it); this is the
+ * floor under that, for whoever mounts it next.
  *
  * ⚠️ A LAYOUT EFFECT, so the gate is never painted with the newest minion chosen and then
  * corrected a frame later. And the room's latest state through a ref, so the gate is bound once

@@ -2981,7 +2981,8 @@ it also changes the Tab order, which is why it was not done without asking.
 When the errand is done Paint takes them to Minions, and the map maker's closing button reads "✓
 Done — back to Minions". For a visitor from the front door that is the right room, since what
 they made is in it, and the wrong word, since they have never been. Paint is not this work's to
-edit. **Proposed:** "✓ Done — see it in Minions".
+edit. **Proposed:** "✓ Done — see it in Minions". (Since section 91, somebody a game sent to make a
+minion is taken back to that game. The front door's own doors still end at Minions.)
 
 **43l, when the pictures do not arrive.** The creatures and the park's ground are fetched on their
 own now (`docs/2026-12-22-landing-front-door.md` has why and what it saves). If that fetch fails,
@@ -3503,9 +3504,9 @@ except where one of them says so:
   Firefox on a wide window is the exception, from a room no taller than the window.
 - **On a phone, Home in the bottom bar does nothing when the front page is already open and scrolled
   down.** The name at the top left does go to the top.
-- **A link to somebody's park, or to a fight, opens an empty room for anybody with no minion.**
-  There is one button, "← Minions", and not a word about why (`src/park/ParkRoom.tsx`,
-  `src/pets/PetFight.tsx`). These are the links members send their friends.
+- **A link to somebody's park, or to a fight, opened an empty room for anybody with no minion.**
+  There was one button, "← Minions", and not a word about why. These are the links members send
+  their friends. Fixed 30 Dec 2026: it says to make a minion first (section 91).
 - The first row of Settings says "Sign in" and "or claim your name", and the room it opens has no
   way to claim one.
 - From the dark theme, the other rooms print near-white words on white paper.
@@ -6308,3 +6309,84 @@ Defaults taken, each easy to change:
 
 **Not checked:** Firefox, Safari and a real phone. The same rules should hold there, but nothing here
 can run them.
+
+---
+
+## 91. "Make a minion first" in the park, a scrap and the playground (30 Dec 2026)
+
+You asked for this on `fix/park-without-a-minion`. Numbered 91: 86 to 90 are other branches of the
+same night.
+
+**What was wrong.** A link to the park, a friend's park or a friend's scrap showed one button,
+"← Minions", and nothing else to anybody with no minion. The playground showed an empty stage and a
+list of keys with nobody to walk. The Minions page hides its game buttons until you have a minion,
+so only a link reached this, and these are the links members send their friends.
+
+**What it does now.** All of them say "Make a minion first" and what a minion is, with a "🐾 Make a
+minion" button. If you are signed out there is a "Sign in" button too, and a line saying whether that
+game needs an account. The button opens the minion maker in Paint, and saving brings you back to the
+link you came by, with the friend's scrap code or park still in it. As soon as you have a minion the
+real room opens in the same place.
+
+On the canvas the Games window stays open beside Paint, so the minion can also be made there by hand,
+or through a Paint window that was already open. The friend's scrap or park still opens, whichever
+way it was made.
+
+A member on a new device has no minions for a moment, because they come down with the account. They
+see "Looking for your minions…" and then the game. If the account cannot be read it says "Couldn't
+load your minions" and to reload the page. A second member signing in on the same tab is told the
+same, because only the first account of a page load is read, and a reload reads theirs.
+
+**Found on the way.** On a screen 760px tall or less, which is most phones with the browser's bars
+showing, the site hides the heading of every card, because it normally only repeats the tab's name.
+Here the heading is the message, so this one is kept (`.is-message` in `src/index.css`).
+
+Defaults taken, each easy to change:
+
+- **91a. The playground gets the message too.** You named the park and a fight link. It was the same
+  dead end. The other choice is to leave its empty stage.
+- **91b. "The park needs an account too" is said before anybody draws.** Accounts are by invitation,
+  so the other choice is somebody making a creature for the park and only then reading "Members
+  only". A scrap on your own and the playground need no account, and say nothing about one.
+- **91c. The button goes straight to the minion maker**, not to the Minions page. A member with a
+  drawing already kept could adopt it faster, and "← Minions" above the message leads there.
+- **91d. Saving the minion goes back to the link.** The other choice is Minions, as for every other
+  errand, and opening the link again by hand. It goes back only when everything was kept. If the
+  picture was refused, Paint stays open with the reason, as before.
+- **91e. "Make a minion" stays on the page while it says "Looking for your minions…".** With an
+  expired sign-in and no network the account is never asked, and a page that only waited would wait
+  for good.
+- **91f. "Couldn't load your minions" has no Retry button.** The account is read once per page load,
+  so a retry has to reload the page, and on the canvas that would end a call or a game in another
+  window. It says to reload and leaves it to you.
+- **91g. After signing in you still land on Feed** (30a), so somebody who followed a friend's link is
+  told to sign in and then open it again. Should signing in go back to the link instead?
+- **91h. "Couldn't load your minions" has no "Make a minion" button either.** The account keeps one
+  minion of each name and the newest one wins, so somebody who made a new Rex there would replace the
+  Rex the page could not see. "← Minions" above it still leads to making one.
+
+**Not checked:** two real accounts meeting in a scrap or a park by this road, a real phone, and
+Firefox or Safari. The signed-in half was driven with a pretend account in the browser, not a real
+one.
+
+**Left as they are:**
+
+- **A minion made while the account could not be read replaces the account's own of the same name.**
+  The message no longer asks for one, but the Minions page and Paint still let you, and nothing says
+  the name is taken. The same goes for songs, pictures and looks. The site sends whatever is kept
+  after sign-in by its name, including over things it never read (`watchLibrary` in
+  `src/library/cloud.ts`). It is older than this work, and it is the one here that can lose
+  something, so it is worth its own piece of work.
+- **The second account to sign in on one page load gets nothing from its library until a reload**
+  (`startedSync` in `src/App.tsx`, which says why it is not a one-line change). These three games
+  now say so. The other rooms do not.
+- **A scrap link pressed while a scrap is already open does nothing.** The ring reads the code only
+  as it opens (`src/pets/PetFight.tsx`), so with Chat and Games side by side on the canvas the second
+  link is ignored. A park invite pressed with the park open has the same gap. The scrap half is a few
+  lines. The park half needs a thought about what happens to somebody who is walking.
+- **On the canvas with Paint already open, "Make a minion" only brings Paint to the front.** Its
+  guide does not open, and saving leaves you in Paint, with the friend's scrap or park open in the
+  Games window. The Minions page's own link has always done the same.
+- **Keep the map, with no minion**, still offers "🐾 Make a minion to explore it" and goes to
+  Minions. It could now go to the park, where the message would lead to a minion and then back to
+  that map.

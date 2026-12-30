@@ -303,9 +303,10 @@ describe('a map drawn in Paint, named by an address', () => {
 
 /**
  * ⚠️ ON A NEW DEVICE THE MINIONS ARRIVE AFTER THE ROOM. The account's library is brought down once
- * the sign-in is confirmed, and the park can be open by then with nobody in it — a room that draws
- * nothing. A door taken by that blank room chose nobody, and the gate that appeared a moment later
- * was the bare one.
+ * the sign-in is confirmed, and the park can be asked for by then with nobody to walk in as. The
+ * games room stands a message in the park's place until they come (NeedsMinion), and a park mounted
+ * with nobody anyway draws nothing: a door taken by that empty room chose nobody, and the gate that
+ * appeared a moment later was the bare one.
  */
 describe('a door that lands before this browser has any minions', () => {
   type Pets = { name: string; art: Drawing }[]
