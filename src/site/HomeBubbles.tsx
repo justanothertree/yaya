@@ -327,7 +327,10 @@ export function HomeBubbles({
         >
           Pop one
         </button>
-        <span className="muted lp-toy-count">{count} in the air</span>
+        {/* ⚠️ ONE PIECE OF TEXT, not {count} and then the words. A browser's translator swaps each
+            piece for one of its own and leaves React holding the old one, so on a translated page
+            the number stayed at 6 whatever was blown. */}
+        <span className="muted lp-toy-count">{`${count} in the air`}</span>
         <span className="sr-only" role="status">
           {/* a new element each time, so the same words twice are still something to announce */}
           <span key={said.n}>{said.text}</span>

@@ -3487,7 +3487,7 @@ which had made it worse. The others are as they were found, because that work wa
 - On a page the browser has translated, the number beside the bubbles stays at 6. The number and the
   words after it are two pieces of text (`src/site/HomeBubbles.tsx`), and the translator puts its
   own in place of the one React changes. Written as one piece it would move. Seen with an imitation
-  of Chrome's translator, not the real one.
+  of Chrome's translator, not the real one. **Fixed 30 Dec 2026 (section 95)**: it is one piece now.
 
 **And nine that are the app's own**, the first six from the same look and the last three from fixing
 the pill. They are about the app and not the front page, and they were there before the merges,
@@ -3497,7 +3497,8 @@ except where one of them says so:
   the box pushes it down, and after Cancel it is still at the top. The box itself works. The class
   that should hold it over the page, `modal-back` in `src/components/BugReport.tsx`, has never had a
   style. (On the front page of a phone with a track on, the sound pill is over its heading. That
-  part is new: the pill was at the foot of the screen there.)
+  part is new: the pill was at the foot of the screen there.) **The box is over the page now, 30 Dec
+  2026 (section 95).**
 - **Back from a room lands at the top of the front page, not at the door that was pressed.**
   `src/App.tsx` goes to the top whenever the room changes, and the page is longer than it was.
   Firefox on a wide window is the exception, from a room no taller than the window.
@@ -6267,7 +6268,7 @@ Defaults taken, each easy to change:
   yours when you followed a link to it or pressed anything in the Lab, by hand or by key, and it still
   is after a reload or Back. You leave by the nav. It is two lines in `useToyKeys`. One exception, and
   not the Lab's: behind an open dialog the arrows walk the site, as they do in every other room. The
-  place to change that is `App.tsx`.
+  place to change that is `App.tsx`. (Not behind Report a bug, since 30 Dec 2026: section 95.)
 - **85b. Until then they still walk**, so going from room to room by arrow passes the Lab as before.
   If you have scrolled until the toy fills enough of the screen to play, it is offered the key first.
 - **85c. ↑ and Space are taken early for the lander alone.** With nothing focused they scroll the page
@@ -6308,3 +6309,92 @@ Defaults taken, each easy to change:
 
 **Not checked:** Firefox, Safari and a real phone. The same rules should hold there, but nothing here
 can run them.
+
+---
+
+## 95. Room changes, the Play menu, Report a bug, and two small ones (30 Dec 2026)
+
+Five things from the site polish list, on `fix/site-polish`. Measured in Chrome at 1280×800 and
+375×812 unless another size is given.
+
+**The dark flash when you change room.** Every room arrived invisible and faded up over 0.4 seconds,
+and the old room had already gone, so the page was bare first. Going back to a room, it was less than
+solid for 46 to 52 frames (about 280 ms). Now a room on the screen when it arrives is simply there:
+0 frames, in each of the 15 rooms tried, pressed from half way down the front page, at both sizes
+and with less motion asked for. Something still below the fold keeps its fade. Nothing on the front
+page uses this fade, so nothing there changed. A room whose class was written again after the page had
+moved on could have been left invisible for good; no room does that today, and it is closed.
+
+**Play opening off the screen.** Not seen as reported: at 96 sizes (820 to 1440 wide, 300 to 800
+tall, text at 85, 100 and 130%, signed in and out) every room in the menu was on the screen but for
+two faults. Its right edge was up to 2 px under the page's scroll bar at 72 of them. And in a
+window 300 px tall with the text at 130%, the last room, Lab, was cut off with no way to scroll to
+it. Now the menu is 8 px clear of the scroll bar and 11 px clear of the foot at all 96, and scrolls
+inside itself when the window is short, by wheel and by keyboard.
+
+**Report a bug.** It was at the top left of the page, it threw the page back to the top, and on the
+canvas and the phone's chat page it was behind what was there. Now it is over the page, which stays
+where it was, in all of those. The two buttons were stuck together on the left and are spaced on the
+right. Letting go of the mouse outside the box while selecting your words does not close it.
+
+Because it covers the page now, four older things about it were put right as well. A press beside it
+while it says "Sending…" is ignored, and a report that did not go says "Not sent yet." with the
+reason, the next time the box is opened if it had been closed. Closing it puts the keyboard's place
+back on the ⚙, or on whatever opened What's here; it was lost, and the next Tab jumped to the top of
+the page. The arrow keys and ? do nothing to the page behind it, and nor does any key pressed in the
+box. And a room that changes behind it, as a phone's Back does, no longer takes the place out of it.
+
+**"ResizeObserver loop completed with undelivered notifications".** A picture on a profile changed
+its own height while its width was being reported. The error came when the column changed width and
+the window did not: 29 times in 30 steps, and once when the block was opened in the editor. Now
+0 for both. Dragging the window's edge gave none before either, so if that is where it was seen, this
+is not that one.
+
+**The number under the front page's bubbles** goes on counting on a page the browser has translated.
+The other half of that note, how the bubbles settle when a button is pressed out of sight, was read
+through and is right as it is; it has three more tests.
+
+Defaults taken, each easy to change:
+
+- **95a. A room has no entrance at all.** The other choice is a small rise with no fade, which would
+  not flash either.
+- **95b. The first visit to a room still says "Loading…"** on an almost empty card while its code
+  arrives, and React keeps that up for about a third of a second even when the code is quick. It is
+  the other thing that can look like a dark frame. The other choice is to fetch a room's code when
+  its link is pointed at or focused. That touches how every room loads, so it is not in this.
+- **95c. The box is at the top of the screen, in the middle from side to side**, like the site's own
+  questions. A phone's keyboard takes the bottom half. The other choice is the centre.
+- **95d. A press beside the box closes it, even with words typed.** They are still there when it is
+  opened again, until the page is reloaded. The other choice is to ignore the press once there are
+  words. (While it is sending the press is ignored already. Cancel and Escape still close it.)
+- **95e. In a short window the Play menu scrolls.** The other choice is rows closer together, which
+  are harder to press.
+- **95f. A phone's Back, with the box open, changes the room behind it.** The box stays, with the
+  words in it, and still names the page it was opened on. The other choice is for Back to close the
+  box, as many phone apps do. Every other box on the site would want the same.
+
+**Left as they are:**
+
+- The sound pill is over the end of the box's heading for the six seconds after you play a key on a
+  phone's front page, and touches its corner on a computer. The words and both buttons are clear. The
+  pill is kept over things on purpose, so that the sound can always be stopped.
+- Appearance, opened from the ⚙, still loses the keyboard's place when it is closed: the same fault,
+  in a box this did not touch.
+- A member on a phone has no ⚙ at the top to go back to, so there the place is still lost. Read, not
+  tried.
+- Other boxes still let the arrow keys change the room behind them (85a).
+
+**Parked, in rooms this did not touch:**
+
+- The Circuit's own tab area still fades in over 0.18 seconds as the room opens, under a heading and
+  tabs that are there at once. It is the same fade as pressing one of its tabs.
+- `src/instrument/LayerList.tsx` sets a width from inside its own observer (line 279). It may give
+  the same console error. Suspected, not seen.
+- The ⚙ menu can run a little off a very short window: at 300 px tall with text at 130%, 16 px of its
+  last row at most.
+- Two notes are out of date and were left: `src/lab/bring.ts` says a room slides up as it arrives, and
+  `CLAUDE.md` says a room is at opacity 0 in the Browser pane. The Lab's code gives the right answer
+  with no slide.
+
+**Not checked:** Firefox, Safari, a real phone with its keyboard up, a real screen reader, Chrome's
+own translator (an imitation was used), the box with a track on, and the live site.

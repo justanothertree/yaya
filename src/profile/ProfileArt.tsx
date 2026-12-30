@@ -280,9 +280,17 @@ export function ArtBlock({ cfg }: { cfg: Record<string, unknown> }) {
     }
     draw()
     /* ⚠️ redraw only when the WIDTH actually changed. The observer also fires for the height
-       this function just set, and answering that would be the same loop in a politer form. */
+       this function just set, and answering that would be the same loop in a politer form.
+
+       ⚠️ AND ON THE NEXT FRAME, NEVER IN THE OBSERVER'S OWN CALLBACK. draw sets the canvas's
+       height, which is this box's height, and a box resized while its own size is being delivered
+       is "ResizeObserver loop completed with undelivered notifications" in the console: once a
+       frame for as long as the column goes on changing width. */
+    let due = 0
     const ro = new ResizeObserver(() => {
-      if (Math.round(box.clientWidth) !== lastW) draw()
+      if (Math.round(box.clientWidth) === lastW) return
+      cancelAnimationFrame(due)
+      due = requestAnimationFrame(draw)
     })
     ro.observe(box)
     /**
@@ -294,6 +302,7 @@ export function ArtBlock({ cfg }: { cfg: Record<string, unknown> }) {
     return () => {
       redraw.current = null
       ro.disconnect()
+      cancelAnimationFrame(due)
     }
   }, [current])
 
