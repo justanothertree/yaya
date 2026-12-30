@@ -176,7 +176,7 @@ export async function unpublishMap(name: string): Promise<Said> {
  * trip through a database — "a trusted path wrote it" is not a thing that can be said about
  * anything coming back over a wire.
  *
- * ⚠️ NULL IS "COULD NOT FETCH", and its one caller says exactly that — a failure, an unreadable
+ * ⚠️ NULL IS "COULD NOT FETCH", and both its callers say exactly that — a failure, an unreadable
  * map and a row gone since the list was read are all a press that did not open anything, and
  * nothing is written on the strength of it. That is why it stayed a null when myPublished below
  * stopped being one.

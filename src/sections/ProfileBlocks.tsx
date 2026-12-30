@@ -1,4 +1,12 @@
-import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react'
 import {
   applyLookNow,
   canApplyLook,
@@ -11,6 +19,7 @@ import { activityLine, type ActivityItem } from './activityLine'
 import { createPortal } from 'react-dom'
 import { moveTab } from '../ui/tabStrip'
 import { getSupabaseClient } from '../finance/client'
+import type { Read } from '../lib/read'
 import { useRead } from '../lib/useRead'
 import { CouldNotLoad } from '../ui/CouldNotLoad'
 import {
@@ -78,6 +87,10 @@ import { ARROW_STEP, gridKey } from '../profile/gridKeys'
 import { PetBlock, PetPicker } from '../pets/PetBlock'
 import { gallery, subscribeGallery, type Art } from '../draw/gallery'
 import { fitDrawing, frameCount, packDrawing, readDrawing } from '../draw/strokes'
+import type { MapDoc } from '../park/mapDoc'
+import { hasPicture, mapForPage, readMapPicture } from '../park/mapPicture'
+import { parkMaps, subscribeMaps } from '../park/maps'
+import { fetchMyMap, myPublished, signedIn, type PublishedMap } from '../park/mapsCloud'
 import { library, subscribeLibrary, type LibraryItem } from '../audio/library'
 import { ART_STYLES, VISUALS } from '../audio/visualModes'
 import { PALETTES } from '../audio/palettes'
@@ -1749,15 +1762,31 @@ export function SongPicker({
 }
 
 /**
- * Choosing which of your drawings go on the page, and whether they shuffle.
+ * The maps on your account. Signed out there are none, which is an answer; not being able to tell
+ * who you are is a read that failed, and is said with Retry — the map maker's own rule.
+ */
+async function accountMaps(): Promise<Read<PublishedMap[]>> {
+  const yes = await signedIn()
+  if (yes === null)
+    return { ok: false, why: 'Couldn’t check that you’re signed in.', transient: true }
+  return yes ? myPublished() : { ok: true, data: [] }
+}
+
+/**
+ * Choosing which of your drawings and park maps go on the page, and whether they shuffle.
  *
  * ⚠️ The PACKED form goes into the block, and the running total is measured against the same
  * limit the server enforces. Several pictures in one block is exactly where a config gets big, so
  * what you can add is bounded by real size rather than by a guessed number of items — a few
  * simple doodles fit where two dense ones do not, and the line underneath says which case you are
  * in before a save can fail.
+ *
+ * ⚠️ MAPS COME FROM TWO PLACES AND DRAWINGS FROM ONE. The gallery syncs, so this browser's copy of
+ * it is the whole of it. Nothing copies a map from the account to a browser, so one made on a phone
+ * is on the account and not here — and a list of this browser's alone tells somebody they have no
+ * maps while their account is holding them.
  */
-function ArtPicker({
+export function ArtPicker({
   value,
   onChange,
 }: {
@@ -1765,31 +1794,125 @@ function ArtPicker({
   onChange: (config: Record<string, unknown>) => void
 }) {
   const items = useSyncExternalStore(subscribeGallery, gallery, gallery)
-  const chosen = Array.isArray(value.art) ? value.art : []
+  const maps = useSyncExternalStore(subscribeMaps, parkMaps, parkMaps)
+  const account = useRead(accountMaps, [])
+  const mapsId = useId()
+  const chosen: unknown[] = useMemo(() => (Array.isArray(value.art) ? value.art : []), [value.art])
+  /* ⚠️ what each one IS as well as what it is called: a drawing and a map may both be "Pond", and
+     by name alone pressing one would light up, and take off, the other */
+  const held = useMemo(
+    () =>
+      chosen.map((a) => {
+        const map = readMapPicture(a)
+        return { map: !!map, name: map?.name ?? readDrawing(a)?.name ?? '?' }
+      }),
+    [chosen],
+  )
   /* the config as it would be SENT, not just the pictures in it — see configSize */
   const used = configSize({ ...value, art: chosen })
-  const names = chosen.map((a) => readDrawing(a)?.name ?? '?')
-  /* which drawing would not go in, named at the moment it was pressed — see the click below */
-  const [tooBig, setTooBig] = useState<string | null>(null)
+  const names = held.filter((h) => !h.map).map((h) => h.name)
+  /* why the last press put nothing on, naming what was pressed — see the clicks below */
+  const [refused, setRefused] = useState<{ name: string; why: string } | null>(null)
+  /** what to say when it will not go in: with nothing else on the block, there is nothing to take out */
+  const noRoom = (others: number) =>
+    others
+      ? 'will not fit alongside the others, even thinned down. Take one out first, or put it on a block of its own.'
+      : 'has too much in it for one block, even thinned down.'
 
-  if (!items.length && !chosen.length)
+  /**
+   * Every map there is a button for, and the map itself where this browser has it.
+   *
+   * ⚠️ THE ONES ON THE BLOCK ARE ALWAYS HERE, wherever they were made and whatever the account
+   * answers, because this button is the only way to take one off.
+   *
+   * ⚠️ AND A BUTTON STAYS WHERE IT IS WHILE THE PANEL IS OPEN. The ones on the block came before the
+   * account's, so pressing the account's fourth map moved it to first, and a second press in the same
+   * place put the third one on the page. So the front of the row is what was on the block when it
+   * opened, which moves neither at a press nor when the account answers.
+   */
+  const [atOpen] = useState(() => held.filter((h) => h.map))
+  const offered = new Map<string, MapDoc | null>()
+  for (const m of maps) if (hasPicture(m.doc)) offered.set(m.name, m.doc)
+  for (const { name } of [...atOpen, ...(account.data ?? []), ...held.filter((h) => h.map)])
+    if (!offered.has(name)) offered.set(name, null)
+
+  /**
+   * ⚠️ THE BLOCK AS IT IS WHEN THE MAP ARRIVES, NOT WHEN IT WAS ASKED FOR. One on the account has to
+   * be fetched, and somebody can turn Shuffle off or add a drawing while it is on its way; adding to
+   * the block as it was at the press would quietly put those back.
+   */
+  const live = useRef({ value, onChange })
+  live.current = { value, onChange }
+  const here = useRef(true)
+  useEffect(() => {
+    here.current = true
+    return () => {
+      here.current = false
+    }
+  }, [])
+  const [fetching, setFetching] = useState<string[]>([])
+  const putMap = (doc: MapDoc) => {
+    const now = live.current.value
+    const on = Array.isArray(now.art) ? now.art : []
+    const add = (p: unknown) => ({ ...now, art: [...on, p] })
+    const packed = mapForPage(doc, (p) => configSize(add(p)) <= CONFIG_LIMIT)
+    if (!packed) return setRefused({ name: doc.name, why: noRoom(on.length) })
+    /* two can land before the next render, and the second has to add to the first */
+    live.current.value = add(packed)
+    live.current.onChange(live.current.value)
+  }
+  const pressMap = async (name: string, doc: MapDoc | null, on: boolean) => {
+    if (fetching.includes(name)) return
+    setRefused(null)
+    if (on)
+      return onChange({
+        ...value,
+        art: chosen.filter((_, k) => !(held[k].map && held[k].name === name)),
+      })
+    if (doc) return putMap(doc)
+    setFetching((f) => [...f, name])
+    const got = await fetchMyMap(name).catch(() => null)
+    /* shut, or on to another block: this answer belongs to nothing on the screen */
+    if (!here.current) return
+    setFetching((f) => f.filter((n) => n !== name))
+    if (!got) setRefused({ name, why: 'could not be loaded. Press it to try again.' })
+    else if (!hasPicture(got)) setRefused({ name, why: 'has nothing drawn on it yet.' })
+    else putMap(got)
+  }
+
+  const lost = account.state === 'failed' && (
+    <CouldNotLoad
+      what="the maps on your account"
+      onRetry={account.retry}
+      retrying={account.retrying}
+    />
+  )
+  if (!items.length && !offered.size && !chosen.length)
     return (
-      <p className="muted" style={{ margin: 0, fontSize: '0.85rem' }}>
-        Nothing in your gallery yet. Draw something in the Paint room and press{' '}
-        <strong>Keep</strong>, then come back.
-      </p>
+      lost || (
+        <p className="muted" style={{ margin: 0, fontSize: '0.85rem' }}>
+          {account.state === 'loading' ? (
+            'Loading…'
+          ) : (
+            <>
+              Nothing to show yet. Make a drawing or a map in the Paint room and press{' '}
+              <strong>Keep</strong>, then come back.
+            </>
+          )}
+        </p>
+      )
     )
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
       {/* what the block HOLDS, which is not the same list as what this browser can offer */}
-      {!items.length && (
+      {!items.length && names.length > 0 && (
         <span className="muted" style={{ fontSize: '0.75rem' }}>
           {names.join(', ')} — added from another browser. They show fine; this one&apos;s gallery
-          is empty so there is nothing here to add.
+          is empty so there is no drawing here to add.
         </span>
       )}
-      <div className="fx-style-row">
+      <div className="fx-style-row" style={items.length ? undefined : { display: 'none' }}>
         {items.map((a: Art) => {
           const on = names.includes(a.name)
           return (
@@ -1798,8 +1921,8 @@ function ArtPicker({
               className={'fx-style-btn' + (on ? ' is-on' : '')}
               aria-pressed={on}
               onClick={() => {
+                setRefused(null)
                 if (on) {
-                  setTooBig(null)
                   onChange({ ...value, art: chosen.filter((c) => readDrawing(c)?.name !== a.name) })
                   return
                 }
@@ -1825,10 +1948,9 @@ function ArtPicker({
                 /* ⚠️ and it can still be refused, for the drawing that genuinely will not go —
                    said HERE, naming it, at the moment you pressed it */
                 if (configSize({ ...value, art: [...chosen, packed] }) > CONFIG_LIMIT) {
-                  setTooBig(a.name)
+                  setRefused({ name: a.name, why: noRoom(chosen.length) })
                   return
                 }
-                setTooBig(null)
                 onChange({ ...value, art: [...chosen, packed] })
               }}
             >
@@ -1838,15 +1960,43 @@ function ArtPicker({
           )
         })}
       </div>
-      {/* ⚠️ NAMED, AND HERE RATHER THAN AT THE SAVE. The point of this line is that it arrives
-          on the press that caused it and says which drawing — the message it replaces arrived
-          after Done editing and said only that the block held too much. */}
-      {tooBig && (
-        <span className="muted" style={{ fontSize: '0.75rem' }}>
-          <strong>{tooBig}</strong> will not fit alongside the others, even thinned down. Take one
-          out first, or put it on a block of its own.
-        </span>
+      {offered.size > 0 && (
+        <>
+          <span className="muted" id={mapsId} style={{ fontSize: '0.85rem' }}>
+            Park maps
+          </span>
+          <div className="fx-style-row" role="group" aria-labelledby={mapsId}>
+            {[...offered].map(([name, doc]) => {
+              const on = held.some((h) => h.map && h.name === name)
+              return (
+                <button
+                  key={name}
+                  className={'fx-style-btn' + (on ? ' is-on' : '')}
+                  aria-pressed={on}
+                  aria-busy={fetching.includes(name) || undefined}
+                  onClick={() => void pressMap(name, doc, on)}
+                >
+                  <span aria-hidden>🗺</span>
+                  <span className="fx-style-label">{name}</span>
+                </button>
+              )
+            })}
+          </div>
+        </>
       )}
+      {lost}
+      {/* ⚠️ NAMED, AND HERE RATHER THAN AT THE SAVE. The point of this line is that it arrives
+          on the press that caused it and says which one — the message it replaces arrived
+          after Done editing and said only that the block held too much. */}
+      <p className="muted said-line" role="status" style={{ margin: 0, fontSize: '0.75rem' }}>
+        {fetching.length > 0 ? (
+          `Getting ${fetching.join(', ')}…`
+        ) : refused ? (
+          <>
+            <strong>{refused.name}</strong> {refused.why}
+          </>
+        ) : null}
+      </p>
       <label className="inst-pick" style={{ display: 'flex', gap: '0.4rem' }}>
         <input
           type="checkbox"
@@ -2627,6 +2777,13 @@ export function ProfileBlocksEditor({
   const [blocked, setBlocked] = useState<ProfileBlock['block_type'] | null>(null)
   /** which block is selected; its fields appear underneath the page rather than inside it */
   const [openIdx, setOpenIdx] = useState<number | null>(null)
+  /** how far blocks have been moved while they were open, all told: see the key on BlockFields */
+  const [carried, setCarried] = useState(0)
+  /** the block at `from` is the open one, and now it is at `to` */
+  const carry = (from: number, to: number) => {
+    setOpenIdx(to)
+    setCarried((n) => n + to - from)
+  }
   /**
    * ⚠️ THE BLOCK THAT HAS BEEN PICKED UP, waiting to be put down.
    *
@@ -2822,7 +2979,7 @@ export function ProfileBlocksEditor({
   /** drop `from` into `to`, closing the gap it leaves — the reorder a drag performs */
   const moveTo = (from: number, to: number) => {
     if (from === to || to < 0 || to >= blocks.length) return
-    setOpenIdx(to)
+    carry(from, to)
     setBlocks((b) => {
       const next = [...b]
       const [taken] = next.splice(from, 1)
@@ -2872,7 +3029,8 @@ export function ProfileBlocksEditor({
     if (j < 0 || j >= blocks.length) return
     // The open block travels with its content. Rows are keyed by position, so without this
     // moving a block would leave the panel open on whatever swapped into its old slot.
-    setOpenIdx((cur) => (cur === i ? j : cur === j ? i : cur))
+    if (openIdx === i) carry(i, j)
+    else if (openIdx === j) carry(j, i)
     /* ⚠️ NAMED, like every other step. It was the generic "that change" for as long as moving
        meant finding a grip and pressing an arrow on it — rare enough that nobody had to check
        what Undo was about to take back. The keyboard makes it the easiest thing on the page to
@@ -2939,7 +3097,8 @@ export function ProfileBlocksEditor({
 
   const removeAt = (i: number) => {
     const gone = blocks[i]
-    setOpenIdx((cur) => (cur === i ? null : cur != null && cur > i ? cur - 1 : cur))
+    if (openIdx === i) setOpenIdx(null)
+    else if (openIdx != null && openIdx > i) carry(openIdx, openIdx - 1)
     setBlocks(
       (all) => all.filter((_, idx) => idx !== i),
       `removing ${BLOCK_LABEL[gone.block_type]}`,
@@ -3778,7 +3937,18 @@ export function ProfileBlocksEditor({
                * it was the panel being too narrow for its own controls.
                */}
               <div className="profile-blockedit-controls">
+                {/* ⚠️ ONE SET OF FIELDS FOR EACH BLOCK. Without the key, picking another block of the
+                    same kind kept this one's: a line about a picture that would not fit followed
+                    you to the next Art block, and a map still on its way from your account would
+                    have landed there.
+
+                    ⚠️ AND NOT `openIdx` BY ITSELF, which is a place and not a block. Moving the open
+                    block one along threw its fields away and made them again: a map on its way was
+                    dropped without a word, and the account was asked for its list at every step.
+                    With how far it has been carried taken off, the number stays the same for as long
+                    as the same block is open, and changes when another one is. */}
                 <BlockFields
+                  key={openIdx - carried}
                   block={selected}
                   username={username}
                   onChange={(next) =>

@@ -6308,3 +6308,73 @@ Defaults taken, each easy to change:
 
 **Not checked:** Firefox, Safari and a real phone. The same rules should hold there, but nothing here
 can run them.
+
+---
+
+## 92. Park maps in the profile's Art block (30 Dec 2026)
+
+You asked for park maps to be listed in the Art block's picker. On `feat/art-block-park-maps`, cut
+from `main`.
+
+**What was wrong.** The picker read one list, the Paint gallery. Maps from the map maker are kept in
+another, so somebody with maps and no drawings was told "Nothing in your gallery yet". The page could
+not draw a map either.
+
+**What it does now.** The picker has a "Park maps" row under the drawings. Press a map and it goes on
+the block; press it again and it comes off. Nothing in the row changes place while the panel is open,
+so pressing the same spot twice always means the same map. A visitor sees it drawn as the map maker
+shows it: the grass, the painted ground, and every stamp in its place and its own shape. It takes its
+turn in the shuffle with drawings. Maps kept on your account but not in this browser are in the same
+row, and one of those is fetched when you press it. If the account's list cannot be read, the picker
+says so and offers Retry. A map with nothing on it to see is not offered from this browser, and one
+from the account is turned down by name. No SQL: a block already stores the picture itself, and the
+server does not look inside.
+
+**Found on the way.** Every picture in an Art block was squeezed sideways, by about 8% on a phone and
+up to a fifth in a narrow block on a desktop: the card's padding took width off it and not height. A
+drawing twice as wide as it is tall showed at 1.84 to 1 on a phone and 1.55 to 1 in a third-width
+block. Both are 2 to 1 now. So Art blocks already on people's pages change shape a little, to the
+shape they were drawn in.
+
+The settings panel used to keep one Art block's messages when you went to another Art block. It starts
+fresh for each block now, and stays as it is when you move the block it belongs to: a map still being
+fetched lands on the block you pressed it for, wherever that is by then.
+
+A name of one long word ran over the tile beside it in the picker, and made the card wider than a
+phone on the page itself. Both wrap now. The tiles share a style with the ones in Paint, the
+visualiser, Appearance, the instrument and pets. The labels in the first three were measured on a phone
+and a desktop, and the instrument's on a desktop, and none of them moved.
+
+Defaults taken, each easy to change:
+
+- **92a. A map on a page is a picture.** You cannot walk in it, and it does not link to your park,
+  which needs an account and an open door. The other choice is a "Walk it" link when the park is open.
+- **92b. Only what can be seen is sent.** A page can be shown to anyone, so the doors (which name your
+  other maps), the places nobody can walk, the starting spot and the names of the drawings are left
+  off. The map's own name is shown under it, as a drawing's is.
+- **92c. Stamps stand still.** One with frames shows the first frame that has something on it. Playing
+  them would cost most of a block's room and a clock on somebody else's page.
+- **92d. Stamps keep their own shape**, as in the map maker. The park draws them in a square (53j,
+  still open). A stamped minion or boss shows where it was put.
+- **92e. It is a copy, like a drawing.** Changing the map later does not change the page until you take
+  it off and put it back.
+- **92f. This browser's copy is used when the account has a map of the same name**, even if the
+  account's is newer. The map maker marks that case ("also in this browser"); the picker does not.
+- **92g. A map is thinned to fit the block**, like a drawing, starting a little finer. A plain map took
+  4% of a block. One near the most a browser keeps (279 KB) took about 85%, and one with 2,000 stamps
+  of six simple drawings about 90%. One that still will not fit is refused by name, and nothing on
+  the block changes: a map of many hundreds of KB, which only the account can hold, or one with both
+  2,000 stamps and a lot of painting.
+
+**Left as they are.**
+
+- Redo with a panel open leaves the panel on the same place in the page, which can then hold a different
+  block. Undo shuts it. Redo has always done this; shutting it there too is one line.
+- The home feed still says "Put a drawing on their page" for a block that holds only a map. Only the
+  kind of block is recorded, so telling them apart needs SQL.
+- The map maker and the picker each ask "who is signed in, then their list" in their own few lines.
+  They should share one. The map maker's file was being changed elsewhere tonight.
+
+**Not checked:** a real signed-in account, so the account half was only run against a stand-in for the
+server. Firefox, Safari and a real phone. A visitor whose tab was opened before this went live sees the
+block without the map until they reload; nothing is lost if they are the owner and save.

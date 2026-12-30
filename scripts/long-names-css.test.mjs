@@ -41,7 +41,16 @@ describe('the chat column', () => {
 })
 
 describe('names that may break anywhere', () => {
-  for (const sel of ['.cz-msg-author', '.cz-lounge-whos-here', '.feed-sub']) {
+  for (const sel of [
+    '.cz-msg-author',
+    '.cz-lounge-whos-here',
+    '.feed-sub',
+    /* the word on a tile in a picker. In the profile's those are the names of your own drawings, maps
+       and pets, and one of 40 letters covered the tile beside it and took its presses */
+    '.fx-style-label',
+    /* and the same name under the picture on the page, which a visitor sees */
+    '.profile-art-name',
+  ]) {
     it(sel, () => {
       expect(rulesFor(sel).some((body) => /overflow-wrap:\s*anywhere/.test(body))).toBe(true)
     })
