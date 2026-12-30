@@ -18,10 +18,11 @@
  * and would do it for a press that only meant "show me". So a starter goes on the PAGE and stays
  * there until they keep it themselves, under a name they chose.
  *
- * ⚠️ NOTHING BUT ./strokes IS IMPORTED, on purpose: no store, no rig, no DOM. It stays in
+ * ⚠️ NOTHING BUT ./strokes AND ./frames IS IMPORTED, on purpose: no store, no rig, no DOM. It stays in
  * Paint's own chunk, and vitest can ask it anything without a browser (starters.test.ts asks the
  * rig and the gallery about these from the outside instead).
  */
+import { holdOf } from './frames'
 import { reshapeStrokes, type Drawing, type Stroke } from './strokes'
 
 export type Starter = {
@@ -258,6 +259,41 @@ export function starterOn(
     layer: topOf(layerNames),
     guide: s.kind === 'minion' || guideOpen,
   }
+}
+
+/**
+ * Whether there is nothing on the page at all, which is the only page a starter is offered on.
+ *
+ * ⚠️ "NO STROKES" WAS THE WHOLE QUESTION, and an animation is mostly pages with no strokes on them
+ * yet. + Blank frame offered the doodles over a reel somebody had just started, and picking one put
+ * them back on "1 / 1" with their frames, their holds and their guide layers gone. Paper with a
+ * colour on it was called empty as well, when choosing it is the first thing done to a picture.
+ *
+ * So each of those is something already made: a colour, a second frame, a guide layer, or a first
+ * frame that is held or named as a pose.
+ *
+ * ⚠️ ONLY THE FIRST FRAME'S HOLD IS READ. A blank frame that was held and then went leaves its hold
+ * behind on a number nothing is on (addFrameAfter clears it when that number comes round again),
+ * and an empty page with no doodles and nothing to show why would be a worse fault than this one.
+ */
+export function nothingMade(p: {
+  strokes: number
+  paper: string | null
+  /** how many frames the room says there are; 1 with Frames closed */
+  reel: number
+  holds: Record<string, number>
+  guides: readonly number[]
+  /** the first frame is named as a pose, with Frames open to show it */
+  posed: boolean
+}): boolean {
+  return (
+    !p.strokes &&
+    p.paper === null &&
+    p.reel <= 1 &&
+    !p.guides.length &&
+    holdOf(p.holds, 0) <= 1 &&
+    !p.posed
+  )
 }
 
 /**

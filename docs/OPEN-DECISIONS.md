@@ -6308,3 +6308,20 @@ Defaults taken, each easy to change:
 
 **Not checked:** Firefox, Safari and a real phone. The same rules should hold there, but nothing here
 can run them.
+
+## 88. The starter doodles keep off an animation (30 Dec 2026)
+
+On `fix/starters-empty-page-only`. The six doodles were offered whenever nothing was drawn, and a new
+frame is a page with nothing drawn. Picking one there put you back on "1 / 1" with your frames, holds
+and guide layers gone. They are offered now only when nothing has been made at all: no lines, one
+frame, no paper colour, no guide layer, and a first frame that is not held or named as a pose. A pick
+no longer touches frames, holds or guide layers, so there is nothing of an animation for it to lose.
+
+- **88a. A paper colour hides them** (asked for). Picking one never changed the paper, so this is about
+  the offer: somebody who has chosen a colour has started a picture. None under Paper brings them back.
+- **88b. Named layers do not hide them** — default taken. The minion guide names a layer "body" on an
+  empty page and the doodles belong there, so a name alone cannot mean "started". A pick replaces the
+  names and one Undo gives them back, as before.
+- **88c. After ✕ Clear with Frames open on a later frame, they wait** until you close Frames. The bar
+  still says "6 / 6" there. The other choice is for Clear to go to frame 1; what Clear does with the
+  guide closed has been left alone before (see the note on `wipe` in PaintRoom), so it is here too.

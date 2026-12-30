@@ -70,7 +70,7 @@ import { notKept, notKeptLine, subscribeNotKept } from '../library/notKept'
 import { ArtThumb } from '../draw/ArtThumb'
 import { SaveArt } from '../draw/SaveArt'
 import { StarterStrip } from '../draw/StarterStrip'
-import { starterNote, starterOn, starterSteps, type Starter } from '../draw/starters'
+import { nothingMade, starterNote, starterOn, starterSteps, type Starter } from '../draw/starters'
 import { MorphStudio } from '../draw/MorphStudio'
 import { copyFits, frameLine } from '../draw/frameBar'
 import { HOLD_MOST, holdOf, onFrame, stampReel, type Reel } from '../draw/frames'
@@ -2630,12 +2630,25 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
    * ── Starter doodles (draw/starters.ts, draw/StarterStrip.tsx) ──────────────────────────────
    *
    * ⚠️ ONLY ON AN EMPTY PAGE, so a starter never lands on top of somebody's drawing and nothing
-   * here ever has to ask "replace this?". Not while a draft is being offered back (that question
-   * owns the paper), not while words are being typed onto it, and not while drawing together: a
-   * stroke that was never given a name does not travel (see tellRoom), so a starter would be on
-   * one screen and missing from everybody else's.
+   * here ever has to ask "replace this?". A blank frame of a reel is not one, and neither is a page
+   * with a paper colour or a guide layer: see nothingMade. Not while a draft is being offered back
+   * (that question owns the paper), not while words are being typed onto it, and not while drawing
+   * together: a stroke that was never given a name does not travel (see tellRoom), so a starter
+   * would be on one screen and missing from everybody else's.
    */
-  const blank = !strokes.length && !offer && !typing && !party.on
+  const blank =
+    nothingMade({
+      strokes: strokes.length,
+      paper: bg,
+      reel,
+      holds,
+      guides,
+      /* only with Frames open: Clear leaves the poses of a creature that has gone behind it */
+      posed: frame !== null && !!poses['0'],
+    }) &&
+    !offer &&
+    !typing &&
+    !party.on
   /**
    * What a pick changes besides the picture, which Undo has to give back as well.
    *
@@ -2708,8 +2721,11 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
    * strokes have landed, so pressing one button and leaving asks nothing and leaves no draft to
    * be offered back; the first mark drawn on it makes it unsaved in the ordinary way.
    *
-   * ⚠️ THE PAPER'S COLOUR AND SHAPE ARE LEFT AS THEY ARE. They are choices somebody made about
-   * this page before picking, and starterOn fits the doodle to the page rather than the reverse.
+   * ⚠️ THE PAGE'S SHAPE IS LEFT AS IT IS. It is a choice somebody made about this page before
+   * picking, and starterOn fits the doodle to the page rather than the reverse.
+   *
+   * ⚠️ AND NOTHING HERE TOUCHES THE FRAMES, THE HOLDS OR THE GUIDE LAYERS. It used to empty all
+   * three, for a page that still had them; the doodles are not offered on one now.
    */
   const loadStarter = (s: Starter) => {
     const on = starterOn(s, drawingRef.current.ratio, !!petStep)
@@ -2746,13 +2762,7 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
     strokesWere.current = on.strokes
     setSel([])
     setLayerNames(on.layerNames)
-    /* as openArt does: a guide mark left on the empty page would take the doodle's own layer out of
-       the picture, and its frames and their holds belong to a reel that is not there */
-    setGuides([])
-    setHolds({})
-    setReelEnd(0)
     setIds(freshIds())
-    if (frame !== null) setFrame(0)
     setAround(after)
     setStrokes(on.strokes)
     setCleanAsk((n) => n + 1)

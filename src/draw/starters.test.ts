@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  nothingMade,
   STARTERS,
   STRIP_KEY,
   rememberStrip,
@@ -485,6 +486,30 @@ describe('remembering that the strip was hidden', () => {
  * (the topmost wins a cell, as it does on the page); a prop prints as #. Every other row is left
  * out because a terminal's letters are twice as tall as they are wide.
  */
+describe('an empty page', () => {
+  const page = (over: Partial<Parameters<typeof nothingMade>[0]> = {}) =>
+    nothingMade({ strokes: 0, paper: null, reel: 1, holds: {}, guides: [], posed: false, ...over })
+
+  it('is one frame with nothing chosen for it', () => {
+    expect(page()).toBe(true)
+  })
+
+  it.each([
+    ['a stroke', { strokes: 1 }],
+    ['a paper colour', { paper: '#111111' }],
+    ['a second frame', { reel: 2 }],
+    ['a held first frame', { holds: { '0': 3 } }],
+    ['a guide layer', { guides: [0] }],
+    ['a pose', { posed: true }],
+  ])('is not one with %s', (_, over) => {
+    expect(page(over)).toBe(false)
+  })
+
+  it('is still one when all that is left is the hold of a frame that went', () => {
+    expect(page({ holds: { '1': 3 } })).toBe(true)
+  })
+})
+
 describe('looking at them', () => {
   it.skip('prints the six', () => {
     for (const s of STARTERS) {

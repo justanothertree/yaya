@@ -464,11 +464,11 @@ describe('what a pick must not do', () => {
     expect(rows.size).toBe(1)
   })
 
-  it('brings nothing over from what the page was before, and leaves the paper alone', async () => {
+  it('brings nothing over from what the page was before, and leaves its shape alone', async () => {
     /* an emptied page still carrying everything a picture can leave behind it */
     paintSession.keep({
       strokes: [],
-      bg: '#204060',
+      bg: null,
       hidden: [3],
       layerNames: ['cloud', 'sun'],
       name: 'My best one',
@@ -491,8 +491,7 @@ describe('what a pick must not do', () => {
       undefined,
       undefined,
     ])
-    /* the colour and the shape are choices about this page, made before the pick */
-    expect(page.bg).toBe('#204060')
+    /* the shape is a choice about this page, made before the pick */
     expect(page.ratio).toBe(1.25)
   })
 
@@ -517,39 +516,89 @@ describe('what a pick must not do', () => {
   })
 })
 
-describe('a starter on a page that was marked up before it was emptied', () => {
-  it('is all in the picture, whatever layer was a guide, and Undo gives the mark back', async () => {
-    await open()
-    fireEvent.click(screen.getByRole('button', { name: 'Guide layer' }))
+/**
+ * ⚠️ NOTHING DRAWN IS NOT NOTHING MADE. Each of these was offered the six, and picking one threw
+ * away what is on the page here (Gemini's audit, 28 Dec 2026). Every one ends on the empty page
+ * again, with the six back: a strip that never came back would pass the first half.
+ */
+describe('a page with nothing drawn on it that is not an empty page', () => {
+  const press = async (name: string) => {
+    fireEvent.click(screen.getByRole('button', { name }))
     await settle()
-    expect(onThePage().guide?.layers).toEqual([0])
-    pick('Crystal Tree')
-    await settle()
-    const tree = STARTERS.find((s) => s.label === 'Crystal Tree')!
-    expect(onThePage().guide).toBeUndefined()
-    expect(onThePage().strokes).toHaveLength(tree.art.strokes.length)
+  }
+  const at = (c: HTMLElement) => c.querySelector('.paint-frame-at')?.textContent
 
-    undo()
-    await settle()
-    expect([onThePage().strokes, onThePage().guide?.layers]).toEqual([[], [0]])
+  it('a blank frame of a reel offers none, and the reel is left as it was', async () => {
+    const c = await open()
+    await press('🎬 Frames')
+    /* one frame with nothing on it is still an empty page */
+    expect([at(c), !!strip()]).toEqual(['1 / 1', true])
+    await press('+ Blank frame')
+    expect([at(c), !!strip()]).toEqual(['2 / 2', false])
+    /* the first of the two is as blank, and as much a frame of the reel */
+    await press('◀')
+    expect([at(c), !!strip()]).toEqual(['1 / 2', false])
+    await press('🎬 Frames')
+    expect(strip()).toBeTruthy()
   })
 
-  it('is on the first frame of a reel that has none of its own', async () => {
+  it('nor does one that Undo has emptied', async () => {
     const c = await open()
     draw(c)
     await settle()
-    fireEvent.click(screen.getByRole('button', { name: '🎬 Frames' }))
-    fireEvent.click(screen.getByRole('button', { name: '+ Blank frame' }))
-    await settle()
-    const at = () => c.querySelector('.paint-frame-at')?.textContent
-    expect(at()).toBe('2 / 2')
-    undo()
+    await press('🎬 Frames')
+    await press('+ Blank frame')
     undo()
     await settle()
     expect(onThePage().strokes).toEqual([])
-    pick('Crystal Tree')
+    expect([at(c), !!strip()]).toEqual(['2 / 2', false])
+  })
+
+  it('a paper colour is the start of a picture', async () => {
+    paintSession.keep({ ...EMPTY, bg: '#204060' })
+    await open()
+    expect(strip()).toBeNull()
+    await press('Paper')
+    await press('None')
+    expect(strip()).toBeTruthy()
+  })
+
+  it('so is a guide layer with nothing on it yet', async () => {
+    await open()
+    await press('Guide layer')
+    expect(onThePage().guide?.layers).toEqual([0])
+    expect(strip()).toBeNull()
+    await press('Guide layer')
+    expect(strip()).toBeTruthy()
+  })
+
+  it('and a first frame that is held, until it is not', async () => {
+    await open()
+    await press('🎬 Frames')
+    const hold = (n: string) =>
+      fireEvent.change(screen.getByRole('combobox', { name: 'How long frame 1 stays up' }), {
+        target: { value: n },
+      })
+    hold('3')
     await settle()
-    expect(at()).toBe('1 / 1')
+    expect(strip()).toBeNull()
+    hold('1')
+    await settle()
+    expect(strip()).toBeTruthy()
+  })
+
+  it('and one that is named as a pose, until it is not', async () => {
+    await open()
+    await press('🎬 Frames')
+    const is = (pose: string) =>
+      fireEvent.change(screen.getByLabelText('frame 1 is'), { target: { value: pose } })
+    is('down')
+    await settle()
+    expect(onThePage().poses).toEqual({ '0': 'down' })
+    expect(strip()).toBeNull()
+    is('')
+    await settle()
+    expect(strip()).toBeTruthy()
   })
 })
 
