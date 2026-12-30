@@ -4791,13 +4791,16 @@ is gone from your Undo as well.
 
 ### 60p. How heavy a shot file may be — default taken
 
-A small file can ask for a lot of drawing: one line at twelve-fold symmetry with five echoes is
-seventy-two lines, and a Comet draws eleven pieces for every point. A shot is refused past 600,000
-pieces or 300 fills, and it says so, both when you save one and when you open one. An ordinary drawing
-is nowhere near it. About eighty lines of a hundred points, with symmetry and echo both at their
-highest, reaches it, and so do about five Comets. It was timed on a good desktop: the heaviest file
-let through paints in two to eight seconds, or about fifteen with the widest Ember, Fur or Vine. A
-phone will be slower. The alternative is a higher limit, and a slower page for whoever opens the file.
+A small file can ask for a lot of drawing: one line at twelve-fold symmetry with an echo is
+twenty-four lines (twelve, and twelve more to lay its trail), and a Comet draws eleven pieces for
+every point. A trail also counts for the canvas it covers, because a picture of it is stamped for each
+copy. A shot is refused past 600,000 pieces or 300 fills, and it says so, both when you save one and
+when you open one. An ordinary drawing is nowhere near it. About two hundred lines of a hundred points,
+with symmetry and echo both at their highest, reaches it, and so do about a dozen Comets, or about a
+thousand Crayon lines from corner to corner with five echoes. It was timed on a good desktop: the
+heaviest file let through paints in two to eight seconds, or about fifteen with the widest Ember, Fur
+or Vine. A phone will be slower. The alternative is a higher limit, and a slower page for whoever opens
+the file.
 
 ### 60q. "Make a minion" on a page that is only a sketch — default taken
 
@@ -6312,13 +6315,33 @@ can run them.
 ## 89. An echo fades (30 Dec 2026)
 
 On `fix/echo-trails-fade`. Echo was written to trail fading copies and every copy went down at full
-strength, so five of them were one thick smear and echoed words could not be read. Each copy now has
-its own share of the stroke's opacity: with three, a quarter, a half and three quarters, furthest
-faintest. Every tool does it, Neon's light and the eraser included.
+strength, so five of them were one thick smear and echoed words could not be read. Each copy is now a
+picture of the stroke laid down fainter: with three, a quarter, a half and three quarters as strong,
+furthest faintest. Every tool with a trail does it, in a plain colour, Rainbow or Transparent, mirrored
+or not. The bucket has no trail.
 
 - **89a. Pictures already kept with an echo change with it** — default taken. A picture is kept as its
   strokes and drawn again each time, so a profile, a minion or a park stamp made with Echo gets the
-  fade too. It is what the control always said ("Fading copies trailing a stroke"). The other choice
+  fade too. It is what the control says ("Fading copies trailing the way you drew"). The other choice
   is to mark new echoes and leave old ones solid for ever, which is a change to the saved format.
-- **89b. An echoed eraser takes less away the further back it is.** It is the same rule, and solid
-  copies of a rubbing-out were as much a smear as solid copies of a line.
+- **89b. An echoed eraser takes less away the further back it is.** It is the same rule. In a picture
+  already kept, ink that only the eraser's trail had taken away partly shows again. What the eraser
+  itself went over stays gone.
+- **89c. A bucket poured on or beside a trail may land a little differently** in a picture already
+  kept. A fill is poured again each time the picture is drawn and stops where the colour changes, and
+  the trail beside it is fainter now. Nothing was changed in the bucket.
+- **89d. A page of many short, fat, echoed marks is slower to paint than before** — default taken. Each
+  trail is laid on a canvas of its own first, and that canvas costs the same however little is on it.
+  A thousand dabs of a big Crayon with five echoes took 265 ms against 80 with no graphics card (30 Dec
+  2026). Mirrored brush marks take about what they did there, and long mirrored Rainbow, Fur and Comet
+  lines take less than half the time. With a graphics card, short echoed marks take two to five times
+  what they did: eighty brush marks mirrored six times went from about 10 ms to about 50. The other
+  choice is to draw every copy again, which cannot fade a line that crosses itself.
+- **89e. A shot file of very many echoed marks may be refused now** (see 60p). Four thousand Crayon
+  lines from corner to corner with five echoes used to open, and about a thousand is the most now. So
+  did four thousand fat dabs mirrored twelve times with five echoes, and about nine hundred is the most
+  now. Long mirrored lines with five echoes are the other way about: more than twice as many are let
+  through.
+
+**Not checked:** Safari itself and a real phone. The strengths were read back from Chrome, Firefox and
+a WebKit build.

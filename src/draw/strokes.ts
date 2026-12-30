@@ -664,28 +664,36 @@ export function strokeBox(s: Stroke, w: number, h: number) {
   /* the mirrored copies, put through the same transform paintMirrored uses on the strokes */
   const k = s.k ?? 0
   if (k >= 2 && s.t !== 'fill') {
-    const cx = w / 2
-    const cy = h / 2
-    const corners: Array<[number, number]> = [
-      [x0, y0],
-      [x1, y0],
-      [x1, y1],
-      [x0, y1],
-    ]
-    for (let seg = 1; seg < k; seg++) {
-      const a = (seg / k) * Math.PI * 2
-      const cos = Math.cos(a)
-      const sin = Math.sin(a)
-      const flip = seg % 2 ? -1 : 1
-      for (const [px, py] of corners) {
-        const ox = px - cx
-        const oy = (py - cy) * flip
-        add(cx + ox * cos - oy * sin, cy + ox * sin + oy * cos)
-      }
-    }
+    const corners = cornersOf(x0, y0, x1, y1)
+    for (let seg = 1; seg < k; seg++)
+      for (const [x, y] of corners) add(...inPetal(x, y, seg, k, w, h))
   }
 
   return { x0: x0 / w, y0: y0 / h, x1: x1 / w, y1: y1 / h }
+}
+
+const cornersOf = (x0: number, y0: number, x1: number, y1: number): Array<[number, number]> => [
+  [x0, y0],
+  [x1, y0],
+  [x1, y1],
+  [x0, y1],
+]
+
+/** where a point goes in the seg-th of k petals: in numbers, the turn paintMirrored gives the canvas */
+function inPetal(
+  x: number,
+  y: number,
+  seg: number,
+  k: number,
+  w: number,
+  h: number,
+): [number, number] {
+  const a = (seg / k) * Math.PI * 2
+  const cos = Math.cos(a)
+  const sin = Math.sin(a)
+  const ox = x - w / 2
+  const oy = (y - h / 2) * (seg % 2 ? -1 : 1)
+  return [w / 2 + ox * cos - oy * sin, h / 2 + ox * sin + oy * cos]
 }
 
 /**
@@ -803,20 +811,235 @@ export function paintStroke(ctx: CanvasRenderingContext2D, s: Stroke, w: number,
    * puts the faintest ghost over the sharp stroke, which reads as the drawing being smudged
    * rather than as something having moved.
    *
-   * ⚠️ THE FADE IS IN THE STROKE EACH COPY IS DRAWN FROM, not on the canvas. It was set on the
-   * canvas, and the first thing paintOne does is set the stroke's own opacity there instead, so
-   * every copy went down at full strength and a trail was a stack of the same line. Every tool
-   * works its strengths out from `a`, so a tool added later fades without being told to.
+   * ⚠️ THE FADE CANNOT BE LEFT ON THE CANVAS for the copy to pick up, which is how it was first
+   * written: the first thing paintOne does is set the stroke's own opacity there instead, so every
+   * copy went down at full strength. A copy is a picture of the stroke, stamped fainter — see
+   * stampTrail. Drawing it from a fainter stroke comes to the same for a single mark and is no dearer,
+   * so a single mark gets that. So does anything where there is no canvas to spare, and there a tool
+   * that lays its marks over each other leaves a stronger trail than it should.
    */
   const [dx, dy] = gestureDirection(s, w, h)
-  for (let i = copies; i >= 1; i--) {
-    const fade = 1 - i / (copies + 1)
+  if (!stamped(s) || !stampTrail(ctx, s, w, h, light, copies, dx, dy))
+    for (let i = copies; i >= 1; i--) {
+      ctx.save()
+      ctx.translate(dx * i, dy * i)
+      paintMirrored(ctx, { ...s, a: s.a * echoFade(i, copies) }, w, h, null)
+      ctx.restore()
+    }
+  paintMirrored(ctx, s, w, h, light)
+}
+
+/** how strong the i-th copy back is, as a share of the stroke itself: the furthest is the faintest */
+const echoFade = (i: number, copies: number) => 1 - i / (copies + 1)
+
+/** Whether a stroke takes paint away. The eraser is a brush loaded with Transparent: see paintOne. */
+const erases = (s: Stroke) => s.t === 'eraser' || s.c === NONE
+
+/**
+ * The tools that lay ONE mark in a plain colour: one path, or words that do not touch each other.
+ *
+ * ⚠️ THIS LIST ONLY SAVES WORK, AND ONLY WITH A GRAPHICS CARD. One mark drawn faint is the same
+ * picture as one mark faded, without a canvas of its own: two hundred short brush marks with three
+ * copies took 4 ms this way and 19 stamped, and 28 against 27 with no card (30 Dec 2026). A tool that
+ * is not in here fades just as well, so one added later belongs here only if it is one mark.
+ */
+const SINGLE_MARK = new Set<Tool>([
+  'brush',
+  'eraser',
+  'line',
+  'rect',
+  'ellipse',
+  'marker',
+  'pencil',
+  'star',
+  'triangle',
+  'text',
+])
+
+/**
+ * Whether a stroke has a trail that is stamped (see stampTrail), rather than drawn again for each
+ * copy: all of them but a single mark. A Rainbow brush is a mark for each step along the line, and a
+ * mandala is one for each petal. shot.ts asks this too, so what it counts is what is painted.
+ */
+export const stamped = (s: Stroke) =>
+  s.t !== 'fill' && !!s.e && !(SINGLE_MARK.has(s.t) && s.c !== RAINBOW && (s.k ?? 0) < 2)
+
+/**
+ * How far past its own box each tool throws ink, in brush widths. 0 is one that stays inside the
+ * width of its line, and one that is not in here gets THROW, which is further than any of them goes.
+ *
+ * ⚠️ MEASURED OFF THE PIXELS, AND ROUNDED UP (30 Dec 2026). All of a trail's canvas is laid and
+ * stamped, ink or not, so room a wide brush does not need is most of what its echo costs. A number
+ * that is too small cuts the ends off the ink: echo.paint.test.ts asks every tool.
+ */
+const REACH: Partial<Record<Tool, number>> = {
+  brush: 0,
+  eraser: 0,
+  line: 0,
+  rect: 0,
+  ellipse: 0,
+  star: 0,
+  triangle: 0,
+  comet: 0,
+  pencil: 0.5,
+  crayon: 0.5,
+  nib: 1,
+  neon: 1.5,
+  spray: 2,
+  arrow: 2,
+  fur: 2.5,
+  drip: 6.5,
+  vine: 7,
+  /* a sharp corner drawn with a flat-ended pen comes to a long point */
+  marker: 11,
+}
+const THROW = 16
+
+/** a canvas transform, as getTransform gives it */
+type Turn = { a: number; b: number; c: number; d: number; e: number; f: number }
+
+/** how far over and down the page the i-th copy goes, in whole pixels of it: see stampTrail */
+const copyAt = (m: Turn, dx: number, dy: number, i: number): [number, number] => [
+  Math.round((m.a * dx + m.c * dy) * i),
+  Math.round((m.b * dx + m.d * dy) * i),
+]
+
+/** some of a stroke's petals, and the box they are in */
+type TrailPart = { x0: number; y0: number; x1: number; y1: number; petals: number[] }
+
+/**
+ * The boxes an echo's trail is laid in, in the page's own pixels: one for the whole of an ordinary
+ * stroke, and one for each lot of petals in a mandala.
+ *
+ * ⚠️ ONE BOX ROUND A WHOLE MANDALA IS MOSTLY ITS EMPTY MIDDLE, laid and stamped with the rest: six
+ * short marks cost up to ten times what they had. Petals share a box only where the trail of one
+ * could touch the trail of another, so doing the boxes one after another makes the same picture.
+ *
+ * ⚠️ AS FAR PAST THE EDGE OF THE PAGE AS THE LAST COPY MOVES, and no further. Ink that is off the
+ * page in the stroke can be on it in a copy.
+ */
+function trailParts(
+  s: Stroke,
+  w: number,
+  h: number,
+  m: Turn,
+  page: { width: number; height: number },
+): TrailPart[] {
+  const box = strokeBox({ ...s, e: 0, k: 0 }, w, h)
+  const [x0, y0, x1, y1] = [box.x0 * w, box.y0 * h, box.x1 * w, box.y1 * h]
+  const room =
+    2 +
+    Math.max(1, s.w * Math.min(w, h)) * (REACH[s.t] ?? THROW) +
+    /* an accent stands taller than strokeBox says letters do */
+    (s.t === 'text' ? Math.min(x1 - x0, y1 - y0) / 4 : 0)
+  const corners = cornersOf(x0 - room, y0 - room, x1 + room, y1 + room)
+  const [over, down] = copyAt(m, ...gestureDirection(s, w, h), s.e ?? 0)
+  const k = Math.max(1, s.k ?? 0)
+
+  const parts: TrailPart[] = []
+  for (let seg = 0; seg < k; seg++) {
+    const at = corners.map(([x, y]) => inPetal(x, y, seg, k, w, h))
+    const xs = at.map(([x, y]) => m.a * x + m.c * y + m.e)
+    const ys = at.map(([x, y]) => m.b * x + m.d * y + m.f)
+    /* with a clear pixel all round, for the soft edge of the ink */
+    let part: TrailPart = {
+      x0: Math.max(Math.floor(Math.min(...xs)) - 1, Math.min(0, -over)),
+      y0: Math.max(Math.floor(Math.min(...ys)) - 1, Math.min(0, -down)),
+      x1: Math.min(Math.ceil(Math.max(...xs)) + 1, page.width + Math.max(0, -over)),
+      y1: Math.min(Math.ceil(Math.max(...ys)) + 1, page.height + Math.max(0, -down)),
+      petals: [seg],
+    }
+    if (!(part.x1 > part.x0 && part.y1 > part.y0)) continue
+    const meets = (o: TrailPart) =>
+      o.x0 - Math.abs(over) < part.x1 &&
+      o.x1 + Math.abs(over) > part.x0 &&
+      o.y0 - Math.abs(down) < part.y1 &&
+      o.y1 + Math.abs(down) > part.y0
+    /* it is bigger once it has taken one in, so all the others are asked again */
+    for (let i = parts.findIndex(meets); i >= 0; i = parts.findIndex(meets)) {
+      const [o] = parts.splice(i, 1)
+      part = {
+        x0: Math.min(o.x0, part.x0),
+        y0: Math.min(o.y0, part.y0),
+        x1: Math.max(o.x1, part.x1),
+        y1: Math.max(o.y1, part.y1),
+        petals: [...o.petals, ...part.petals],
+      }
+    }
+    parts.push(part)
+  }
+  return parts
+}
+
+/** How much canvas a stamped trail is laid on, on a page of w by h, as a share of the page. For
+ *  shot.ts, which has to know what it costs. */
+export function trailArea(s: Stroke, w: number, h: number): number {
+  const flat = { a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 }
+  let area = 0
+  for (const { x0, y0, x1, y1 } of trailParts(s, w, h, flat, { width: w, height: h }))
+    area += (x1 - x0) * (y1 - y0)
+  return area / (w * h)
+}
+
+let echoCanvas: HTMLCanvasElement | null = null
+
+/**
+ * An echo's trail: the stroke laid once on a canvas of its own, and stamped fainter for each copy.
+ *
+ * ⚠️ BECAUSE A LINE MADE OF OVERLAPPING MARKS CANNOT BE FADED MARK BY MARK. A Rainbow brush is a
+ * short line for every step, each lying over the last few, and a quarter of the strength four deep
+ * is most of the way back to solid: the furthest of three copies came out at 75 per cent and a
+ * Comet's at 86, where 25 was asked for. A finished picture has nothing left to add up.
+ *
+ * ⚠️ WHAT IT COSTS IS THE CANVAS IT COVERS. A long line costs less this way than drawing it again for
+ * each copy, and a short fat mark costs more, so the canvas is as small as the ink allows: see
+ * REACH and trailParts.
+ *
+ * ⚠️ IN THE PAGE'S OWN PIXELS, under the page's own transform, so it is as sharp as the stroke on
+ * any screen and at any zoom, and the copies go a whole number of pixels over, or each would be
+ * smoothed on the way down and come out softer than the line it follows.
+ *
+ * ⚠️ LAID AS PAINT EVEN WHEN IT RUBS OUT, and the stamp is what takes away. An eraser on an empty
+ * canvas leaves it empty, and there would be nothing to stamp.
+ *
+ * @returns false where there is no canvas to lay it on, and nothing has been painted
+ */
+function stampTrail(
+  ctx: CanvasRenderingContext2D,
+  s: Stroke,
+  w: number,
+  h: number,
+  light: Light | null,
+  copies: number,
+  dx: number,
+  dy: number,
+): boolean {
+  if (typeof document === 'undefined') return false
+  if (!echoCanvas) echoCanvas = document.createElement('canvas')
+  const c = echoCanvas.getContext('2d')
+  if (!c) return false
+  const m = ctx.getTransform()
+  const rubs = erases(s)
+  const ink: Stroke = rubs ? { ...s, t: s.t === 'eraser' ? 'brush' : s.t, c: '#000000' } : s
+
+  for (const { x0, y0, x1, y1, petals } of trailParts(s, w, h, m, ctx.canvas)) {
+    /* setting the size is also what wipes the last one off it */
+    echoCanvas.width = x1 - x0
+    echoCanvas.height = y1 - y0
+    c.setTransform(m.a, m.b, m.c, m.d, m.e - x0, m.f - y0)
+    paintMirrored(c, ink, w, h, light, petals)
+
     ctx.save()
-    ctx.translate(dx * i, dy * i)
-    paintMirrored(ctx, { ...s, a: s.a * fade }, w, h, light && { ...light, a: fade })
+    ctx.setTransform(1, 0, 0, 1, 0, 0)
+    if (rubs) ctx.globalCompositeOperation = 'destination-out'
+    for (let i = copies; i >= 1; i--) {
+      const [over, down] = copyAt(m, dx, dy, i)
+      ctx.globalAlpha = echoFade(i, copies)
+      ctx.drawImage(echoCanvas, x0 + over, y0 + down)
+    }
     ctx.restore()
   }
-  paintMirrored(ctx, s, w, h, light)
+  return true
 }
 
 /** the brush a neon stroke is drawn with, in pixels */
@@ -836,8 +1059,7 @@ function neonPath(ctx: CanvasRenderingContext2D, p: number[], w: number, h: numb
  *  taken is decided by how solid this is, not by its colour. */
 const neonInk = (s: Stroke) => (s.c === RAINBOW ? wheel(0) : s.c === NONE ? '#000000' : s.c)
 
-/** `a` is how much of it to lay: all of it, except for the copies in an echo's trail */
-type Light = { from: HTMLCanvasElement; x: number; y: number; w: number; h: number; a: number }
+type Light = { from: HTMLCanvasElement; x: number; y: number; w: number; h: number }
 
 let glowCanvas: HTMLCanvasElement | null = null
 
@@ -862,7 +1084,7 @@ function neonLight(s: Stroke, w: number, h: number): Light | null {
     neonPath(c, s.p, w, h)
     c.stroke()
   }
-  return { from: glowCanvas, x: pad.x, y: pad.y, w: pad.w * pad.q, h: pad.h * pad.q, a: 1 }
+  return { from: glowCanvas, x: pad.x, y: pad.y, w: pad.w * pad.q, h: pad.h * pad.q }
 }
 
 /**
@@ -888,6 +1110,8 @@ function paintMirrored(
   w: number,
   h: number,
   light: Light | null,
+  /** which of its petals, where that is not all of them: see trailParts */
+  petals?: number[],
 ) {
   const k = s.k ?? 0
   if (k < 2 || s.t === 'fill') {
@@ -895,6 +1119,7 @@ function paintMirrored(
     return
   }
   for (let seg = 0; seg < k; seg++) {
+    if (petals && !petals.includes(seg)) continue
     ctx.save()
     ctx.translate(w / 2, h / 2)
     ctx.rotate((seg / k) * Math.PI * 2)
@@ -921,7 +1146,7 @@ function paintOne(
    * shortcut for "brush loaded with nothing", so there is one code path for taking paint away
    * rather than two that can disagree about what erasing means.
    */
-  const erasing = s.t === 'eraser' || s.c === NONE
+  const erasing = erases(s)
   const rainbow = !erasing && s.c === RAINBOW
   ctx.save()
   ctx.globalAlpha = s.a
@@ -1461,8 +1686,8 @@ function paintOne(
     case 'neon': {
       const base = neonBrush(s, w, h)
       if (light) {
-        /* it was laid as strong as the stroke should look, so only an echo's copy is any less */
-        ctx.globalAlpha = light.a
+        /* it was laid as strong as it should look, so it goes down as it is */
+        ctx.globalAlpha = 1
         ctx.drawImage(light.from, light.x, light.y, light.w, light.h)
       } else {
         for (const glow of neonGlow(base, s.a)) {

@@ -47,7 +47,9 @@ function paper() {
   /** every picture stamped down, with where it was put and how strongly */
   const stamped: { from: unknown; alpha: number; op: string; box: number[]; after: number }[] = []
   Object.assign(ctx, {
+    canvas: { width: 600, height: 400 },
     setTransform: nothing,
+    getTransform: () => ({ a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 }),
     drawImage: (from: unknown, ...box: number[]) =>
       stamped.push({ from, alpha: now.alpha, op: now.op, box, after: laid.length }),
   })
@@ -113,14 +115,17 @@ describe('where there is a canvas to lay the light on first', () => {
     vi.resetModules()
   })
 
-  /** the painter as a browser has it, and the small canvas it lays the light on */
+  /** the painter as a browser has it, the small canvas it lays the light on, and the one an echo's
+   *  trail is laid on, which it only asks for when there is one */
   async function painter() {
     const small = paper()
-    const canvas = { width: 0, height: 0, getContext: () => small.ctx }
-    vi.stubGlobal('document', { createElement: () => canvas })
+    const trail = paper()
+    const canvases = [small, trail].map((p) => ({ width: 0, height: 0, getContext: () => p.ctx }))
+    let asked = 0
+    vi.stubGlobal('document', { createElement: () => canvases[asked++] })
     vi.resetModules()
     const { paintStroke: paint } = await import('./strokes')
-    return { paint, small, canvas }
+    return { paint, small, trail, canvas: canvases[0] }
   }
 
   it('lays it there once, and stamps it under the white line', async () => {
@@ -152,12 +157,14 @@ describe('where there is a canvas to lay the light on first', () => {
   it('does not lay it again for a mirror or a trailing copy, which are drawn every frame', async () => {
     const plain = await painter()
     plain.paint(paper().ctx, neon({ w: 0.18 }), 600, 400)
-    const { paint, small } = await painter()
+    const { paint, small, trail } = await painter()
     const { ctx, laid, stamped } = paper()
     paint(ctx, neon({ w: 0.18, k: 12, e: 5 }), 600, 400)
-    expect(stamped).toHaveLength(12 * 6)
-    expect(laid).toHaveLength(12 * 6)
     expect(small.laid).toHaveLength(plain.small.laid.length)
+    /* twelve petals once for the whole trail, which is stamped five times, and twelve for the stroke */
+    expect([trail.stamped, trail.laid].map((l) => l.length)).toEqual([12, 12])
+    expect(stamped).toHaveLength(5 + 12)
+    expect(laid).toHaveLength(12)
   })
 
   it('takes paint away through the same picture when it is loaded with Transparent', async () => {
