@@ -39,7 +39,7 @@ import type { ActivityItem } from './activityLine'
 import { TIER_SHORT as TIER_LABEL, openness } from '../components/visibilityLabels'
 import { useMyCeiling } from '../components/useMyCeiling'
 import { VisibilityPicker } from '../components/VisibilityPicker'
-import { sessionOf } from '../lib/read'
+import { sessionOf, type Read } from '../lib/read'
 import { useRead } from '../lib/useRead'
 import { CouldNotLoad } from '../ui/CouldNotLoad'
 import { useFriendRoster } from '../components/friendRoster'
@@ -452,6 +452,9 @@ export function Profile({ authed, username }: { authed: boolean; username?: stri
   const [unreadFlags, setUnreadFlags] = useState<Omit<Unread, 'retry' | 'retrying'>>({})
   const [extrasTry, setExtrasTry] = useState(0)
   const [extrasRetrying, setExtrasRetrying] = useState(false)
+  /** how many times the three have been asked for, and which asking each one on screen is from */
+  const extrasAsk = useRef(0)
+  const extrasFrom = useRef({ activity: 0, trophies: 0, achievements: 0 })
   /** the read view's blocks could not be read — never drawn as an empty page */
   const [blocksFailed, setBlocksFailed] = useState(false)
   const [blocksTry, setBlocksTry] = useState(0)
@@ -748,41 +751,37 @@ export function Profile({ authed, username }: { authed: boolean; username?: stri
    * at 20, so trophies older than a member's last twenty events silently vanished from their
    * profile. Achievements are no longer read behind the trophies: they never depended on them.
    */
+  const readExtras = useCallback(async (who: string, wanted: () => boolean, quiet: boolean) => {
+    const sb = getSupabaseClient()
+    const ask = ++extrasAsk.current
+    const land = <T,>(
+      what: keyof typeof extrasFrom.current,
+      r: Read<T[]>,
+      put: (v: T[]) => void,
+    ) => {
+      /* ⚠️ a quiet read that fails says nothing: what is on screen is still the last thing known.
+         And an answer asked for earlier does not land over one asked for later. */
+      if (!wanted() || ask < extrasFrom.current[what] || (quiet && !r.ok)) return
+      extrasFrom.current[what] = ask
+      put(r.ok ? r.data : [])
+      setUnreadFlags((f) => ({ ...f, [what]: !r.ok }))
+    }
+    await Promise.all([
+      loadActivity(sb, who).then((r) => land('activity', r, setActivity)),
+      loadTrophies(sb, who).then((r) => land('trophies', r, setTrophies)),
+      loadAchievements(sb, who).then((r) => land('achievements', r, setAchievements)),
+    ])
+  }, [])
   useEffect(() => {
     if (!authed || !u) return
     let live = true
-    let left = 3
-    const landed = () => {
-      if (--left === 0 && live) setExtrasRetrying(false)
-    }
-    const sb = getSupabaseClient()
-    void loadActivity(sb, u).then((r) => {
-      if (live) {
-        setActivity(r.ok ? r.data : [])
-        setUnreadFlags((f) => ({ ...f, activity: !r.ok }))
-      }
-      landed()
-    })
-    void loadTrophies(sb, u).then((r) => {
-      if (live) {
-        setTrophies(r.ok ? r.data : [])
-        setUnreadFlags((f) => ({ ...f, trophies: !r.ok }))
-      }
-      landed()
-    })
-    void loadAchievements(sb, u).then((r) => {
-      if (live) {
-        setAchievements(r.ok ? r.data : [])
-        setUnreadFlags((f) => ({ ...f, achievements: !r.ok }))
-      }
-      landed()
+    void readExtras(u, () => live, false).then(() => {
+      if (live) setExtrasRetrying(false)
     })
     return () => {
       live = false
     }
-  }, [u, authed, extrasTry])
-  /* a rating saved in another window of the canvas is a new answer to all three — see ratingsChanged */
-  useEffect(() => onRatingsChanged(() => setExtrasTry((n) => n + 1)), [])
+  }, [u, authed, extrasTry, readExtras])
 
   /**
    * The page's blocks, for the read view. The editor does not start from these — see `seed`.
@@ -856,6 +855,25 @@ export function Profile({ authed, username }: { authed: boolean; username?: stri
     setSeed(null)
     setRefused(null)
   }, [editing])
+
+  /**
+   * A rating you save in another window of the canvas is a new answer to all three, on your own page
+   * and nobody else's.
+   *
+   * ⚠️ ASKED QUIETLY, because nobody pressed anything here. A save with no connection announces
+   * itself like any other (`circuitStore.saveRating` never rejects), and this went through the Retry
+   * above, which clears what it cannot read: a rating that did not save blanked the feed, the
+   * trophies and the achievements of every profile open.
+   */
+  useEffect(() => {
+    if (!authed || !u || !mine) return
+    let live = true
+    const off = onRatingsChanged(() => void readExtras(u, () => live, true))
+    return () => {
+      live = false
+      off()
+    }
+  }, [authed, u, mine, readExtras])
 
   /**
    * The read view follows what the writer wrote or read — a song put on from the Instrument room,

@@ -28,6 +28,7 @@ vi.mock('../picture', () => ({ setRatingPicture: async () => {} }))
 const { PoolSheet } = await import('./PoolSheet')
 const { AddMovie } = await import('./AddMovie')
 const { MovieRate } = await import('./MovieRate')
+const { Movies } = await import('./Movies')
 
 beforeEach(() => deletePool.mockClear())
 afterEach(cleanup)
@@ -64,6 +65,13 @@ describe('the button each Ratings sheet points at', () => {
     ])
     fireEvent.click(screen.getByRole('button', { name: /Delete “Lunch” and everything in it/ }))
     expect(deletePool).toHaveBeenCalledWith('p1')
+  })
+
+  /* it was filled beside a red Remove, so the box had two buttons asking to be pressed */
+  it('is Remove when taking a review off the board, with the way back quiet', () => {
+    render(<Movies />)
+    fireEvent.click(screen.getByRole('button', { name: 'Remove Dune' }))
+    expect([look('Remove'), look('Keep it')]).toEqual(['filled', 'quiet'])
   })
 
   it('is Add when adding a review', () => {

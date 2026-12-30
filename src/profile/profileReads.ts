@@ -116,7 +116,9 @@ export function onPublishingChanged(fn: () => void): () => void {
 }
 
 /**
- * "One of your ratings was just saved, or cleared" — so a profile open beside Ratings asks again.
+ * "One of your ratings was just saved, or cleared" — so your own profile, open beside Ratings, asks
+ * again. A save that did not land says so too, so whoever hears this must not take a failed read for
+ * an answer.
  *
  * ⚠️ THE SAME GAP AS THE SWITCH ABOVE. Activity, trophies and achievements are read when the page
  * opens, and on the canvas it stays open: rating something in the next window left it saying "no

@@ -33,17 +33,31 @@ const AUDIENCE_HINT: Record<PoolAudience, string> = {
 }
 
 export function PoolSheet({
-  pool,
+  pool: shown,
+  gone = false,
   meId,
   onClose,
   onCreated,
 }: {
-  /** null = making a new one */
+  /** the pool this was opened for, the whole time it is open; null = making a new one */
   pool: Pool | null
+  /** that pool is not on the board any more: deleted somewhere else, or not shared with you now */
+  gone?: boolean
   meId: string | null
   onClose: () => void
   onCreated?: (id: string) => void
 }) {
+  /**
+   * ⚠️ OUR OWN DELETE IS NOT THE POOL GOING. The board drops a pool the moment Delete is pressed and
+   * the server answers later, so in between the sheet keeps what it is deleting and goes on saying
+   * so. Anybody else's delete closes it: there is nothing left to set.
+   */
+  const [deleting, setDeleting] = useState<Pool | null>(null)
+  const pool = deleting ?? shown
+  useEffect(() => {
+    if (gone && !deleting) onClose()
+  }, [gone, deleting, onClose])
+
   const creating = pool === null
   /* see the same note in Watchlist: signed out there are no accounts, so a null owner on a
      sandbox pool is you. The server never stores a null owner. */
@@ -148,10 +162,12 @@ export function PoolSheet({
     if (!pool) return
     setBusy(true)
     setErr(null)
+    setDeleting(pool)
     try {
       await circuitStore.deletePool(pool.id)
       onClose()
     } catch (e) {
+      setDeleting(null)
       setErr(errText(e, 'Could not delete'))
     } finally {
       setBusy(false)
@@ -176,8 +192,11 @@ export function PoolSheet({
   const others = candidates.filter((c) => !c.is_friend)
   const roster = [...chosen]
   /* ⚠️ ONE WAIT, AND IT IS SAID. With no words for it the box opened empty and the names popped in;
-     and drawn as soon as the names land, every box is unticked until the pool's own people do. */
-  const peopleLoading = candidatesKnown === 'loading' || membersKnown === 'loading'
+     and drawn as soon as the names land, every box is unticked until the pool's own people do.
+     ⚠️ AND NOT BESIDE A FAILURE. With no names there is nobody to draw, so once those have failed
+     the box waits for nothing — offline it said both that it was loading and that it couldn't. */
+  const peopleLoading =
+    candidatesKnown === 'loading' || (candidatesKnown === 'ok' && membersKnown === 'loading')
 
   return (
     <Modal
@@ -331,7 +350,12 @@ export function PoolSheet({
               <button className="btn cz-danger" onClick={destroy} disabled={busy}>
                 Delete “{pool.name}” and everything in it
               </button>
-              <button className="btn btn-ghost" onClick={() => setConfirmDel(false)}>
+              {/* it cannot be kept once the delete has gone, and pressing it hid what was going on */}
+              <button
+                className="btn btn-ghost"
+                onClick={() => setConfirmDel(false)}
+                disabled={busy}
+              >
                 Keep it
               </button>
             </>

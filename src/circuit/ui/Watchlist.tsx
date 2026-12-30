@@ -102,7 +102,15 @@ export function Watchlist() {
   const [newRt, setNewRt] = useState('')
   const [libOpen, setLibOpen] = useState(false)
   const [libKind, setLibKind] = useState('')
-  const [sheet, setSheet] = useState<'new' | 'edit' | null>(null)
+  /**
+   * ⚠️ A POOL'S SHEET KEEPS THE POOL IT WAS OPENED FOR. It used to be handed whichever pool was on
+   * screen, and that one changes by itself: deleted on a phone, or its owner takes you out, and the
+   * next pool in the list takes its place under an open sheet still holding the first one's name
+   * and audience. Save then wrote a just-me pool's sheet onto another pool, shared with friends.
+   *
+   * A new object for every opening, and null inside it is a new pool — see `onClose` below.
+   */
+  const [sheet, setSheet] = useState<{ pool: Pool | null } | null>(null)
   const boxRef = useRef<HTMLInputElement | null>(null)
   /* the strip is one swipeable row on a phone — this fades its right edge only while swiping
      still gets you somewhere, so a half-cut chip reads as an invitation, not as clipping */
@@ -111,6 +119,8 @@ export function Watchlist() {
   const [spin, setSpin] = useState<Spin | null>(null)
   const [step, setStep] = useState(0)
   const [landed, setLanded] = useState<Winner | null>(null)
+  /** the winner waiting on a "which board?" answer — see rateIt */
+  const [rating, setRating] = useState<Winner | null>(null)
 
   // ── which pool ────────────────────────────────────────────────────────────────────────────
   const loose = useMemo(() => allWatchlist.some((w) => !w.poolId), [allWatchlist])
@@ -128,18 +138,31 @@ export function Watchlist() {
   )
   const choosePool = useCallback((id: string) => {
     setPoolId(id)
-    setLanded(null)
-    /* ⚠️ WHAT WAS PRESSED IN THE LAST POOL STAYS IN THE LAST POOL. 🎬 pressed in Friday film went on
-       filing in the next pool made, which is 🎬 Sushi again by another road — and a filter left on
-       showed a pool with none of that kind as "0 options", with no chip there to take it off. */
-    setPickedKind('')
-    setKindFilter('')
     try {
       localStorage.setItem(POOL_KEY, id)
     } catch {
       /* private mode: it holds for this visit */
     }
   }, [])
+
+  /**
+   * ⚠️ WHAT WAS PRESSED IN ONE POOL STAYS IN THAT POOL. 🎬 pressed in Friday film went on filing in
+   * the next pool, which is 🎬 Sushi again by another road.
+   *
+   * ⚠️ BY THE POOL ON SCREEN, NOT BY THE PICKER. A pool that is deleted, left or no longer shared
+   * with you hands over to the next one with nobody choosing anything, so a reset in choosePool
+   * missed all three. Done while rendering, so the next pool is never drawn with the last one's.
+   */
+  const shownId = pool?.id ?? null
+  const [pressedIn, setPressedIn] = useState(shownId)
+  if (pressedIn !== shownId) {
+    setPressedIn(shownId)
+    setPickedKind('')
+    setKindFilter('')
+    setSpin(null)
+    setLanded(null)
+    setRating(null)
+  }
 
   /**
    * `#ratings?tab=watchlist&pool=<id>` — where the bell's "shared a pool with you" lands.
@@ -164,6 +187,8 @@ export function Watchlist() {
      ids alone left you unable to rename or re-aim a pool you had just made yourself. The server
      never stores a null owner, so this can never hand a member somebody else's pool. */
   const isOwner = !!pool && (meId ? pool.ownerUserId === meId : !pool.ownerUserId)
+  /** the sheet's own pool as the board has it now, and nothing once it is gone — see `sheet` */
+  const sheetLive = sheet?.pool && allPools.find((p) => p.id === sheet.pool?.id)
   const shareable = !!pool && pool.id !== LOOSE_ID
 
   const inPool = useMemo(
@@ -241,20 +266,31 @@ export function Watchlist() {
       }
     return best
   }, [kindCounts])
-  const kind = pickedKind || kindFilter || dominantKind
+  /**
+   * ⚠️ THE FILTER HOLDS ONLY WHILE THE POOL HAS THAT KIND. Its chips are drawn from what is in the
+   * pool, so once the last film went, a 🎬 filter said "0 options" and "Nothing in the pool yet"
+   * over a full pool, with no chip left to take it off.
+   */
+  const filter = kindCounts.has(kindFilter) ? kindFilter : ''
+  const kind = pickedKind || filter || dominantKind
 
   const watchlist = useMemo(
-    () => (kindFilter ? inPool.filter((w) => (w.kind ?? 'movie') === kindFilter) : inPool),
-    [inPool, kindFilter],
+    () => (filter ? inPool.filter((w) => (w.kind ?? 'movie') === filter) : inPool),
+    [inPool, filter],
   )
+  /* an empty pool is not a film pool: there is nothing in it to sort by RT% */
+  const moviesOnly = !multiKind && kindCounts.has('movie')
+  /* RT% has a button only in a pool of films, so anywhere else it is Top — or nothing looks pressed
+     and the list is in an order nobody can see the reason for */
+  const order: SortW = sort === 'rt' && !moviesOnly ? 'votes' : sort
 
   const sorted = useMemo(() => {
     const list = [...watchlist]
-    if (sort === 'votes') list.sort((a, b) => votersOf(b.id).length - votersOf(a.id).length)
-    else if (sort === 'alpha') list.sort((a, b) => a.title.localeCompare(b.title))
+    if (order === 'votes') list.sort((a, b) => votersOf(b.id).length - votersOf(a.id).length)
+    else if (order === 'alpha') list.sort((a, b) => a.title.localeCompare(b.title))
     else list.sort((a, b) => (parseInt(b.rt ?? '0') || 0) - (parseInt(a.rt ?? '0') || 0))
     return list
-  }, [watchlist, sort, votersOf])
+  }, [watchlist, order, votersOf])
 
   /**
    * ⚠️ BUILT FROM THE WHOLE BOARD, filtered for display only. Rebuilding on every keystroke
@@ -302,10 +338,15 @@ export function Watchlist() {
 
   const addFromLibrary = (e: LibraryEntry) => add(e.title, e.kind, e.rt)
 
-  /** The box's own action: whatever matched exactly, else what you actually typed. */
+  /**
+   * The box's own action: whatever matched exactly, else what you actually typed.
+   *
+   * ⚠️ WITH A SCORE ONLY WHILE ITS BOX IS THERE. One typed for a film stayed behind when the category
+   * or the pool changed, and Enter put 83% on a lunch.
+   */
   function addTyped() {
     if (exact) addFromLibrary(exact)
-    else add(typed, kind, newRt.trim() ? newRt.trim() + '%' : undefined)
+    else add(typed, kind, kind === 'movie' && newRt.trim() ? newRt.trim() + '%' : undefined)
   }
 
   /**
@@ -448,15 +489,20 @@ export function Watchlist() {
   }
 
   const sortBtn = (k: SortW, label: string) => (
-    <button key={k} className="btn cz-tap" onClick={() => setSort(k)} aria-pressed={sort === k}>
+    <button key={k} className="btn cz-tap" onClick={() => setSort(k)} aria-pressed={order === k}>
       {label}
     </button>
   )
 
-  /* an empty pool is not a film pool: there is nothing in it to sort by RT% */
-  const moviesOnly = !multiKind && kindCounts.has('movie')
   const face = spin ? spin.reel[Math.min(step, spin.reel.length - 1)] : null
 
+  /**
+   * ⚠️ THE STAND-IN POOL COUNTS AS PRIVATE. LOOSE is not a row and has no audience of its
+   * own; it holds options that predate pools and the whole signed-out demo board. Treating it as
+   * shareable would publish the demo board's picks to a real group.
+   */
+  const keptToMyself = !pool || pool.id === LOOSE_ID || pool.audience === 'just_me'
+  const ownerName = pool?.ownerUserId ? (names[pool.ownerUserId] ?? 'Someone') : null
   /**
    * One line saying who else is here.
    *
@@ -465,15 +511,6 @@ export function Watchlist() {
    * you made yourself, and the difference decides whether the settings button will let you
    * change anything.
    */
-  /** the winner waiting on a "which board?" answer — see rateIt */
-  const [rating, setRating] = useState<Winner | null>(null)
-  /**
-   * ⚠️ THE STAND-IN POOL COUNTS AS PRIVATE. LOOSE is not a row and has no audience of its
-   * own; it holds options that predate pools and the whole signed-out demo board. Treating it as
-   * shareable would publish the demo board's picks to a real group.
-   */
-  const keptToMyself = !pool || pool.id === LOOSE_ID || pool.audience === 'just_me'
-  const ownerName = pool?.ownerUserId ? (names[pool.ownerUserId] ?? 'Someone') : null
   const audienceLine = !pool
     ? ''
     : pool.id === LOOSE_ID
@@ -529,14 +566,14 @@ export function Watchlist() {
         {shareable && (
           <button
             className="btn cz-tap"
-            onClick={() => setSheet('edit')}
+            onClick={() => setSheet({ pool })}
             title={audienceLine}
             aria-label={isOwner ? 'Pool settings' : 'Who is in this pool'}
           >
             👥 {isOwner ? 'Who' : 'Who’s in'}
           </button>
         )}
-        <button className="btn cz-tap" onClick={() => setSheet('new')}>
+        <button className="btn cz-tap" onClick={() => setSheet({ pool: null })}>
           ＋ New pool
         </button>
         <span style={{ marginLeft: 'auto', display: 'flex', gap: '0.35rem' }}>
@@ -730,11 +767,7 @@ export function Watchlist() {
                   {g.name}
                 </button>
               ))}
-              <button
-                className="btn cz-tap"
-                style={{ opacity: 0.6 }}
-                onClick={() => setRating(null)}
-              >
+              <button className="btn btn-ghost cz-tap" onClick={() => setRating(null)}>
                 Cancel
               </button>
             </div>
@@ -745,10 +778,10 @@ export function Watchlist() {
               style={{ display: 'flex', gap: '0.3rem', flexWrap: 'wrap', marginBottom: '0.7rem' }}
             >
               <button
-                className={'cz-chip' + (kindFilter === '' ? ' cz-on' : '')}
-                aria-pressed={kindFilter === ''}
+                className={'cz-chip' + (filter === '' ? ' cz-on' : '')}
+                aria-pressed={filter === ''}
                 style={
-                  kindFilter === ''
+                  filter === ''
                     ? { background: 'var(--accent,#7c6af7)', color: 'var(--btn-text)' }
                     : {}
                 }
@@ -761,10 +794,10 @@ export function Watchlist() {
                 .map((k) => (
                   <button
                     key={k.id}
-                    className={'cz-chip' + (kindFilter === k.id ? ' cz-on' : '')}
-                    aria-pressed={kindFilter === k.id}
+                    className={'cz-chip' + (filter === k.id ? ' cz-on' : '')}
+                    aria-pressed={filter === k.id}
                     style={
-                      kindFilter === k.id
+                      filter === k.id
                         ? { background: 'var(--accent,#7c6af7)', color: 'var(--btn-text)' }
                         : {}
                     }
@@ -913,9 +946,14 @@ export function Watchlist() {
 
       {sheet && (
         <PoolSheet
-          pool={sheet === 'new' ? null : pool}
+          /* its name and audience are read once, on opening, so they go with the pool they are of */
+          key={sheet.pool?.id ?? 'new'}
+          pool={sheetLive ?? sheet.pool}
+          gone={!!sheet.pool && !sheetLive}
           meId={meId}
-          onClose={() => setSheet(null)}
+          /* ⚠️ only the sheet that asked. A save, a delete and a leave each close it when the server
+             answers, and by then it may be shut and another one open with a name typed into it */
+          onClose={() => setSheet((now) => (now === sheet ? null : now))}
           onCreated={choosePool}
         />
       )}

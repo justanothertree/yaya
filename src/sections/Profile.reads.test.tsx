@@ -2219,3 +2219,100 @@ describe('the line under the page', () => {
     })
   })
 })
+
+/**
+ * A rating saved in the next window of the canvas asks this page's reads again (review of PR 627,
+ * 30 Dec 2026). It went through Retry, on every profile open, and Retry clears what it cannot read:
+ * a save with no connection still announces itself, so it emptied the feed, the trophies and the
+ * achievements of a page that had all three.
+ */
+describe('a rating saved while a profile is open', () => {
+  const ME = { ...BO_FIELDS(), is_me: true }
+  const TROPHY = { trophy_name: 'gold', at: '2026-11-01T00:00:00Z', handle: null, game_mode: null }
+  const ACT = { module: 'snake', code: 'first_score', label: 'Played', note: '', goal: 1, have: 1 }
+  const NEWER = { ...SNAKE, score: 5151 }
+  const EXTRAS = ['get_member_activity', 'get_member_trophies', 'list_achievements']
+  const save = async () => {
+    act(() => ratingsChanged())
+    await settle()
+  }
+  /** what the three reads have put on the page: the feed, and one medal and one achievement counted */
+  const drawn = () => [
+    screen.queryAllByText(/Scored \d+/).map((e) => e.textContent?.match(/\d{4}/)?.[0]),
+    screen.queryByText('2 trophies') !== null,
+  ]
+  const FULL = [['4242'], true]
+  beforeEach(() => {
+    answers.get_member_profile = [ok(ME)]
+    answers.get_member_activity = [ok([SNAKE]), refused]
+    answers.get_member_trophies = [ok([TROPHY]), refused]
+    answers.list_achievements = [ok([ACT]), refused]
+  })
+
+  it('leaves the page as it was when the answer does not come', async () => {
+    render(<Profile authed />)
+    await settle()
+    expect(drawn()).toEqual(FULL)
+    calls.length = 0
+    await save()
+    /* asked, all three, so what stays on screen stayed through the failure */
+    expect(calls.filter((c) => EXTRAS.includes(c)).sort()).toEqual([...EXTRAS].sort())
+    expect(drawn()).toEqual(FULL)
+    expect(screen.queryByText(/Couldn.t load/)).toBeNull()
+  })
+
+  it('draws the new answer when it does', async () => {
+    answers.get_member_activity = [ok([SNAKE]), ok([NEWER, SNAKE])]
+    render(<Profile authed />)
+    await settle()
+    await save()
+    expect(drawn()[0]).toEqual(['5151', '4242'])
+  })
+
+  it('asks nothing about somebody else’s page', async () => {
+    answers.get_member_profile = [ok(BO)]
+    render(<Profile authed />)
+    await settle()
+    calls.length = 0
+    await save()
+    expect(calls).toEqual([])
+    expect(drawn()).toEqual(FULL)
+  })
+
+  it('takes a failure off the page when it is answered, and adds none when it is not', async () => {
+    answers.get_member_activity = [refused, refused, ok([SNAKE])]
+    render(<Profile authed />)
+    await settle()
+    const retry = () =>
+      within(card(/Activity/) as HTMLElement).queryByRole('button', { name: 'Retry' })
+    expect(retry()).toBeTruthy()
+    await save()
+    expect((retry() as HTMLButtonElement).disabled).toBe(false)
+    expect(drawn()).toEqual([[], true])
+    await save()
+    expect(retry()).toBeNull()
+    expect(drawn()).toEqual(FULL)
+  })
+
+  /* the page's own first read is still out when the rating is saved, and lands behind the newer one */
+  it('is not undone by an answer that was asked for before it', async () => {
+    const first = held()
+    answers.get_member_activity = [first.p, ok([NEWER])]
+    render(<Profile authed />)
+    await settle()
+    await save()
+    expect(drawn()[0]).toEqual(['5151'])
+    first.release(ok([SNAKE]))
+    await settle()
+    expect(drawn()[0]).toEqual(['5151'])
+  })
+
+  it('and a Retry that fails is still said', async () => {
+    answers.get_member_activity = [refused]
+    render(<Profile authed />)
+    await settle()
+    fireEvent.click(within(card(/Activity/) as HTMLElement).getByRole('button', { name: 'Retry' }))
+    await settle()
+    expect(screen.getByText(/Couldn.t load activity/)).toBeTruthy()
+  })
+})

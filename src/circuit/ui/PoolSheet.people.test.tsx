@@ -110,6 +110,22 @@ describe('the people list, while it is on its way', () => {
     expect(boxes().map((b) => b.disabled)).toEqual([true, true])
   })
 
+  /* offline the two reads fail seconds apart, and the box said "Loading…" and "Couldn't load" of the
+     same list for all of that time (review of PR 627, 30 Dec 2026) */
+  it('stops saying so when the names have failed, whether or not the people are in', async () => {
+    await open()
+    directory.release(refused)
+    await settle()
+    expect(screen.getByText(/Couldn.t load who you can add/)).toBeTruthy()
+    expect(screen.queryByText(WAIT)).toBeNull()
+    /* and what is not known yet is not made up */
+    expect(screen.queryByText(/Nobody to add yet/)).toBeNull()
+    people.release(ok([{ user_id: 'ada' }]))
+    await settle()
+    expect(screen.queryByText(WAIT)).toBeNull()
+    expect(screen.queryByText(/Couldn.t load who is in this pool/)).toBeNull()
+  })
+
   it('waits for the directory alone on a pool that is still being made', async () => {
     await open(null)
     fireEvent.click(screen.getByRole('button', { name: /Only these people/ }))
