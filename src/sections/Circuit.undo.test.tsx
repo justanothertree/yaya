@@ -198,6 +198,44 @@ describe('Ctrl+Z with another room’s window on the Circuit’s own canvas', ()
     expect(undo).toHaveBeenCalledTimes(1)
   })
 
+  /* drawing a note and dragging the canvas both keep the focus where it was, on a button in here */
+  it('takes nothing back after a note and then the bare canvas, with the focus still in the Log', () => {
+    render(<Circuit isActiveTab canvasMode />)
+    const inLog = windowOf('log')
+    const inInstrument = windowOf('instrument')
+    press(inLog)
+    fireEvent.pointerDown(inInstrument)
+    fireEvent.pointerDown(tileButton())
+    expect(ctrlZFrom(inLog)).toBe(true)
+    expect(undo).not.toHaveBeenCalled()
+    /* the control: the same with the Log's own title bar last */
+    fireEvent.pointerDown(inLog)
+    fireEvent.pointerDown(tileButton())
+    ctrlZFrom(inLog)
+    expect(undo).toHaveBeenCalledTimes(1)
+  })
+
+  /* nothing said in Chat is in this history: the key took back a workout logged before it */
+  it('leaves a key pressed in the Chat window, which the Circuit draws as well', () => {
+    render(<Circuit isActiveTab canvasMode authed />)
+    press(windowOf('chat'))
+    expect(ctrlZ()).toBe(true)
+    expect(undo).not.toHaveBeenCalled()
+  })
+
+  it('answers nothing from a window that has been put away, and does again from the next', () => {
+    render(<Circuit isActiveTab canvasMode />)
+    const inLog = windowOf('log')
+    /* its own minimise button, which is the last press in it */
+    press(inLog)
+    ;(inLog.closest('[data-czid]') as HTMLElement).style.display = 'none'
+    expect(ctrlZ()).toBe(true)
+    expect(undo).not.toHaveBeenCalled()
+    press(windowOf('board'))
+    ctrlZ()
+    expect(undo).toHaveBeenCalledTimes(1)
+  })
+
   it('goes by the press when the press left the focus in the other window', () => {
     render(<Circuit isActiveTab canvasMode />)
     const inPaint = windowOf('paint')

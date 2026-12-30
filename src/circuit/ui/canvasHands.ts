@@ -20,10 +20,18 @@ import { isTypingTarget } from '../../nav/typing'
  * Circuit, which is a write to the database. Now all three ask which window was used last, so at
  * most one of them answers, whichever was opened first.
  *
+ * ⚠️ AND THAT MEMORY COMES BEFORE A FOCUS LEFT BEHIND, except on the Instrument. A button pressed in
+ * the Log, a note drawn, and the canvas dragged to look at it: no press since has moved the focus off
+ * that button, so asking the focus next made Ctrl+Z take back a workout. The exception is there
+ * because the Instrument asks the focus itself, and one key must not be answered twice.
+ *
  * ⚠️ ITS OWN LISTENERS, NOT `watchHands`. That one belongs to the Instrument's room and starts from
  * nothing each time it is called, so Paint calling it as well would make the Instrument forget.
  * Nothing here reads or writes what the Instrument remembers.
  */
+
+/** the Instrument's window, which is the one room here that asks keyOwner.ts for itself */
+const INSTRUMENT = 'instrument'
 
 /** the canvas window a node is in, by its id; null for a node in none */
 const paneOf = (n: EventTarget | null): string | null =>
@@ -82,6 +90,11 @@ export function watchCanvasHands(): () => void {
   }
 }
 
+/** where the hands are, for a key that comes from this window. After a press in no window that is
+    the last one used, unless the Instrument is about to answer for having the focus */
+const handsFor = (keyPane: string | null): string | null =>
+  lastPane ?? (keyPane !== null && keyPane !== INSTRUMENT ? lastWindow : null)
+
 /**
  * The window a key belongs to, null while no window has been used at all.
  *
@@ -90,13 +103,13 @@ export function watchCanvasHands(): () => void {
  */
 export function windowOfKey(e: KeyboardEvent): { pane: string | null; sure: boolean } {
   const keyPane = paneOf(e.target)
-  const pane = lastPane ?? keyPane ?? lastWindow
+  const pane = handsFor(keyPane) ?? keyPane ?? lastWindow
   return { pane, sure: pane !== null && pane === (keyPane ?? lastPane) }
 }
 
 /** the same question keyOwner.ts asks of the Instrument's window, its panels included. No options
     to checkVisibility: see CLAUDE.md §2. A browser too old to have it counts as seeing the window */
-const onScreen = (pane: string) =>
+export const onScreen = (pane: string) =>
   [...document.querySelectorAll('[data-czid]')].some(
     (el) => el.getAttribute('data-czid') === pane && el.checkVisibility?.() !== false,
   )
@@ -117,7 +130,7 @@ export function keyIsFor(e: KeyboardEvent, pane: string | null): boolean {
   if (keyPane !== null && keyPane !== pane && (e.defaultPrevented || isTypingTarget(t)))
     return false
   const shown = onScreen(pane)
-  if (ownsKey({ pane, shown, lastPane, keyPane })) return true
+  if (ownsKey({ pane, shown, lastPane: handsFor(keyPane), keyPane })) return true
   /* after a press on the bare canvas, with nothing focused, the keys stay with the last window used.
      Only the page body is nowhere: Tile, or a link in the nav, still holding the focus is somewhere */
   const nowhere = !t || t === document.body || t === document.documentElement

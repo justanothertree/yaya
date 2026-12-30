@@ -333,6 +333,22 @@ describe('Ctrl+Z after a press that landed in no window at all', () => {
   })
 })
 
+describe('Ctrl+Z while the map maker has the room', () => {
+  /* the paper and every tool are put away, and a stroke nobody can see was going with each press */
+  it('leaves the drawing underneath alone, and takes it back once the map is closed', async () => {
+    render(<PaintRoom viewer={VISITOR} />)
+    drawALine()
+    expect(onThePaper()).toBe('1 stroke')
+    fireEvent.click(screen.getByRole('button', { name: /Make a map/ }))
+    const back = await screen.findByRole('button', { name: /Close the map maker/ })
+    expect(ctrlZ()).toBe(true)
+    fireEvent.click(back)
+    expect(onThePaper()).toBe('1 stroke')
+    expect(ctrlZ()).toBe(false)
+    expect(onThePaper()).toBe('0 strokes')
+  })
+})
+
 describe('Paint’s other keys on the canvas', () => {
   it('does not rub out the selection for a Backspace pressed in another window', () => {
     paintOnCanvas()

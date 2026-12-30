@@ -4626,6 +4626,9 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
       /* ⚠️ THE MORPH STUDIO HAS THE ROOM, so the drawing's keys stand down with its board — Ctrl+Z
          undoing a picture nobody can see is a change made behind somebody's back */
       if (morphing) return
+      /* so has the map maker, which puts the paper and every tool away. Not the Try field: ↶ Undo
+         is on screen beside that one, and the key does what the button does */
+      if (making) return
       /* and so has a question, which stops these keys inside its own box; this is for a press that
          lands anywhere else while it is up */
       if (ask.open) return

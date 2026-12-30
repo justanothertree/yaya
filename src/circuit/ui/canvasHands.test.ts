@@ -120,6 +120,31 @@ describe('after a press that was in no window', () => {
     expect(after('instrument')).toEqual([])
   })
 
+  /**
+   * ⚠️ WHO, AND NOT ONLY HOW MANY. A button pressed in the Log, a note drawn, the canvas dragged:
+   * "never answered twice" held all through that, and the one answer was the Circuit's, taking back
+   * a workout for somebody who had just drawn a note.
+   */
+  it('with the focus left on a button in some other window, is still the last window used', () => {
+    const after = (used: Room, left: Room) => {
+      focus(inside(left))
+      pressOnly(bar(used))
+      pressOnly(bare())
+      return answers(press(inside(left)))
+    }
+    for (const left of ['paint', 'profile', 'log'] as const)
+      for (const used of ROOMS)
+        expect([used, left, after(used, left)]).toEqual([
+          used,
+          left,
+          /* the Instrument has let go by its own rule, and nobody picks up its note */
+          used === 'instrument' ? [] : [nameOf(used)],
+        ])
+    /* the focus on a piano key is the Instrument's by its own rule, so the others stand aside */
+    for (const used of ROOMS)
+      expect([used, after(used, 'instrument')]).toEqual([used, ['instrument']])
+  })
+
   it('and Paint and the profile leave a key from Tile itself, which is somewhere', () => {
     pressOnly(bar('paint'))
     pressOnly(tile())

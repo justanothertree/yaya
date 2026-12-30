@@ -19,7 +19,7 @@ import { useScrollFade } from '../hooks/useScrollFade'
 import { previewMember, PREVIEW_GROUPS } from '../dev/previewMember'
 import { hasJoinCodeInUrl, hasPendingJoinCode, parkJoinCode } from '../circuit/inviteLink'
 import { useViewGroup } from '../circuit/useViewGroup'
-import { watchCanvasHands, windowOfKey } from '../circuit/ui/canvasHands'
+import { onScreen, watchCanvasHands, windowOfKey } from '../circuit/ui/canvasHands'
 
 type Tab = 'board' | 'log' | 'feed' | 'charts' | 'chat' | 'circuits'
 
@@ -256,8 +256,13 @@ export function Circuit({
    *
    * ⚠️ A PRESS IN NO WINDOW IS NOT A PRESS IN HERE. It was read as one, so a song changed in the
    * Instrument, then Tile, then Ctrl+Z took back the last thing logged, with only "Undone" to say
-   * so. The last WINDOW used keeps the key now. Only while none has been used at all is it the
-   * Circuit's for being the page, and then it defers to a room that answered first.
+   * so. The last WINDOW used keeps the key now, even with the focus still on a button in here. Only
+   * while none has been used at all is it the Circuit's for being the page, and then it defers to a
+   * room that answered first.
+   *
+   * ⚠️ NOR IS A PRESS IN CHAT, or on the button that puts a window away. Nothing said in Chat is in
+   * this history, so the key took back a workout logged earlier; and a minimised window answers
+   * nothing, which is the Instrument's rule too.
    *
    * The canvas draws no undo buttons, so in the Circuit's own windows this is the only undo there
    * is. Off the canvas there are no windows and none of this is asked.
@@ -274,7 +279,7 @@ export function Circuit({
       const tag = t?.tagName?.toLowerCase()
       if (tag === 'input' || tag === 'textarea' || t?.isContentEditable) return
       const { pane, sure } = canvas ? windowOfKey(e) : { pane: null, sure: false }
-      if (pane !== null && !ownPanes.current.includes(pane)) return
+      if (pane !== null && !(ownPanes.current.includes(pane) && onScreen(pane))) return
       if (!sure && e.defaultPrevented) return
       e.preventDefault()
       if (e.shiftKey) doRedo()
@@ -404,9 +409,10 @@ export function Circuit({
     },
     ...(authed ? [{ id: 'chat', title: '💬 Chat', node: <Chat authed voiceIn={voiceIn} /> }] : []),
   ]
-  /* which canvas windows are this room's, for the Ctrl+Z listener above to ask */
+  /* which canvas windows are this room's, for the Ctrl+Z listener above to ask. Not Chat's: it has
+     nothing in the history that key steps through */
   useEffect(() => {
-    ownPanes.current = canvasPanes.map((p) => p.id)
+    ownPanes.current = canvasPanes.map((p) => p.id).filter((id) => id !== 'chat')
   })
 
   /**
