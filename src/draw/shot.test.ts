@@ -244,8 +244,8 @@ describe('a shot file with something wrong with it opens nothing', () => {
 
 /** ⚠️ small to send and a page that never answers again: neither is a question of size */
 describe('a shot that is too much work', () => {
-  const file = (strokes: Stroke[]) => {
-    const d = readDrawing(of(strokes))!
+  const file = (strokes: Stroke[], ratio = 1) => {
+    const d = readDrawing({ ...of(strokes), ratio })!
     const f = JSON.parse(written(of([line()]))) as File
     f.drawing = JSON.parse(JSON.stringify(packKept(d)))
     return JSON.stringify(f)
@@ -312,6 +312,13 @@ describe('a shot that is too much work', () => {
     expect(many(4000, 0, across)).toBeNull()
     expect(many(4000, 5, across, 'brush')).toBeNull()
     expect(many(3000, 5, [0.5, 0.5, 0.505, 0.5])).toBeNull()
+  })
+
+  it('counted on a page of its own shape, where a wide one has room for more', () => {
+    const p = [0.3, 0.3, 0.7, 0.7]
+    const dabs = Array.from({ length: 2000 }, () => line({ t: 'crayon', w: 0.25, e: 5, p }))
+    expect(why(file(dabs))).toBe(HEAVY)
+    expect(why(file(dabs, 4))).toBeNull()
   })
 
   it('but three hundred echoed strokes with a big brush are a drawing like any other', () => {

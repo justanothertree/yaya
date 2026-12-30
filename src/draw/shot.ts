@@ -6,8 +6,7 @@ import {
   packDrawing,
   packForAccount,
   readDrawing,
-  stamped,
-  trailArea,
+  trailCost,
   type Drawing,
   type Tool,
 } from './strokes'
@@ -50,7 +49,7 @@ export const SHOT_FILE_BYTES = 1048576
  * points, so points set far apart are few pieces and long ones: a Comet of twenty-five points was
  * fifteen times slower than the count said. See COMET_REACH.
  *
- * ⚠️ AND A STAMPED TRAIL COSTS THE CANVAS IT COVERS, HOWEVER FEW POINTS IT HAS (see stampTrail in
+ * ⚠️ AND A STAMPED TRAIL COSTS THE CANVAS IT COVERS, HOWEVER FEW POINTS IT HAS (see paintTrail in
  * strokes.ts). Two points from corner to corner are next to nothing to draw, and are most of a page to
  * lay and to stamp again for each copy. See TRAIL_STAMP.
  *
@@ -60,9 +59,9 @@ export const SHOT_FILE_BYTES = 1048576
  * twenty thousand pieces of Comet had already taken two seconds.
  *
  * ⚠️ THE ONES WITH AN ECHO WERE TIMED AGAIN when trails came to be stamped (30 Dec 2026, the same
- * desktop): seven and a half seconds at most. With no graphics card stamping adds about seven seconds
- * at most, and the slowest page, wide Rainbow lines mirrored twelve times, takes over two minutes. It
- * did before as well: that is the lines and not the echo.
+ * desktop): about eight seconds at most. With no graphics card stamping adds about eleven seconds at
+ * most, and the slowest page, four thousand of the widest Rainbow Marker lines, takes a minute and a
+ * half. It did before as well: that is the lines and not the echo.
  */
 export const SHOT_FILLS = 300
 export const SHOT_WORK = 600000
@@ -128,12 +127,9 @@ const heavy = (d: Drawing): boolean => {
     if (s.t === 'fill') fills++
     const once =
       (s.p.length / 2) * (PIECES[s.t] ?? 1) + (s.t === 'comet' ? COMET_REACH * lengthOf(s.p) : 0)
-    const all = once * Math.max(1, s.k ?? 0)
-    const copies = s.e ?? 0
     /* a stamped trail is the stroke drawn once more, however many copies are stamped from it */
-    work += stamped(s)
-      ? all * 2 + TRAIL_STAMP * (4 + copies) * trailArea(s, 1000 * d.ratio, 1000)
-      : all * (1 + copies)
+    const { laid, area } = trailCost(s, 1000 * d.ratio, 1000)
+    work += once * (Math.max(1, s.k ?? 0) + laid) + TRAIL_STAMP * (4 + (s.e ?? 0)) * area
   }
   return fills > SHOT_FILLS || work > SHOT_WORK
 }

@@ -6330,13 +6330,16 @@ or not. The bucket has no trail.
 - **89c. A bucket poured on or beside a trail may land a little differently** in a picture already
   kept. A fill is poured again each time the picture is drawn and stops where the colour changes, and
   the trail beside it is fainter now. Nothing was changed in the bucket.
-- **89d. A page of many short, fat, echoed marks is slower to paint than before** — default taken. Each
-  trail is laid on a canvas of its own first, and that canvas costs the same however little is on it.
-  A thousand dabs of a big Crayon with five echoes took 265 ms against 80 with no graphics card (30 Dec
-  2026). Mirrored brush marks take about what they did there, and long mirrored Rainbow, Fur and Comet
-  lines take less than half the time. With a graphics card, short echoed marks take two to five times
-  what they did: eighty brush marks mirrored six times went from about 10 ms to about 50. The other
-  choice is to draw every copy again, which cannot fade a line that crosses itself.
+- **89d. Some echoed marks are slower to paint than before** — default taken. A tool that lays its marks
+  over each other, and a mandala whose petals do, has its trail laid on a canvas of its own first, and
+  that canvas costs the same however little is on it. With no graphics card, most tools at ordinary
+  sizes take about what they did (30 Dec 2026), and long Rainbow and Comet lines take less than half the
+  time. Fat Drip and Fur marks and mirrored Marker lines take up to about twice as long. The worst found
+  is a page of dots: a thousand dabs of a big Crayon with five echoes, 265 ms against 80. Drawing a
+  Rainbow, Crayon or Fur line zoomed right in with five echoes is about 17 ms a frame against 5. With a
+  graphics card, short mirrored marks take up to about three times what they did, which is about a
+  thousandth of a second each. The other choice is to draw every copy again. That is right for one plain
+  line, which is drawn that way, and it cannot fade marks that lie over each other.
 - **89e. A shot file of very many echoed marks may be refused now** (see 60p). Four thousand Crayon
   lines from corner to corner with five echoes used to open, and about a thousand is the most now. So
   did four thousand fat dabs mirrored twelve times with five echoes, and about nine hundred is the most

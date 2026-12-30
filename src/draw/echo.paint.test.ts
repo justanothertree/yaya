@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { dripsFrom } from './drip'
 import { NONE, RAINBOW, SYMMETRIES, TOOLS, type Stroke, type Tool } from './strokes'
 
 /**
@@ -88,16 +89,34 @@ function paper(width = 600, height = 400): Paper {
   }
   const lay = (how: string, alpha = now.alpha, m = now.m) =>
     void marks.push({ how, alpha, op: now.op, style: /^fill/.test(how) ? now.fill : now.stroke, m })
-  /* a sharp corner without a rounded join comes to a point as far off as ten half thicknesses */
-  const touch = (
-    x: number,
-    y: number,
-    rx = now.wide * (now.join === 'miter' ? 5 : 0.5),
-    ry = rx,
-  ) => {
+  const touch = (x: number, y: number, rx = now.wide / 2, ry = rx) => {
     const [a, b, c, d, e, f] = now.m
     for (const u of [x - rx, x + rx])
       for (const v of [y - ry, y + ry]) reach.push([a * u + c * v + e, b * u + d * v + f])
+  }
+  /** the path being drawn, for the points its corners come to where the join is not a rounded one */
+  let path: [number, number][] = []
+  /* the two outer edges of a corner meet half a thickness out, over the sine of half the angle between
+     its arms; more than ten half thicknesses out, a canvas squares it off */
+  const corners = () => {
+    if (now.join !== 'miter') return
+    const line = path.filter(([x, y], i) => !i || x !== path[i - 1][0] || y !== path[i - 1][1])
+    for (let i = 1; i + 1 < line.length; i++) {
+      const [[ax, ay], [bx, by], [cx, cy]] = line.slice(i - 1, i + 2)
+      const [u, v] = [Math.hypot(bx - ax, by - ay), Math.hypot(cx - bx, cy - by)]
+      const [px, py] = [(bx - ax) / u - (cx - bx) / v, (by - ay) / u - (cy - by) / v]
+      /* twice the cosine of half that angle, and so its sine */
+      const both = Math.hypot(px, py)
+      const sine = Math.sqrt(Math.max(0, 1 - (both / 2) ** 2))
+      if (both > 0 && sine >= 0.1) {
+        const out = now.wide / 2 / sine / both
+        touch(bx + px * out, by + py * out, 0)
+      }
+    }
+  }
+  const to = (x: number, y: number) => {
+    path.push([x, y])
+    touch(x, y)
   }
   const own: Record<string, unknown> = {
     canvas,
@@ -114,8 +133,9 @@ function paper(width = 600, height = 400): Paper {
       (now.m = under(now.m, [Math.cos(r), Math.sin(r), -Math.sin(r), Math.cos(r), 0, 0])),
     createLinearGradient: () => ({ addColorStop: () => {} }),
     measureText: () => ({ width: 100 }),
-    moveTo: (x: number, y: number) => touch(x, y),
-    lineTo: (x: number, y: number) => touch(x, y),
+    beginPath: () => (path = []),
+    moveTo: to,
+    lineTo: to,
     arc: (x: number, y: number, r: number) => touch(x, y, r),
     ellipse: (x: number, y: number, a: number, b: number, turn: number) =>
       touch(x, y, ...(turn ? [Math.max(a, b)] : [a + now.wide / 2, b + now.wide / 2])),
@@ -129,7 +149,11 @@ function paper(width = 600, height = 400): Paper {
       lay('drawImage', now.alpha * solid(it.marks), under(now.m, [1, 0, 0, 1, x, y]))
     },
   }
-  for (const how of ['stroke', 'fill', 'fillRect', 'strokeText']) own[how] = () => lay(how)
+  for (const how of ['fill', 'fillRect', 'strokeText']) own[how] = () => lay(how)
+  own.stroke = () => {
+    corners()
+    lay('stroke')
+  }
   own.strokeRect = (x: number, y: number, w: number, h: number) => {
     touch(x, y)
     touch(x + w, y + h)
@@ -161,14 +185,13 @@ function paper(width = 600, height = 400): Paper {
 
 /* the painter as a browser has it, with canvases of its own to spare, or as it is without */
 let paintStroke: typeof import('./strokes').paintStroke
-let trailArea: typeof import('./strokes').trailArea
-let stamped: typeof import('./strokes').stamped
+let trailCost: typeof import('./strokes').trailCost
 let spare: Paper[] = []
 async function painter(document?: { createElement: () => unknown }) {
   vi.unstubAllGlobals()
   if (document) vi.stubGlobal('document', document)
   vi.resetModules()
-  ;({ paintStroke, trailArea, stamped } = await import('./strokes'))
+  ;({ paintStroke, trailCost } = await import('./strokes'))
 }
 beforeEach(async () => {
   papers.clear()
@@ -279,10 +302,19 @@ describe('an echo', () => {
     expect(spare[0].marks).toHaveLength(once)
   })
 
-  it('needs no canvas for a stroke with no trail, nor for one single mark', () => {
-    paint(stroke('comet'))
-    paint(stroke('brush', { e: 5 }))
-    expect(spare).toHaveLength(0)
+  it('needs no canvas for a stroke with no trail, nor for one single mark, nor a petal of one alone', () => {
+    const page = paper()
+    paint(stroke('comet'), page)
+    for (const t of ['brush', 'marker', 'text'] as const) paint(stroke(t, { e: 5 }), page)
+    /* a Rainbow one is still one mark where it is one run of colour from end to end */
+    for (const t of ['marker', 'pencil', 'star', 'text'] as const)
+      paint(stroke(t, { c: RAINBOW, e: 5 }), page)
+    paint(stroke('line', { c: RAINBOW, e: 5, p: [0.2, 0.2, 0.7, 0.6] }), page)
+    paint(stroke('brush', { w: 0.01, k: 6, e: 1, p: mark(0.85, 0.6) }), page)
+    expect(page.stamped).toHaveLength(0)
+    /* and in the middle, where its petals lie over each other, it does */
+    paint(stroke('brush', { w: 0.01, k: 6, e: 1, p: mark(0.5, 0.52) }), page)
+    expect(page.stamped).toHaveLength(1)
   })
 
   it('is as sharp as the stroke on a sharp screen, and lands on whole pixels of it', () => {
@@ -304,22 +336,37 @@ describe('an echo', () => {
     })
   })
 
-  it('brings on what was off the edge of the page in the stroke', () => {
-    /* wholly past the right-hand edge, drawn to the right, so the trail comes back over the page */
-    const p = [1.02, 0.5, 1.05, 0.5, 1.2, 0.5]
+  it.each([
+    ['right', 0, 1],
+    ['left', 0, -1],
+    ['bottom', 1, 1],
+    ['top', 1, -1],
+  ] as const)('brings on what was off the %s of the page in the stroke', (_, axis, way) => {
+    /* wholly past that edge and drawn away from the page, so the trail comes back over it */
+    const off = (...far: number[]) =>
+      far.flatMap((d) => {
+        const at = 0.5 + way * (0.5 + d)
+        return axis ? [0.5, at] : [at, 0.5]
+      })
+    const size = [600, 400][axis]
     for (const e of [1, 5]) {
       const page = paper()
-      paint(stroke('comet', { w: 0.01, p, e }), page)
+      paint(stroke('comet', { w: 0.01, p: off(0.02, 0.05, 0.2), e }), page)
       const stamp = page.marks[0]
       expect(stamp.how).toBe('drawImage')
-      /* every column of the page that the furthest copy can reach is on the canvas it came from */
       const { canvas, marks } = page.stamped[0]
-      expect(stamp.m[4] + canvas.width).toBe(600)
-      expect(canvas.width - marks[0].m[4]).toBe(600 + Math.round(STEP * e))
+      const long = [canvas.width, canvas.height][axis]
+      /* the canvas goes as far off the page as the furthest copy comes back, and no further */
+      const first = -marks[0].m[4 + axis]
+      const back = Math.round(STEP * e)
+      if (way > 0) expect(first + long).toBe(size + back)
+      else expect(first).toBe(-back)
+      /* and so it lands with its own edge on the page's */
+      expect(stamp.m[4 + axis] + (way > 0 ? long : 0)).toBe(way > 0 ? size : 0)
     }
     /* and one no copy of which gets there is not laid at all */
     const page = paper()
-    paint(stroke('comet', { w: 0.01, p: [1.4, 0.5, 1.45, 0.5], e: 1 }), page)
+    paint(stroke('comet', { w: 0.01, p: off(0.4, 0.45), e: 1 }), page)
     expect(page.stamped).toHaveLength(0)
   })
 
@@ -337,19 +384,21 @@ describe('an echo', () => {
            page as well, so every hair, run and spark has a side to stick out of */
         const a = (n / 24) * Math.PI * 2
         const two = ['line', 'rect', 'ellipse', 'star', 'arrow', 'triangle', 'text'].includes(t)
-        /* from somewhere new each time: how a hair or a run comes out is worked out from where it is */
+        /* from somewhere new each time: how a hair or a run comes out is worked out from where it is.
+           And with its middle on the page's, so that both petals are on the one canvas: a single mark
+           has none when it is alone */
         const at = 0.45 + n / 2400
+        const [dx, dy] = [0.15 * Math.cos(a), 0.15 * Math.sin(a)]
         const p =
           two || n % 8
-            ? [at, 0.5, at + 0.3 * Math.cos(a), 0.5 + 0.3 * Math.sin(a)]
+            ? [0.5 - dx, at - dy, 0.5 + dx, at + dy]
             : Array.from({ length: 30 + n * 2 }, (_, i) => [
                 0.5 + 0.1 * Math.sin(a + i / 5),
                 0.5 + 0.1 * Math.cos(n + i / 7),
               ]).flat()
         const page = paper(6000, 6000)
         page.ctx.setTransform(1, 0, 0, 1, 1500, 1500)
-        /* Rainbow, so that a single mark's trail is laid on a canvas as well */
-        paintStroke(page.ctx, stroke(t, { c: RAINBOW, w, p, e: 1 }), 3000, 3000)
+        paintStroke(page.ctx, stroke(t, { w, p, k: 2, e: 1 }), 3000, 3000)
         const { canvas, reach } = page.stamped[0]
         const { width, height } = canvas
         /* the whole mark, and not cut to the page: there is a page to spare all round it here */
@@ -361,6 +410,59 @@ describe('an echo', () => {
       }
     /* no number was measured for these two: a retired tool, and one that is letters */
     if (t !== 'ember' && t !== 'text') expect(least).toBeLessThan(1)
+  })
+
+  /** the room round one petal of a stroke, on each side of its ink: left, top, right and bottom */
+  const spareRound = (s: Stroke) => {
+    const page = paper(6000, 6000)
+    page.ctx.setTransform(1, 0, 0, 1, 1500, 1500)
+    paintStroke(page.ctx, s, 3000, 3000)
+    const { canvas, reach } = page.stamped[0]
+    const [xs, ys] = [reach.map(([x]) => x), reach.map(([, y]) => y)]
+    return [
+      Math.min(...xs),
+      Math.min(...ys),
+      canvas.width - Math.max(...xs),
+      canvas.height - Math.max(...ys),
+    ].map((v) => v / (s.w * 3000))
+  }
+
+  /**
+   * ⚠️ A FLAT PEN COMES TO A POINT AT A CORNER, and how long a one is worked out from the corner. Room for
+   * the longest there can be, round every Marker line, made a page of short ones six times slower.
+   */
+  it('has room for the sharpest corner a Marker line has, and no more', () => {
+    for (let n = 1; n < 180; n++) {
+      const turn = (n / 180) * Math.PI
+      /* pointing every way, with its middle on the page's: see above */
+      const from = n * 0.7
+      const [ax, ay] = [0.04 * Math.cos(from), 0.04 * Math.sin(from)]
+      const [bx, by] = [0.04 * Math.cos(from + turn), 0.04 * Math.sin(from + turn)]
+      const bend = [0.5 - ax, 0.5 - ay, 0.5, 0.5, 0.5 + bx, 0.5 + by]
+      /* the same corner with its point put down twice, which is no corner of its own */
+      const twice = [...bend.slice(0, 4), ...bend.slice(2)]
+      const alike = [bend, twice].map((p) =>
+        spareRound(stroke('marker', { w: 0.01, p, k: 2, e: 1 })),
+      )
+      expect(alike[1]).toEqual(alike[0])
+      expect(Math.min(...alike[0]), `turning ${n} degrees`).toBeGreaterThan(0)
+      /* a gentle one needs no more than a straight line does */
+      if (n < 90) expect(Math.min(...alike[0])).toBeLessThan(1.3)
+    }
+  })
+
+  it('has room for a run of ink under a Drip, and not over it nor beside it', () => {
+    let runs = 0
+    for (let n = 0; n < 60; n++) {
+      const p = Array.from({ length: 20 }, (_, i) => [0.4 + i / 100, 0.4 + n / 700]).flat()
+      const [left, top, right, bottom] = spareRound(stroke('drip', { w: 0.02, p, e: 1 }))
+      for (const side of [left, top, right, bottom]) {
+        expect(side).toBeGreaterThan(0)
+        expect(side).toBeLessThan(1)
+      }
+      if (dripsFrom(p, 0.02).length) runs++
+    }
+    expect(runs).toBeGreaterThan(10)
   })
 
   /** one petal's worth of points, a little way along from a place on the page */
@@ -450,24 +552,36 @@ describe('an echo', () => {
     expect(laid).toBeLessThan(600 * 400 * 0.08)
   })
 
-  /* what a shot file may ask for is counted from these two, and nothing else says they are right */
-  it('covers the canvas a shot file is told it does, and only where it is told so', () => {
+  /* what a shot file may ask for is counted from this, and nothing else says it is right */
+  it('costs what a shot file is told it does', () => {
+    /* where its petals are apart, and where they are on top of each other */
     for (const t of TOOLS.map(([id]) => id))
       for (const c of ['#aa3377', RAINBOW, NONE])
         for (const k of [0, 6])
-          for (const e of [0, 1, 5]) {
-            const s = stroke(t, { c, k, e, w: 0.01, p: mark(0.8, 0.3) })
-            const page = paper()
-            if (t === 'fill') expect(stamped(s)).toBe(false)
-            else paint(s, page)
-            /* Neon's light is a picture as well, and the last ones down are the stroke's own */
-            const lights = t === 'neon' ? Math.max(1, k) : 0
-            const trail = page.stamped.slice(0, page.stamped.length - lights)
-            expect(trail.length > 0, `${t} ${c} ${k} ${e}`).toBe(stamped(s))
-            if (!stamped(s)) continue
-            const laid = trail.reduce((sum, { canvas: q }) => sum + q.width * q.height, 0) / e
-            expect(trailArea(s, 600, 400)).toBeCloseTo(laid / (600 * 400), 10)
-          }
+          for (const e of [0, 1, 5])
+            for (const p of [mark(0.8, 0.3), mark(0.5, 0.52)]) {
+              const s = stroke(t, { c, k, e, w: 0.01, p })
+              const told = trailCost(s, 600, 400)
+              if (t === 'fill' || !e) {
+                expect(told).toEqual({ laid: 0, area: 0 })
+                continue
+              }
+              const page = paper()
+              paint(s, page)
+              const petal = paint({ ...s, k: 0, e: 0 }).length
+              const petals = Math.max(1, k)
+              /* the last ones down are the stroke's own, and Neon's light is a picture as well */
+              const trail = page.marks.slice(0, page.marks.length - petal * petals)
+              const lights = t === 'neon' ? petals : 0
+              const stamps = page.stamped.slice(0, page.stamped.length - lights)
+              const sum = (each: (l: Laid) => number) =>
+                stamps.reduce((all, l) => all + each(l), 0) / e
+              const laid = trail.length - stamps.length + sum((l) => l.marks.length)
+              const what = `${t} ${c} ${k} ${e} ${p[0]}`
+              expect(told.laid, what).toBe(laid / petal)
+              const area = sum((l) => l.canvas.width * l.canvas.height) / (600 * 400)
+              expect(told.area, what).toBeCloseTo(area, 10)
+            }
   })
 
   it('leaves the stroke it was given alone', () => {
