@@ -92,14 +92,18 @@ describe('a neon stroke on the page', () => {
     paintStroke(plain.ctx, neon(), 600, 400)
     const { ctx, laid } = paper()
     paintStroke(ctx, neon({ e: 2 }), 600, 400)
+    /* how solid the rings of light come to together, at the middle where they all lie */
+    const light = (set: Laid[]) =>
+      1 - set.reduce((clear, l) => (l.style === '#ffffff' ? clear : clear * (1 - l.alpha)), 1)
     /* three places: two copies behind, and the stroke itself */
     const places = [...new Set(laid.map((l) => l.at))]
     expect(places).toHaveLength(3)
-    for (const at of places) {
+    places.forEach((at, i) => {
       const set = laid.filter((l) => l.at === at)
-      expect(set).toHaveLength(plain.laid.length)
+      /* ⚠️ not the same number of rings: a fainter copy's faintest are carried, not laid (neonGlow) */
+      expect(light(set)).toBeCloseTo((light(plain.laid) * (i + 1)) / 3, 10)
       expect(set.filter((l) => l.style === '#ffffff')).toHaveLength(1)
-    }
+    })
   })
 })
 

@@ -802,13 +802,18 @@ export function paintStroke(ctx: CanvasRenderingContext2D, s: Stroke, w: number,
    * ⚠️ Drawn FURTHEST FIRST, so the freshest copy lands on top. Painting them in the other order
    * puts the faintest ghost over the sharp stroke, which reads as the drawing being smudged
    * rather than as something having moved.
+   *
+   * ⚠️ THE FADE IS IN THE STROKE EACH COPY IS DRAWN FROM, not on the canvas. It was set on the
+   * canvas, and the first thing paintOne does is set the stroke's own opacity there instead, so
+   * every copy went down at full strength and a trail was a stack of the same line. Every tool
+   * works its strengths out from `a`, so a tool added later fades without being told to.
    */
   const [dx, dy] = gestureDirection(s, w, h)
   for (let i = copies; i >= 1; i--) {
+    const fade = 1 - i / (copies + 1)
     ctx.save()
-    ctx.globalAlpha = 1 - i / (copies + 1)
     ctx.translate(dx * i, dy * i)
-    paintMirrored(ctx, s, w, h, light)
+    paintMirrored(ctx, { ...s, a: s.a * fade }, w, h, light && { ...light, a: fade })
     ctx.restore()
   }
   paintMirrored(ctx, s, w, h, light)
@@ -831,7 +836,8 @@ function neonPath(ctx: CanvasRenderingContext2D, p: number[], w: number, h: numb
  *  taken is decided by how solid this is, not by its colour. */
 const neonInk = (s: Stroke) => (s.c === RAINBOW ? wheel(0) : s.c === NONE ? '#000000' : s.c)
 
-type Light = { from: HTMLCanvasElement; x: number; y: number; w: number; h: number }
+/** `a` is how much of it to lay: all of it, except for the copies in an echo's trail */
+type Light = { from: HTMLCanvasElement; x: number; y: number; w: number; h: number; a: number }
 
 let glowCanvas: HTMLCanvasElement | null = null
 
@@ -856,7 +862,7 @@ function neonLight(s: Stroke, w: number, h: number): Light | null {
     neonPath(c, s.p, w, h)
     c.stroke()
   }
-  return { from: glowCanvas, x: pad.x, y: pad.y, w: pad.w * pad.q, h: pad.h * pad.q }
+  return { from: glowCanvas, x: pad.x, y: pad.y, w: pad.w * pad.q, h: pad.h * pad.q, a: 1 }
 }
 
 /**
@@ -1455,8 +1461,8 @@ function paintOne(
     case 'neon': {
       const base = neonBrush(s, w, h)
       if (light) {
-        /* it was laid as strong as it should look, so it goes down as it is */
-        ctx.globalAlpha = 1
+        /* it was laid as strong as the stroke should look, so only an echo's copy is any less */
+        ctx.globalAlpha = light.a
         ctx.drawImage(light.from, light.x, light.y, light.w, light.h)
       } else {
         for (const glow of neonGlow(base, s.a)) {

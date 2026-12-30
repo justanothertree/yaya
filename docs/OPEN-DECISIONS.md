@@ -6308,3 +6308,17 @@ Defaults taken, each easy to change:
 
 **Not checked:** Firefox, Safari and a real phone. The same rules should hold there, but nothing here
 can run them.
+
+## 89. An echo fades (30 Dec 2026)
+
+On `fix/echo-trails-fade`. Echo was written to trail fading copies and every copy went down at full
+strength, so five of them were one thick smear and echoed words could not be read. Each copy now has
+its own share of the stroke's opacity: with three, a quarter, a half and three quarters, furthest
+faintest. Every tool does it, Neon's light and the eraser included.
+
+- **89a. Pictures already kept with an echo change with it** — default taken. A picture is kept as its
+  strokes and drawn again each time, so a profile, a minion or a park stamp made with Echo gets the
+  fade too. It is what the control always said ("Fading copies trailing a stroke"). The other choice
+  is to mark new echoes and leave old ones solid for ever, which is a change to the saved format.
+- **89b. An echoed eraser takes less away the further back it is.** It is the same rule, and solid
+  copies of a rubbing-out were as much a smear as solid copies of a line.
