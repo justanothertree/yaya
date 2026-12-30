@@ -6308,3 +6308,93 @@ Defaults taken, each easy to change:
 
 **Not checked:** Firefox, Safari and a real phone. The same rules should hold there, but nothing here
 can run them.
+
+---
+
+## 93. The map maker on a laptop: the wheel, the size of the map, and long drags (30 Dec 2026)
+
+On `fix/map-maker-hands`. Three things were asked for: pressing a tool pushed the map below the fold,
+the wheel over the map moved the Fat slider, and the Brush painted unevenly beside Line and Box. A
+fourth was found while looking into them: two fingers in No-walk zones took every tree and rock off
+the map.
+
+What was wrong, and what it does now:
+
+- **No press scrolled anything. The map itself changed size.** At 1440×900 it was 1150px wide in Stamp,
+  1265 in Draw, 920 in No-walk zones and 784 in the other two, because the card was as wide as the
+  longest sentence in that tab. It is 890px in all five now, with every tool, and the whole map and its
+  tools fit the window at 1440×900, 1366×768 and 1280×800, at the site's ordinary text size.
+- **The wheel over the map scrolls the page**, in all five tabs. Shift and the wheel changes the size.
+  Ctrl or ⌘ and the wheel zooms the map.
+- **Every drag after the first was being cut off by the browser.** The first one left the map selected,
+  and the next was taken for picking that up. Of five brush lines drawn one after another, one reached
+  its end. All five do now. It was the same for lines of stamps and for no-walk paint.
+- **A long scribble stopped part way**, at 400 points. It goes on to where you let go.
+- **A no-walk wall drawn quickly was a row of dots you could walk between.** It is painted the whole way.
+- **A line of stamps is spaced the same down as across**, and the same drawn quickly as slowly.
+- **Two fingers on the map leave the map as it was**, in every tab, and leave nothing in Undo. They also
+  used to leave a door in Doors and move the start in Where you start, and there they made the whole page
+  bigger and not the map.
+- **One finger sliding past the map in Doors or Where you start leaves nothing behind.** It scrolled the
+  page and left a door, or moved the start.
+- **Fullscreen, then Make a map** put the maker in a 377px column with its end out of reach. It has the
+  whole screen now, and scrolls.
+
+Smaller things put right beside them:
+
+- After an unkept map was offered back and answered, the wheel did nothing on the map, and after Start
+  fresh the first line was blurred until you let go.
+- The card lifted 2px as the mouse arrived, and the map with it.
+- Zoomed in, a small circle had corners. A line takes a place more often the further in you are.
+- In a window on the shared canvas, making the window wider stretched and blurred the map until the next
+  edit.
+- Opening another map with a finger still down on this one could put this one's things into it.
+
+The defaults taken:
+
+- **93a. The map is smaller on a laptop, so that it fits.** At 1440×900 it is 70% of the width it had in
+  Draw. It fits once the top of the maker is at the top of the window. From the very top of the Paint
+  page you still scroll a little first in Stamp and Draw, 40 to 88px at 1440×900. On a taller window the
+  map is bigger: 1178px across at 1920×1080. With the text size at 130%, Stamp and Draw end 15 to 32px
+  below the window at 1440×900 and 1280×800. The other choice is a wider map with its bottom under the
+  fold, and that is one number, 344px, in `index.css`.
+- **93b. The plain wheel belongs to the page.** This takes back the wheel changing the size, which was
+  asked for on 24 Sept, for the reason Paint gave its own up. The line under the map says "Hold shift
+  and scroll". One notch of zoom is Paint's 15% now, where it was 18%. With Shift, a slow
+  click of a mouse always counts, however small a turn the browser says it was, and a push on a
+  trackpad counts by how far it goes.
+- **93c. The map can still move up or down when you change tab**, because the tabs have different
+  numbers of tool rows above it: 123 to 275px of them at 1440×900. Its size and its sides stay put. The
+  tools were not reordered. The other choice is to keep the tallest tab's room in every tab, which
+  leaves a gap above the map in four of them.
+- **93d. The pictures you can stamp show two rows and then scroll in their own box**, from 700px wide up.
+  With forty pictures the other choice pushes the map off the bottom again. The picture you are holding
+  may be further down that box than you can see.
+- **93e. A column of stamps has fewer in it than before**, because it was the column that was too close
+  together. A row is as it was.
+- **93f. A very long drag is kept as several lines joined end to end**: a new one every 2000 points, or
+  every 400 for Spray. One Undo takes back the whole drag. With Crayon, Marker or a see-through brush,
+  a patch filled in for longer than that is a little darker from the second line on. More ink is also
+  more to keep: a full line is about 16KB of the 320KB a map may be, and the maker says when a map is
+  too big, as before.
+- **93g. A second finger puts back what the first one did, unless the first had been at work**: down for
+  more than 0.4 seconds and gone more than 24px. Then it is kept, as if you had let go, and one Undo
+  takes it back, so a palm on the map does not lose a long wall. A tap still stamps the moment it lands.
+  The other choice is to wait and see whether a second finger is coming, which makes every tap late.
+
+Nothing about the layout changed below 700px wide: the map is the same size in the same place at 375.
+
+**Left as they are:**
+
+- A pen with the hand resting on the screen is taken for two fingers, so it draws nothing, or stops
+  drawing when the hand lands. It was so before. Paint tells a pen from its hand (`penAndHand.ts`) and
+  the map maker could ask the same. Tried with a made-up pen in Chrome.
+- At 900×700 the map ends 21px below the window in Stamp, where the tools take more rows.
+- Dragging with Take things off held still takes one thing for each move the browser reports, so a quick
+  drag can miss some, and it measures up and down differently from across.
+- Scatter still throws things about less downwards than sideways.
+- Paint's own brush keeps the same step however far you are zoomed in, so a small circle there should
+  have corners, as the map's did. Read in the code, not tried.
+
+**Not checked:** Firefox, Safari, a real phone, a real pen, a real trackpad, a Mac and its mouse, and being
+signed in. The zoom by two fingers and the scroll by one were tried with made-up touches in Chrome.
