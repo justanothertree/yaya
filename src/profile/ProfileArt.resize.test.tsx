@@ -58,22 +58,23 @@ afterEach(() => {
 })
 
 const line = { t: 'brush', c: '#ffffff', a: 1, w: 0.02, p: [0.5, 0.1, 0.5, 0.9] }
-/** three wide by two tall, so its shape can be read off the canvas at any width */
+/** three wide by two tall, so its height says which width it was drawn at */
 const open = () =>
   render(<ArtBlock cfg={{ art: [{ v: 1, name: 'A line', ratio: 1.5, strokes: [line] }] }} />)
 const size = () => {
-  const { width, height } = document.querySelector<HTMLElement>('.profile-art canvas')!.style
+  /* the canvas's own, and not its style: the style need not say how tall it is */
+  const { width, height } = document.querySelector<HTMLCanvasElement>('.profile-art canvas')!
   return `${width} by ${height}`
 }
 
 it('is the size it was until the observer has finished, and the new one on the next frame', () => {
   open()
-  expect(size()).toBe('300px by 200px')
+  expect(size()).toBe('300 by 200')
   wide = 240
   deliver()
-  expect(size()).toBe('300px by 200px')
+  expect(size()).toBe('300 by 200')
   runFrames()
-  expect(size()).toBe('240px by 160px')
+  expect(size()).toBe('240 by 160')
 })
 
 it('is drawn once a frame however often it is told, and not at all for its own new height', () => {
@@ -87,7 +88,7 @@ it('is drawn once a frame however often it is told, and not at all for its own n
   painted = 0
   runFrames()
   expect(painted).toBe(1)
-  expect(size()).toBe('210px by 140px')
+  expect(size()).toBe('210 by 140')
   /* the box is shorter now, and the observer says so */
   deliver()
   runFrames()
