@@ -10,9 +10,10 @@ import { InCanvasWindow } from './canvasContext'
  *
  * Two things carry a window's id: the `[data-czid]` box the canvas draws round a room, and the
  * `paneId` InCanvasWindow hands the room inside it. Rooms decide whose a key is by comparing the
- * two — Paint's ownsKey asks whether the key came from inside the box with ITS id on it — and that
- * comparison fails shut: if the two ever stopped being the same string, every shortcut Paint has
- * on the canvas would stop, Ctrl+Z straight after a stroke included, and nothing would throw.
+ * two — canvasHands.ts asks whether the window last pressed in is the one with the asking room's id
+ * on it — and that comparison fails shut: if the two ever stopped being the same string, every
+ * shortcut Paint has on the canvas would stop, Ctrl+Z straight after a stroke included, and nothing
+ * would throw.
  *
  * ⚠️ THE REAL CANVAS, NOT A STAND-IN FOR IT. PaintRoom.undo.test.tsx draws its own window and
  * writes 'paint' on both sides by hand, which is a copy of the claim and not a check of it. This

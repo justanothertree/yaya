@@ -6,6 +6,7 @@ import {
   packDrawing,
   packForAccount,
   readDrawing,
+  trailCost,
   type Drawing,
   type Tool,
 } from './strokes'
@@ -35,27 +36,45 @@ export const SHOT_FILE_BYTES = 1048576
  * How much painting a file may ask for.
  *
  * ⚠️ A SMALL FILE CAN BE A LOT OF WORK. A fill floods the whole paper every time the page is
- * repainted, and one line at twelve-fold symmetry with five echoes is seventy-two lines — so four
- * thousand fills is about 60 KB and a tab that never comes back.
+ * repainted, so four thousand fills is about 60 KB and a tab that never comes back. And one line at
+ * twelve-fold symmetry with an echo is twenty-four lines: twelve, and twelve more to lay its trail. It
+ * is seventy-two with five echoes where its twelve stand apart, because each is then drawn again for
+ * every copy (see drawnAgain in strokes.ts).
  *
  * ⚠️ COUNTED IN PIECES DRAWN, NOT IN POINTS. Counted in points this could never say no: the most
- * points the account keeps, times seventy-two, came to less than the limit was, so the size always
- * answered first. And a point is not one piece. Every point of a Comet draws a tail of ten lines, so
- * a file the size of a photograph's thumbnail asked for thirty-nine million of them and opened.
+ * points the account keeps, times the most times any was drawn, came to less than the limit was, so
+ * the size always answered first. And a point is not one piece. Every point of a Comet draws a tail
+ * of ten lines, so a file the size of a photograph's thumbnail asked for thirty-nine million of them
+ * and opened.
  *
  * ⚠️ AND A COMET COSTS WHAT IT CROSSES AS WELL. Each of those ten lines reaches back over the last ten
  * points, so points set far apart are few pieces and long ones: a Comet of twenty-five points was
  * fifteen times slower than the count said. See COMET_REACH.
  *
+ * ⚠️ AND A STAMPED TRAIL COSTS THE CANVAS IT COVERS, HOWEVER FEW POINTS IT HAS (see paintTrail in
+ * strokes.ts). Two points from corner to corner are next to nothing to draw, and are most of a page to
+ * lay and to stamp again for each copy. See TRAIL_STAMP.
+ *
  * ⚠️ TIMED, NOT GUESSED (26 Dec 2026, on a desktop with a good graphics card). The heaviest page
  * that is let through paints in two to eight seconds there with most tools, and about fifteen with
  * the widest Ember, Fur or Vine; a phone will be slower. It was two million, from reading alone, and
  * twenty thousand pieces of Comet had already taken two seconds.
+ *
+ * ⚠️ THE ONES WITH AN ECHO WERE TIMED AGAIN when trails came to be stamped (30 Dec 2026, the same
+ * desktop): about eight seconds at most. With no graphics card stamping adds about eleven seconds at
+ * most, and the slowest page, four thousand of the widest Rainbow Marker lines, takes a minute and a
+ * half. It did before as well: that is the lines and not the echo.
  */
 export const SHOT_FILLS = 300
 export const SHOT_WORK = 600000
 /** what a Comet costs, in pieces, for every time it goes the width of the page */
 export const COMET_REACH = 400
+/**
+ * What stamping an echo's trail costs, in pieces, for every page of canvas it covers. Clearing that
+ * canvas and laying the trail on it comes to about four stamps more. Measured with no graphics card,
+ * where it costs the most.
+ */
+export const TRAIL_STAMP = 60
 /**
  * How many pieces one point of each tool draws, where it is more than one.
  *
@@ -110,7 +129,9 @@ const heavy = (d: Drawing): boolean => {
     if (s.t === 'fill') fills++
     const once =
       (s.p.length / 2) * (PIECES[s.t] ?? 1) + (s.t === 'comet' ? COMET_REACH * lengthOf(s.p) : 0)
-    work += once * Math.max(1, s.k ?? 0) * (1 + (s.e ?? 0))
+    /* a stamped trail is the stroke drawn once more, however many copies are stamped from it */
+    const { laid, area } = trailCost(s, 1000 * d.ratio, 1000)
+    work += once * (Math.max(1, s.k ?? 0) + laid) + TRAIL_STAMP * (4 + (s.e ?? 0)) * area
   }
   return fills > SHOT_FILLS || work > SHOT_WORK
 }

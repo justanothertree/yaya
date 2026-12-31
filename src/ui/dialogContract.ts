@@ -87,6 +87,9 @@ export function isTopDialog<T>(open: readonly T[], who: T): boolean {
 /** Every open dialog's key handler, in the order they opened. The last one is on top. */
 const openDialogs: ((e: KeyboardEvent) => void)[] = []
 
+/** Is there a dialog up? The site puts the focus on a new room, and not from under one (App.tsx). */
+export const dialogIsOpen = (): boolean => openDialogs.length > 0
+
 /**
  * Escape closes, focus moves in, Tab is trapped, and the opener gets focus back. With one dialog
  * open over another, the keys belong to the one on top.

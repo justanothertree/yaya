@@ -8871,6 +8871,9 @@ table.reconcile tfoot .reconcile-total td {
 .fx-style-label {
   font-size: 0.72rem;
   opacity: 0.75;
+  /* a drawing's, a map's and a pet's name is any word at all, and a long one lay over the tile beside
+     it and took its presses */
+  overflow-wrap: anywhere;
 }
 /* A chat author's name is a way to them — the same move as a row in the directory. Styled as
    text rather than a link so a conversation doesn't turn into a wall of blue: the affordance
@@ -14714,6 +14717,16 @@ a.cz-msg-author:focus-visible {
   display: block;
   max-width: 100%;
 }
+/* a park map on a page: the map maker's own grass behind it — see .map-field, which has the colours.
+   Most maps have no ground painted, and without this one is a handful of trees on a bare card. */
+.profile-art canvas.is-map {
+  border-radius: 8px;
+}
+/* a map's name is any 40 letters and a drawing's any 60, with no space needed: kept whole, a long one
+   made the card wider than the phone it was on */
+.profile-art-name {
+  overflow-wrap: anywhere;
+}
 
 /* a song's own block, with its shape drawn from the notes -----------------
    ⚠️ Fixed height on the bar. It holds a canvas, and a canvas whose height comes from its own
@@ -18077,6 +18090,17 @@ button.inst-keylight:hover {
   border-color: var(--accent, #22c55e);
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent, #22c55e) 35%, transparent);
 }
+/* the grass, under a map you are making and under the same map on somebody's page */
+.map-field,
+.profile-art canvas.is-map {
+  background:
+    radial-gradient(
+      circle at 30% 30%,
+      color-mix(in srgb, #4a7c3f 22%, transparent),
+      transparent 60%
+    ),
+    color-mix(in srgb, #3a5a32 14%, transparent);
+}
 /* ⚠️ THE WORLD'S OWN SHAPE, not the card's. Where you put a thing is where it is, so the field
    has to be the proportions of the park — three screenfuls by three — or every position would
    be read back through a stretch.
@@ -18091,13 +18115,6 @@ button.inst-keylight:hover {
   width: 100%;
   border: 1px solid var(--border);
   border-radius: 10px;
-  background:
-    radial-gradient(
-      circle at 30% 30%,
-      color-mix(in srgb, #4a7c3f 22%, transparent),
-      transparent 60%
-    ),
-    color-mix(in srgb, #3a5a32 14%, transparent);
   cursor: crosshair;
   overflow: hidden;
   touch-action: manipulation;

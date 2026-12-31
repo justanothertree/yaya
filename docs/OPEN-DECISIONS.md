@@ -2777,18 +2777,12 @@ Defaults taken, each easy to change:
     Paint leaves a key another room already answered, so the two do not both undo.
   - A key pressed with the focus on a control outside every window (Tile, Fit all, a nav link)
     is not Paint's.
-  - Paint still acts on keys while its window is minimised, until a press in another window.
+    **The rest is §90 (30 Dec 2026):** Paint, the Circuit and the profile editor now ask the
+    Instrument's question, so a key is answered once, and a minimised Paint answers none.
 
   **What is left:**
-  - A note drawn while one of Paint's or the Circuit's buttons still has the focus is answered
-    twice, and a press on their title bar with a piano key focused is answered by nobody (§74e).
   - The Try field has no typing guard: with it open, W A S D, F, G and 1 2 3 typed into a field
     inside Paint's own window, or into any field when Paint is a page of its own, do not arrive.
-  - After dragging the bare canvas on the Circuit's own page, which of Paint and the Circuit
-    takes the next Ctrl+Z depends on which listener runs first. Making it follow the last window
-    used needs the Circuit to remember that too.
-  - Not checked on a touch screen: a finger stroke may leave the focus on a button in another
-    window, and the next key then goes to that window, or to nobody when it is the Instrument's.
 
 - **42f. Typing a number in the Log and changing day within 600ms saves it to the day it was
   typed on.** Before, it was saved to the new day, or dropped. The same save now also runs when
@@ -3736,7 +3730,8 @@ title bar and panning the canvas all leave the focus where it was.
   takes back the last thing logged and not the song change.** Ctrl+Shift+Z puts it back. The
   Instrument stands aside because it cannot tell the empty canvas from a panel another room draws
   on the page, such as a profile block's settings, and answering there would take that room's undo.
-  The cure is the Circuit remembering the last window used, which 42e lists.
+  _The Circuit remembers the last window used since 30 Dec 2026 (§90), so there the key now does
+  nothing. The rest of this is unchanged._
 - **b.** The pop-out Visualiser and the Visualiser's own window do not count as the Instrument.
   Neither has anything to undo.
 - **c.** While a part's panel is open beside a minimised Instrument, the Instrument still counts as
@@ -3752,7 +3747,7 @@ title bar and panning the canvas all leave the focus where it was.
   is saved to the page. After pressing their window's title bar with a piano key focused, neither
   does. All of it goes if they ask `src/instrument/keyOwner.ts` the same question. The profile
   editor's settings panel would need its window's id on it first, as the Instrument's panels now
-  have.
+  have. **Done on their side, §90.**
 - **f. The Instrument's other keys still answer from any window on the canvas**: letters play
   notes, Space plays the song, and in the note editor Ctrl+C, X, V, Delete and Escape. The request
   was undo and redo. The same question would cover them. An Escape pressed in Paint still closes a
@@ -4061,7 +4056,8 @@ first.
 
 ### 44f. Left as they were
 
-- With the guide closed, ✕ Clear still leaves a creature's moves and poses behind, as before.
+- With the guide closed, ✕ Clear still leaves a creature's moves behind, as before. Its poses go
+  since 30 Dec 2026 (88d).
 - While drawing together, Start fresh clears the page for everybody, as Clear does, and the
   line says so instead of promising Undo.
 - A status message long enough to wrap still moves the map maker's tool rows by one line.
@@ -4791,13 +4787,17 @@ is gone from your Undo as well.
 
 ### 60p. How heavy a shot file may be — default taken
 
-A small file can ask for a lot of drawing: one line at twelve-fold symmetry with five echoes is
-seventy-two lines, and a Comet draws eleven pieces for every point. A shot is refused past 600,000
-pieces or 300 fills, and it says so, both when you save one and when you open one. An ordinary drawing
-is nowhere near it. About eighty lines of a hundred points, with symmetry and echo both at their
-highest, reaches it, and so do about five Comets. It was timed on a good desktop: the heaviest file
-let through paints in two to eight seconds, or about fifteen with the widest Ember, Fur or Vine. A
-phone will be slower. The alternative is a higher limit, and a slower page for whoever opens the file.
+A small file can ask for a lot of drawing: one line at twelve-fold symmetry with an echo is
+twenty-four lines (twelve, and twelve more to lay its trail), or up to seventy-two where the twelve
+stand apart and are drawn again for each copy, and a Comet draws eleven pieces for every point. A
+trail also counts for the canvas it covers, because a picture of it is stamped for each copy. A shot is refused past 600,000 pieces or 300 fills, and it says so, both when you save one and
+when you open one. An ordinary drawing is nowhere near it. About two hundred lines of a hundred points,
+with symmetry and echo both at their highest, reaches it, or about eighty small ones near the edge of
+the page, and so do about a dozen Comets, or about a thousand Crayon lines from corner to corner with
+five echoes. It was timed on a good desktop: the
+heaviest file let through paints in two to eight seconds, or about fifteen with the widest Ember, Fur
+or Vine. A phone will be slower. The alternative is a higher limit, and a slower page for whoever opens
+the file.
 
 ### 60q. "Make a minion" on a page that is only a sketch — default taken
 
@@ -6311,6 +6311,226 @@ can run them.
 
 ---
 
+## 88. The starter doodles keep off an animation (30 Dec 2026)
+
+On `fix/starters-empty-page-only`. The six doodles were offered whenever nothing was drawn, and a new
+frame is a page with nothing drawn. Picking one there put you back on "1 / 1" with your frames, holds,
+frame names and guide layers gone. They are offered now only on an empty page: no lines, one frame, no
+paper colour and no guide layer. With Frames open, a first frame that is held or named as a pose hides
+them too.
+
+With Frames closed nothing on the screen shows a hold or a name, so the doodles are offered over both,
+and a pick keeps both. The only holds and names a pick drops are on later frames that were blank and
+have gone, and one Undo gives those back. So there is nothing of an animation for it to lose.
+
+Picking a minion closes Frames, because its guide draws one picture. Frame 1's hold and name are still
+there when Frames is opened again.
+
+- **88a. A paper colour hides them** (asked for). Picking one never changed the paper, so this is about
+  the offer: somebody who has chosen a colour has started a picture. None under Paper brings them back.
+- **88b. Named layers do not hide them** — default taken. The minion guide names a layer as soon as you
+  press Head or Arms, on a page that is still empty, and the doodles belong there. A pick replaces the
+  names and one Undo gives them back, as before.
+- **88c. After ✕ Clear with Frames open on a later frame, they wait** until you go back to frame 1 or
+  close Frames. The bar still says "6 / 6" there. The other choice is for Clear to go to frame 1.
+- **88d. ✕ Clear takes the names of the frames with it** — default taken. "Frame 1 is the down pose"
+  used to stay behind when the minion guide was closed, and would have landed on the next doodle. A
+  frame's hold already went. Undo brings both back. What a layer acts like and which cast a spell layer
+  is for still stay when the guide is closed, as before.
+- **88e. A friend's Clear takes your frame names too.** It is the same Clear. Frame names are not sent
+  between people, so the friend's Undo does not bring yours back; your own Undo does.
+
+---
+
+## 89. An echo fades (30 Dec 2026)
+
+On `fix/echo-trails-fade`. Echo was written to trail fading copies and every copy went down at full
+strength, so five of them were one thick smear and echoed words could not be read. Each copy is now a
+picture of the stroke laid down fainter: with three, a quarter, a half and three quarters as strong,
+furthest faintest. Every tool with a trail does it, in a plain colour, Rainbow or Transparent, mirrored
+or not. The bucket has no trail.
+
+- **89a. Pictures already kept with an echo change with it** — default taken. A picture is kept as its
+  strokes and drawn again each time, so a profile, a minion or a park stamp made with Echo gets the
+  fade too. It is what the control says ("Fading copies trailing the way you drew"). The other choice
+  is to mark new echoes and leave old ones solid for ever, which is a change to the saved format.
+- **89b. An echoed eraser takes less away the further back it is.** It is the same rule. In a picture
+  already kept, ink that only the eraser's trail had taken away partly shows again. What the eraser
+  itself went over stays gone.
+- **89c. A bucket poured on or beside a trail may land a little differently** in a picture already
+  kept. A fill is poured again each time the picture is drawn and stops where the colour changes, and
+  the trail beside it is fainter now. Nothing was changed in the bucket.
+- **89d. Some echoed marks are slower to paint than before** — default taken. A tool that lays its marks
+  over each other, and a mandala whose petals do, has its trail laid on a canvas of its own first, and
+  that canvas costs the same however little is on it. It is only felt with no graphics card, where these
+  were measured on 30 Dec 2026, eighty marks to a page:
+  - most tools at ordinary sizes, and words, take about what they did, and long Rainbow and Comet lines
+    take less than half the time;
+  - fat Drip and Fur marks take up to about twice as long;
+  - a sharp Marker scribble in a mandala takes two to five times as long, about seven thousandths of a
+    second each at the most, and a fat Pencil line six times, about two thousandths each;
+  - fat Marker taps in a mandala have the biggest change, because they cost next to nothing before: 445
+    ms for eighty against 25.
+
+  A drawing pays this when it is opened or repainted, and the mark being drawn pays its own share each
+  frame. With a graphics card, short mirrored marks take up to about three times what they did, which is
+  about a thousandth of a second each. The other choice is to draw every copy again. That is right for
+  one plain line, which is drawn that way, and it cannot fade marks that lie over each other.
+
+- **89e. A shot file of very many echoed marks may be refused now** (see 60p). Four thousand Crayon
+  lines from corner to corner with five echoes used to open, and about a thousand is the most now. So
+  did four thousand fat dabs mirrored twelve times with five echoes, and about nine hundred is the most
+  now. Long mirrored lines with five echoes are the other way about: more than twice as many are let
+  through.
+
+**Not checked:** Safari itself and a real phone. The strengths were read back from Chrome, Firefox and
+a WebKit build.
+
+---
+
+## 90. One Ctrl+Z, one window: Paint, the Circuit and the profile editor (30 Dec 2026)
+
+Built on `fix/undo-one-owner`. This is the other half of §74 and finishes 42e.
+
+On the canvas each room decided for itself whether a Ctrl+Z was meant for it. The Instrument went by
+the window last pressed in. The other three went by where the key came from, and a press does not
+always take the focus with it. So one key could be answered twice, or by nobody:
+
+| on the canvas                                                   | before                             | now             |
+| --------------------------------------------------------------- | ---------------------------------- | --------------- |
+| a note drawn while a Paint button has the focus, then Ctrl+Z    | the note and a stroke go           | the note goes   |
+| a piano key, then Paint's title bar, then Ctrl+Z                | nothing                            | the stroke goes |
+| a song change, then Tile, then Ctrl+Z, on the Circuit's canvas  | the last thing logged goes         | nothing         |
+| a note drawn while a profile editor button has the focus        | the note, and maybe a profile step | the note goes   |
+| a Paint stroke, then dragging the bare canvas, on the Circuit's | the stroke or the last log entry   | the stroke goes |
+| a Log button, then the Instrument's title bar, then bare canvas | the last thing logged goes         | nothing         |
+| a Log button, then Paint's title bar, then bare canvas          | the last thing logged goes         | the stroke goes |
+
+Driven in Chrome with real presses, on `main` and on this branch, with a part's notes, a stroke and
+a Circuit entry all there to be taken. Every row but the profile's was seen both ways.
+
+**How it decides now:** all three ask the Instrument's own rule (`ownsKey` in
+`src/instrument/keyOwner.ts`, imported and not changed). After a press in no window, such as the
+bare canvas or Tile, they also ask which window was used last. The Instrument does not do that part,
+which is its own choice in §74a. The last window used comes before a focus left behind in another
+one, except a focus left in the Instrument: there its own rule already answers, and two rooms would
+act on one key. No Instrument file is edited. As a page of its own each room answers as it always
+has.
+
+**Defaults to overturn if you disagree:**
+
+- **a. After a song change and then Tile, Ctrl+Z does nothing.** It does not undo the song change.
+  That would mean changing the Instrument, and a press back in its window makes the key work.
+- **b. The Circuit does nothing until one of its own windows is pressed, once any other window has
+  been used.** Before, coming back to the Circuit's page and pressing Ctrl+Z took back the last thing
+  logged straight away. That is a write to the database, so doing nothing is the safer mistake. If no
+  window has been used at all, it answers as before.
+- **c. A minimised Paint, profile or Circuit window answers no keys.** Before, Paint did until
+  another window was pressed. The one exception is a profile whose block settings are still open
+  beside it, as with the Instrument (§74c).
+- **d. In a canvas window the whole profile window counts as the editor's**, title bar included, not
+  only the editor's box. As a page it is still only the box.
+- **e. The settings panel of a profile block counts as part of the profile's window.** Dragging a
+  blank part of it should no longer slide the canvas behind it either. That part was read from the
+  code and not driven.
+- **f. All of Paint's keys follow the same rule**, not only Ctrl+Z: Escape, Delete, Backspace, copy,
+  cut, paste, + and -, the Try field's letters and the morph studio's Escape.
+- **g. The Chat window on the Circuit's canvas does not count as one of the Circuit's.** Ctrl+Z there
+  no longer takes back a workout or a rating. Press the Log or another tracker first.
+- **h. Paint's Ctrl+Z does nothing while the map maker is open.** It used to undo the drawing hidden
+  behind the map. The map's own ↶ Undo is a button and has no key yet.
+- **i. While a dialog is open, Ctrl+Z does nothing in the room behind it.** A press on a dialog's words
+  left the focus on nothing, and the key took back a stroke or a logged entry that could not be seen.
+
+**"Nothing" means the browser's own undo as well.** A key no room takes is still Chrome's, and Chrome
+gives it to the last field typed in, anywhere on the page. So 55 typed in the Log, a stroke drawn, Paint
+minimised and Ctrl+Z made it 5. On the map maker it took away the map's name. While the canvas is open, a
+field in another window than the one the key is for now keeps what was typed in it. A field in the same
+window, or one with the focus, still gets the browser's undo.
+
+**Left as they were:** Ctrl+Z with a slider or a text box focused still belongs to that box. The
+Instrument's other keys still answer from any window (§74f). The Circuit's Ctrl+Z still works only
+while the Circuit is the page.
+
+One more, by the Instrument's own choice: press a piano key, then a title bar, then drag the bare
+canvas, and Ctrl+Z still takes back the note (§74a).
+
+**Not checked:** Firefox and Safari, a touch screen, and the profile editor in a real canvas window,
+which needs an account. The comment at the top of `keyOwner.ts` still says the other rooms ask the
+focus first. That file is the Instrument's, so it is left for them.
+
+---
+
+## 92. Park maps in the profile's Art block (30 Dec 2026)
+
+You asked for park maps to be listed in the Art block's picker. On `feat/art-block-park-maps`, cut
+from `main`.
+
+**What was wrong.** The picker read one list, the Paint gallery. Maps from the map maker are kept in
+another, so somebody with maps and no drawings was told "Nothing in your gallery yet". The page could
+not draw a map either.
+
+**What it does now.** The picker has a "Park maps" row under the drawings. Press a map and it goes on
+the block; press it again and it comes off. Nothing in the row changes place while the panel is open,
+so pressing the same spot twice always means the same map. A visitor sees it drawn as the map maker
+shows it: the grass, the painted ground, and every stamp in its place and its own shape. It takes its
+turn in the shuffle with drawings. Maps kept on your account but not in this browser are in the same
+row, and one of those is fetched when you press it. If the account's list cannot be read, the picker
+says so and offers Retry. A map with nothing on it to see is not offered from this browser, and one
+from the account is turned down by name. No SQL: a block already stores the picture itself, and the
+server does not look inside.
+
+**Found on the way.** Every picture in an Art block was squeezed sideways, by about 8% on a phone and
+up to a fifth in a narrow block on a desktop: the card's padding took width off it and not height. A
+drawing twice as wide as it is tall showed at 1.84 to 1 on a phone and 1.55 to 1 in a third-width
+block. Both are 2 to 1 now. So Art blocks already on people's pages change shape a little, to the
+shape they were drawn in.
+
+The settings panel used to keep one Art block's messages when you went to another Art block. It starts
+fresh for each block now, and stays as it is when you move the block it belongs to: a map still being
+fetched lands on the block you pressed it for, wherever that is by then.
+
+A name of one long word ran over the tile beside it in the picker, and made the card wider than a
+phone on the page itself. Both wrap now. The tiles share a style with the ones in Paint, the
+visualiser, Appearance, the instrument and pets. The labels in the first three were measured on a phone
+and a desktop, and the instrument's on a desktop, and none of them moved.
+
+Defaults taken, each easy to change:
+
+- **92a. A map on a page is a picture.** You cannot walk in it, and it does not link to your park,
+  which needs an account and an open door. The other choice is a "Walk it" link when the park is open.
+- **92b. Only what can be seen is sent.** A page can be shown to anyone, so the doors (which name your
+  other maps), the places nobody can walk, the starting spot and the names of the drawings are left
+  off. The map's own name is shown under it, as a drawing's is.
+- **92c. Stamps stand still.** One with frames shows the first frame that has something on it. Playing
+  them would cost most of a block's room and a clock on somebody else's page.
+- **92d. Stamps keep their own shape**, as in the map maker. The park draws them in a square (53j,
+  still open). A stamped minion or boss shows where it was put.
+- **92e. It is a copy, like a drawing.** Changing the map later does not change the page until you take
+  it off and put it back.
+- **92f. This browser's copy is used when the account has a map of the same name**, even if the
+  account's is newer. The map maker marks that case ("also in this browser"); the picker does not.
+- **92g. A map is thinned to fit the block**, like a drawing, starting a little finer. A plain map took
+  4% of a block. One near the most a browser keeps (279 KB) took about 85%, and one with 2,000 stamps
+  of six simple drawings about 90%. One that still will not fit is refused by name, and nothing on
+  the block changes: a map of many hundreds of KB, which only the account can hold, or one with both
+  2,000 stamps and a lot of painting.
+
+**Left as they are.**
+
+- Redo with a panel open leaves the panel on the same place in the page, which can then hold a different
+  block. Undo shuts it. Redo has always done this; shutting it there too is one line.
+- The home feed still says "Put a drawing on their page" for a block that holds only a map. Only the
+  kind of block is recorded, so telling them apart needs SQL.
+- The map maker and the picker each ask "who is signed in, then their list" in their own few lines.
+  They should share one. The map maker's file was being changed elsewhere tonight.
+
+**Not checked:** a real signed-in account, so the account half was only run against a stand-in for the
+server. Firefox, Safari and a real phone. A visitor whose tab was opened before this went live sees the
+block without the map until they reload; nothing is lost if they are the owner and save.
+
+---
+
 ## 93. The map maker on a laptop: the wheel, the size of the map, and long drags (30 Dec 2026)
 
 On `fix/map-maker-hands`. Three things were asked for: pressing a tool pushed the map below the fold,
@@ -6398,3 +6618,102 @@ Nothing about the layout changed below 700px wide: the map is the same size in t
 
 **Not checked:** Firefox, Safari, a real phone, a real pen, a real trackpad, a Mac and its mouse, and being
 signed in. The zoom by two fingers and the scroll by one were tried with made-up touches in Chrome.
+
+---
+
+## 94. Ratings polish: the profile line, the pool's icon, and the pool sheet (30 Dec 2026)
+
+Five things you noted about Ratings, on `fix/ratings-polish`.
+
+**The profile.** The line under your own page said "no ratings yet" to everybody signed in, however
+much they had rated. The number it read (`movies_rated`, from `get_member_profile`) is counted from
+an old map of scores that was emptied on 3 Nov 2026, so it is 0 for every member. The page already
+gets a right count from another read, for the Critic achievement, and the line goes by that now. On
+the canvas your own profile, left open beside Ratings, also asks again when you save a rating. If that
+does not get through, the page stays as it was.
+
+**The pool.** The first thing typed into a new pool was kept as a movie, so a lunch pool's wheel said
+🎬 Sushi, and what came after it followed. It is kept as Other now unless you press a category. A
+pool that is already about something is followed, as before. Four options are written as one piece of
+text rather than "4", "option" and "s", and so are the two counts on the Circuits tab.
+
+**The pool sheet.** It belongs to the pool it was opened for. If that pool was deleted on another
+device, or its owner took you out, the open sheet used to pass to the next pool in the list with the
+first one's name and audience still in it, and Save wrote them there. It closes now. While a delete
+is on its way it goes on naming the pool being deleted.
+
+Save is the one filled button. Cancel is quiet, and Delete this pool is red. Once the delete is
+asking, "Keep it" stands clear of it: on a phone the two used to touch. The people list says "Loading
+who you can add…" and then draws everybody once, already ticked. With no connection it says only that
+it couldn't load them.
+
+Defaults taken, each easy to change:
+
+- **94a. The neutral icon is ⭐**, the one the site already uses for Other and for a category somebody
+  makes up. On the wheel it sits near "★ Rate it", so it can look like a rating. The other choice is
+  a label, 🏷️: two emoji in `src/circuit/reviewKinds.ts`, and it changes on Reviews as well.
+- **94b. Options already in a pool keep the icon they have.** One typed by mistake as a movie is
+  stored exactly as a real film is, so nothing can tell them apart, and a pool has no button to
+  change it. Take it out and type it again with another category pressed. That does not work while
+  another pool or a review still has it as a movie: the box offers that one, 🎬 and all.
+- **94c. A new film pool needs 🎬 pressed once**, on the first film. A pool that has been emptied
+  starts at Other again, so 🎬 is pressed once more, unless you had pressed it since opening that
+  pool. The RT% box comes with 🎬, and the RT% sort is there while the pool is all films. The other
+  choice is to guess from the pool's name, which would guess wrong.
+- **94d. The category, the filter and the wheel's answer are let go when another pool comes on
+  screen**, whether you picked it or the one you were in was deleted or is no longer shared with you.
+  A filter is also off while the pool has nothing of that kind, and on again if something of that kind
+  is put back. RT% counts as Top in a pool that is not all films. A–Z, and words still in the box, do
+  come with you. A score typed in the RT% box is only kept while that box is on the screen.
+- **94e. Cancel is quiet on the rest of Ratings too**: Add a review, the rating sheet and "Put … on
+  which board?". So is "Keep it" in the box that asks before a review is removed. Left loud
+  elsewhere: Cancel in the bug report (`BugReport.tsx`), and Cancel and "Keep it" in the friend
+  circles on Account (`CirclesCard.tsx`). In the Pool, "✕ Drop it" and the ✕ on each option are still
+  the main button's colour, faded.
+- **94f. The people list waits for both of its reads**, who you could add and who is in. Drawn when the
+  first landed, everybody was unticked for a moment. The other choice is to fetch the list before the
+  sheet is opened, which would ask the server on every visit to the Pool.
+- **94g. On a friend's page the line goes by whether they have rated anything at all**, because that is
+  what the page can know. So it no longer says "no ratings you can see" of somebody whose ratings are
+  all on boards you are not on.
+- **94h. Undoing a rating does not tell an open profile.** The line there is right the next time it is
+  opened.
+- **94i. A pool's settings close without a word when the pool goes.** The other choice is a line
+  saying the pool was deleted, or is not shared with you now.
+
+**Parked, because it needs SQL.** `get_member_profile` should count rows in `circuit_ratings`. Until
+it does, the 🎬 Movies card ("12 movies rated in your shared circuits") is missing from every
+member's page, their own included. One way, where the old count is now:
+
+```sql
+select case when v_can then count(*)::int else 0 end into v_movies
+from public.circuit_ratings r
+join public.circuit_movies mv on mv.id = r.movie_id
+where r.user_id = v_target
+  and mv.group_id in (/* the circuits you both share, as it is now */);
+```
+
+The card comes back with no change to the site. Read from the repository's own copy of the function
+and its later migrations; the live one was not looked at. It should be, before this is written.
+
+**Left as they are:**
+
+- The same split "s" is in `src/game/manager.tsx` (two), `src/park/ParkRoom.tsx`,
+  `src/profile/ProfileMusic.tsx`, `src/sections/AccountSettings.tsx`, `src/sections/AdminPanel.tsx`,
+  the investments panels (`ReconcilePanel`, `TradeReview`, `ImportPanel`), and more in the Lab's toys,
+  the instrument and the Piano Roll. Each is one line.
+- "Leave this pool", on a pool somebody shared with you, is one press and looks like the main button.
+  So does Close beside it.
+- The red words on Delete are the site's own red for a delete. In the dark theme they measure 3.9 to 1
+  against the button, a little under the 4.5 that small text is meant to have (5.5 in the light one).
+  Making that red lighter would change every red on the site, so it was not done here.
+- Who you are is read once, when the Pool opens. Sign in while it stays open, from another tab or
+  beside a Ratings window on the canvas, and until it is opened again your own pools are shown as
+  somebody else's with no settings, and a vote or a new pool is refused by the server and not kept.
+  Going to Reviews and back is enough. It was so before. Tried from another tab, against a stand-in
+  for the server; the canvas was read from the code.
+- The people box still grows when the names arrive, from one line to a row each, and moves Delete down.
+
+**Not checked:** a real account, a real phone, a screen reader, Firefox and Safari. The profile line,
+the people list, a delete, and being taken out of a pool were tried in Chrome against a stand-in for
+the server on this machine, and a pool deleted from a second tab was tried signed out.

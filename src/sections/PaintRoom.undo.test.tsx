@@ -112,6 +112,8 @@ describe('Ctrl+Z with Paint in one window and another room in the next', () => {
     drawALine()
     expect(onThePaper()).toBe('1 stroke')
 
+    /* Tab into the Log, which is how a key comes to be pressed in there with no press first */
+    fireEvent.focusIn(inLog)
     /* true = Paint did not take it either: the key reaches the Log exactly as it was pressed */
     expect(ctrlZFrom(inLog)).toBe(true)
     expect(onThePaper()).toBe('1 stroke')
@@ -120,11 +122,65 @@ describe('Ctrl+Z with Paint in one window and another room in the next', () => {
   it('takes the stroke back when the key comes from inside Paint’s own window', () => {
     paintOnCanvas()
     const inLog = windowOf('log')
+    const clear = screen.getByRole('button', { name: '✕ Clear' })
     drawALine()
-    /* the last press was next door, so only where the KEY came from says this one is Paint's */
     fireEvent.pointerDown(inLog)
+    /* Tab back into Paint: the focus moved after that press, and the key comes from where it went */
+    fireEvent.focusIn(clear)
 
-    expect(ctrlZFrom(screen.getByRole('button', { name: '✕ Clear' }))).toBe(false)
+    expect(ctrlZFrom(clear)).toBe(false)
+    expect(onThePaper()).toBe('0 strokes')
+  })
+
+  /**
+   * ⚠️ A NOTE DRAWN IN THE INSTRUMENT LEAVES THE FOCUS ON PAINT'S BRUSH. The note editor prevents its
+   * own press, so the key that follows comes from a button in here, and Paint took it for its own
+   * while the Instrument took it for the note: one Ctrl+Z, two things undone.
+   */
+  it('leaves the stroke after a press next door that left the focus in here', () => {
+    paintOnCanvas()
+    const noteEditor = windowOf('instrument')
+    const clear = screen.getByRole('button', { name: '✕ Clear' })
+    drawALine()
+    fireEvent.focusIn(clear)
+    fireEvent.pointerDown(noteEditor)
+
+    expect(ctrlZFrom(clear)).toBe(true)
+    expect(onThePaper()).toBe('1 stroke')
+  })
+
+  /**
+   * ⚠️ AND A TITLE BAR DRAGGED HERE LEAVES IT THERE. A piano key takes the focus and this window's
+   * title bar does not take it back, so the key comes from the piano with the hands in Paint. Neither
+   * room thought it was theirs, and Ctrl+Z did nothing.
+   */
+  it('takes it back after a press on its own title bar, with the focus still on a piano key', () => {
+    paintOnCanvas()
+    const pianoKey = windowOf('instrument')
+    drawALine()
+    fireEvent.pointerDown(pianoKey)
+    fireEvent.focusIn(pianoKey)
+    fireEvent.pointerDown(document.querySelector('[data-czid="paint"]') as HTMLElement)
+
+    expect(ctrlZFrom(pianoKey)).toBe(false)
+    expect(onThePaper()).toBe('0 strokes')
+  })
+
+  it('leaves it while its own window is minimised', () => {
+    paintOnCanvas()
+    windowOf('log')
+    drawALine()
+    const own = document.querySelector('[data-czid="paint"]') as HTMLElement
+    /* the last press in it was on its own minimise button. happy-dom answers checkVisibility from
+       the style, as a browser does */
+    fireEvent.pointerDown(own)
+    own.style.display = 'none'
+
+    expect(ctrlZ()).toBe(true)
+    expect(onThePaper()).toBe('1 stroke')
+
+    own.style.display = ''
+    expect(ctrlZ()).toBe(false)
     expect(onThePaper()).toBe('0 strokes')
   })
 
@@ -277,6 +333,28 @@ describe('Ctrl+Z after a press that landed in no window at all', () => {
   })
 })
 
+describe('Ctrl+Z while the map maker has the room', () => {
+  /* the paper and every tool are put away, and a stroke nobody can see was going with each press */
+  it('leaves the drawing underneath alone, and takes it back once the map is closed', async () => {
+    render(<PaintRoom viewer={VISITOR} />)
+    drawALine()
+    expect(onThePaper()).toBe('1 stroke')
+    fireEvent.click(screen.getByRole('button', { name: /Make a map/ }))
+    const back = await screen.findByRole('button', { name: /Close the map maker/ })
+    /* ⚠️ false, though nothing here is undone: left to the browser, the key goes to the last field
+       typed in and takes away the map's name. From a field it is the field's */
+    expect(ctrlZ()).toBe(false)
+    expect(ctrlZFrom(document.querySelector('input[type="range"]') as Element)).toBe(false)
+    expect(
+      ctrlZFrom(document.querySelector('input[type="text"], input:not([type])') as Element),
+    ).toBe(true)
+    fireEvent.click(back)
+    expect(onThePaper()).toBe('1 stroke')
+    expect(ctrlZ()).toBe(false)
+    expect(onThePaper()).toBe('0 strokes')
+  })
+})
+
 describe('Paint’s other keys on the canvas', () => {
   it('does not rub out the selection for a Backspace pressed in another window', () => {
     paintOnCanvas()
@@ -285,10 +363,12 @@ describe('Paint’s other keys on the canvas', () => {
     fireEvent.click(screen.getByRole('button', { name: '⬚ Select' }))
     fireEvent.keyDown(paper(), { key: 'a', ctrlKey: true })
 
+    fireEvent.focusIn(inLog)
     expect(fireEvent.keyDown(inLog, { key: 'Backspace' })).toBe(true)
     expect(onThePaper()).toBe('1 stroke')
 
-    /* the control: the same key from inside Paint does delete what is selected */
+    /* the control: the same key with the hands back in Paint does delete what is selected */
+    fireEvent.pointerDown(screen.getByRole('button', { name: '⬚ Select' }))
     fireEvent.keyDown(paper(), { key: 'Backspace' })
     expect(onThePaper()).toBe('0 strokes')
   })
@@ -366,6 +446,20 @@ describe('the Try field’s keys', () => {
     expect(fireEvent.keyDown(chat, { key: 'd' })).toBe(true)
     expect(fireEvent.keyDown(chat, { key: '1' })).toBe(true)
     expect(fireEvent.keyDown(chat, { key: 'f' })).toBe(true)
+    frames(12)
+    expect(across()).toBe(stood)
+  })
+
+  /* the press on Paint's title bar takes no focus, so the box next door still has the letters */
+  it('and still lets them reach it after a press in here that left the focus in the box', () => {
+    paintOnCanvas()
+    const chat = boxIn(windowOf('chat'))
+    walkItAround()
+    const stood = across()
+    fireEvent.focusIn(chat)
+    fireEvent.pointerDown(document.querySelector('[data-czid="paint"]') as HTMLElement)
+
+    expect(fireEvent.keyDown(chat, { key: 'd' })).toBe(true)
     frames(12)
     expect(across()).toBe(stood)
   })
@@ -453,9 +547,12 @@ describe('Paint in a window the real canvas drew', () => {
     drawALine()
     expect(onThePaper()).toBe('1 stroke')
 
-    expect(ctrlZFrom(screen.getByRole('button', { name: 'in the log' }))).toBe(true)
+    const inLog = screen.getByRole('button', { name: 'in the log' })
+    fireEvent.focusIn(inLog)
+    expect(ctrlZFrom(inLog)).toBe(true)
     expect(onThePaper()).toBe('1 stroke')
 
+    fireEvent.pointerDown(screen.getByRole('button', { name: '✕ Clear' }))
     expect(ctrlZ()).toBe(false)
     expect(onThePaper()).toBe('0 strokes')
   })
