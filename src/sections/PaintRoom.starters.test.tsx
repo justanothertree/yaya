@@ -97,6 +97,22 @@ const activeLayer = (c: HTMLElement) =>
 /** the layer rows as the room lists them, turned bottom layer first */
 const layerRows = (c: HTMLElement) =>
   [...c.querySelectorAll('.paint-layer-pick')].map((b) => b.textContent).reverse()
+/** a button by its name, and the room settled after it */
+const press = async (name: string) => {
+  fireEvent.click(screen.getByRole('button', { name }))
+  await settle()
+}
+/** which frame of how many, or undefined with Frames closed */
+const at = (c: HTMLElement) => c.querySelector('.paint-frame-at')?.textContent
+const hold = async (value: string) => {
+  const list = screen.getByRole('combobox', { name: 'How long frame 1 stays up' })
+  fireEvent.change(list, { target: { value } })
+  await settle()
+}
+const nameIt = async (value: string) => {
+  fireEvent.change(screen.getByLabelText('frame 1 is'), { target: { value } })
+  await settle()
+}
 const roomSays = (c: HTMLElement) => c.querySelector('p.paint-note[role="status"]')?.textContent
 /** whether leaving now would ask "Leave site?" */
 function askedOnLeaving() {
@@ -417,7 +433,8 @@ describe('undoing a pick', () => {
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Clear it' })))
     pick('Neon Bot')
     await settle()
-    expect(onThePage().acts).toBeUndefined()
+    /* nor the name of its first frame, which a pick keeps when the page still has one */
+    expect([onThePage().acts, onThePage().poses]).toEqual([undefined, undefined])
 
     undo()
     expect(onThePage().strokes).toEqual([])
@@ -464,11 +481,11 @@ describe('what a pick must not do', () => {
     expect(rows.size).toBe(1)
   })
 
-  it('brings nothing over from what the page was before, and leaves the paper alone', async () => {
+  it('brings nothing over from what the page was before, and leaves its shape alone', async () => {
     /* an emptied page still carrying everything a picture can leave behind it */
     paintSession.keep({
       strokes: [],
-      bg: '#204060',
+      bg: null,
       hidden: [3],
       layerNames: ['cloud', 'sun'],
       name: 'My best one',
@@ -491,8 +508,7 @@ describe('what a pick must not do', () => {
       undefined,
       undefined,
     ])
-    /* the colour and the shape are choices about this page, made before the pick */
-    expect(page.bg).toBe('#204060')
+    /* the shape is a choice about this page, made before the pick */
     expect(page.ratio).toBe(1.25)
   })
 
@@ -517,39 +533,179 @@ describe('what a pick must not do', () => {
   })
 })
 
-describe('a starter on a page that was marked up before it was emptied', () => {
-  it('is all in the picture, whatever layer was a guide, and Undo gives the mark back', async () => {
-    await open()
-    fireEvent.click(screen.getByRole('button', { name: 'Guide layer' }))
-    await settle()
-    expect(onThePage().guide?.layers).toEqual([0])
-    pick('Crystal Tree')
-    await settle()
-    const tree = STARTERS.find((s) => s.label === 'Crystal Tree')!
-    expect(onThePage().guide).toBeUndefined()
-    expect(onThePage().strokes).toHaveLength(tree.art.strokes.length)
-
-    undo()
-    await settle()
-    expect([onThePage().strokes, onThePage().guide?.layers]).toEqual([[], [0]])
+/**
+ * ⚠️ NOTHING DRAWN IS NOT NOTHING MADE. Each of these was offered the six (Gemini's audit, 28 Dec
+ * 2026), and picking one threw away the frames, the holds, the names and the guide layers. Never the
+ * paper's colour: that one hides them because choosing it is starting a picture.
+ *
+ * Every one but the frame Undo emptied ends with the six back, because a strip that never came back
+ * would pass the first half.
+ */
+describe('a page with nothing drawn on it that is not an empty page', () => {
+  it('a blank frame of a reel offers none, and the reel is left as it was', async () => {
+    const c = await open()
+    await press('🎬 Frames')
+    /* one frame with nothing on it is still an empty page */
+    expect([at(c), !!strip()]).toEqual(['1 / 1', true])
+    await press('+ Blank frame')
+    expect([at(c), !!strip()]).toEqual(['2 / 2', false])
+    /* the first of the two is as blank, and as much a frame of the reel */
+    await press('◀')
+    expect([at(c), !!strip()]).toEqual(['1 / 2', false])
+    await press('🎬 Frames')
+    expect(strip()).toBeTruthy()
   })
 
-  it('is on the first frame of a reel that has none of its own', async () => {
+  it('nor does one that Undo has emptied', async () => {
     const c = await open()
     draw(c)
     await settle()
-    fireEvent.click(screen.getByRole('button', { name: '🎬 Frames' }))
-    fireEvent.click(screen.getByRole('button', { name: '+ Blank frame' }))
-    await settle()
-    const at = () => c.querySelector('.paint-frame-at')?.textContent
-    expect(at()).toBe('2 / 2')
-    undo()
+    await press('🎬 Frames')
+    await press('+ Blank frame')
     undo()
     await settle()
     expect(onThePage().strokes).toEqual([])
+    expect([at(c), !!strip()]).toEqual(['2 / 2', false])
+  })
+
+  it('a paper colour is the start of a picture', async () => {
+    paintSession.keep({ ...EMPTY, bg: '#204060' })
+    await open()
+    expect(strip()).toBeNull()
+    await press('Paper')
+    await press('None')
+    expect(strip()).toBeTruthy()
+  })
+
+  it('so is a guide layer with nothing on it yet', async () => {
+    await open()
+    await press('Guide layer')
+    expect(onThePage().guide?.layers).toEqual([0])
+    expect(strip()).toBeNull()
+    await press('Guide layer')
+    expect(strip()).toBeTruthy()
+  })
+
+  it('and a first frame that is held, until it is not', async () => {
+    await open()
+    await press('🎬 Frames')
+    await hold('3')
+    expect(strip()).toBeNull()
+    await hold('1')
+    expect(strip()).toBeTruthy()
+  })
+
+  it('and one that is named as a pose, until it is not', async () => {
+    await open()
+    await press('🎬 Frames')
+    await nameIt('down')
+    expect(onThePage().poses).toEqual({ '0': 'down' })
+    expect(strip()).toBeNull()
+    await nameIt('')
+    expect(strip()).toBeTruthy()
+  })
+
+  it('and a later frame Clear has left you on, until you go back to the first', async () => {
+    const line = (f: number): Stroke => ({
+      t: 'brush',
+      c: '#aa3311',
+      a: 1,
+      w: 0.1,
+      f,
+      p: [0, 0, 1, 1],
+    })
+    paintSession.keep({ ...EMPTY, strokes: [line(0), line(1), line(2)] })
+    const c = await open()
+    await press('🎬 Frames')
+    await press('▶')
+    await press('▶')
+    fireEvent.click(screen.getByRole('button', { name: '✕ Clear' }))
+    await press('Clear it')
+    expect([at(c), !!strip()]).toEqual(['3 / 3', false])
+    await press('◀')
+    await press('◀')
+    expect([at(c), !!strip()]).toEqual(['1 / 1', true])
+  })
+})
+
+/**
+ * ⚠️ A HOLD AND A NAME ARE ONLY ON THE SCREEN WITH FRAMES OPEN. With it closed a hold hid the six
+ * and there was nothing to say why, so they are offered there, and the pick is what keeps both.
+ */
+describe('a first frame that was held or named, with Frames closed', () => {
+  const both = async (c: HTMLElement) => {
+    await press('🎬 Frames')
+    await hold('3')
+    await nameIt('down')
+    expect([at(c), !!strip()]).toEqual(['1 / 1', false])
+  }
+  const given = () => [onThePage().holds, onThePage().poses]
+  /** what the frame bar says about frame 1, which is where somebody would look for either */
+  const shown = () => [
+    screen.getByRole<HTMLSelectElement>('combobox', { name: 'How long frame 1 stays up' }).value,
+    screen.getByLabelText<HTMLSelectElement>('frame 1 is').value,
+  ]
+
+  it.each(['Crystal Tree', 'Star Sprite'])('%s is offered, and lands on it', async (label) => {
+    const c = await open()
+    await both(c)
+    await press('🎬 Frames')
+    expect(strip()).toBeTruthy()
+
+    pick(label)
+    await settle()
+    const doodled = onThePage().strokes
+    expect(doodled.length).toBeGreaterThan(3)
+    expect(given()).toEqual([{ '0': 3 }, { '0': 'down' }])
+    /* and it is still nobody's unsaved work */
+    expect(askedOnLeaving()).toBe(false)
+
+    undo()
+    await settle()
+    expect([onThePage().strokes, ...given()]).toEqual([[], { '0': 3 }, { '0': 'down' }])
+    redo()
+    await settle()
+    expect([onThePage().strokes, ...given()]).toEqual([doodled, { '0': 3 }, { '0': 'down' }])
+
+    await press('🎬 Frames')
+    expect([at(c), ...shown()]).toEqual(['1 / 1', '3', 'down'])
+  })
+
+  it('Make a minion closes Frames, and the six are there to pick from', async () => {
+    const c = await open()
+    await both(c)
+    await press('🐾 Make a minion')
+    expect(at(c)).toBeUndefined()
+    pick('Star Sprite')
+    await settle()
+    expect(guideIsOpen()).toBe(true)
+    expect(given()).toEqual([{ '0': 3 }, { '0': 'down' }])
+  })
+
+  /* the guide draws one picture, so a minion picked with Frames open puts Frames away */
+  it('and so does picking a minion with Frames open', async () => {
+    const c = await open()
+    await press('🎬 Frames')
+    expect([at(c), !!strip()]).toEqual(['1 / 1', true])
+    pick('Star Sprite')
+    await settle()
+    expect([at(c), guideIsOpen()]).toEqual([undefined, true])
+  })
+
+  it('what a frame that has gone left behind is dropped, and Undo gives back every one', async () => {
+    const holds = { '0': 3, '1': 5 }
+    const poses = { '0': 'down', '2': 'hurt' }
+    paintSession.keep({ ...EMPTY, holds, poses })
+    await open()
     pick('Crystal Tree')
     await settle()
-    expect(at()).toBe('1 / 1')
+    expect(given()).toEqual([{ '0': 3 }, { '0': 'down' }])
+    undo()
+    await settle()
+    expect(given()).toEqual([holds, poses])
+    redo()
+    await settle()
+    expect(given()).toEqual([{ '0': 3 }, { '0': 'down' }])
   })
 })
 
