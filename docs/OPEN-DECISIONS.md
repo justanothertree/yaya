@@ -6310,6 +6310,8 @@ Defaults taken, each easy to change:
 **Not checked:** Firefox, Safari and a real phone. The same rules should hold there, but nothing here
 can run them.
 
+---
+
 ## 88. The starter doodles keep off an animation (30 Dec 2026)
 
 On `fix/starters-empty-page-only`. The six doodles were offered whenever nothing was drawn, and a new
@@ -6338,3 +6340,102 @@ there when Frames is opened again.
   is for still stay when the guide is closed, as before.
 - **88e. A friend's Clear takes your frame names too.** It is the same Clear. Frame names are not sent
   between people, so the friend's Undo does not bring yours back; your own Undo does.
+
+---
+
+## 94. Ratings polish: the profile line, the pool's icon, and the pool sheet (30 Dec 2026)
+
+Five things you noted about Ratings, on `fix/ratings-polish`.
+
+**The profile.** The line under your own page said "no ratings yet" to everybody signed in, however
+much they had rated. The number it read (`movies_rated`, from `get_member_profile`) is counted from
+an old map of scores that was emptied on 3 Nov 2026, so it is 0 for every member. The page already
+gets a right count from another read, for the Critic achievement, and the line goes by that now. On
+the canvas your own profile, left open beside Ratings, also asks again when you save a rating. If that
+does not get through, the page stays as it was.
+
+**The pool.** The first thing typed into a new pool was kept as a movie, so a lunch pool's wheel said
+🎬 Sushi, and what came after it followed. It is kept as Other now unless you press a category. A
+pool that is already about something is followed, as before. Four options are written as one piece of
+text rather than "4", "option" and "s", and so are the two counts on the Circuits tab.
+
+**The pool sheet.** It belongs to the pool it was opened for. If that pool was deleted on another
+device, or its owner took you out, the open sheet used to pass to the next pool in the list with the
+first one's name and audience still in it, and Save wrote them there. It closes now. While a delete
+is on its way it goes on naming the pool being deleted.
+
+Save is the one filled button. Cancel is quiet, and Delete this pool is red. Once the delete is
+asking, "Keep it" stands clear of it: on a phone the two used to touch. The people list says "Loading
+who you can add…" and then draws everybody once, already ticked. With no connection it says only that
+it couldn't load them.
+
+Defaults taken, each easy to change:
+
+- **94a. The neutral icon is ⭐**, the one the site already uses for Other and for a category somebody
+  makes up. On the wheel it sits near "★ Rate it", so it can look like a rating. The other choice is
+  a label, 🏷️: two emoji in `src/circuit/reviewKinds.ts`, and it changes on Reviews as well.
+- **94b. Options already in a pool keep the icon they have.** One typed by mistake as a movie is
+  stored exactly as a real film is, so nothing can tell them apart, and a pool has no button to
+  change it. Take it out and type it again with another category pressed. That does not work while
+  another pool or a review still has it as a movie: the box offers that one, 🎬 and all.
+- **94c. A new film pool needs 🎬 pressed once**, on the first film. A pool that has been emptied
+  starts at Other again, so 🎬 is pressed once more, unless you had pressed it since opening that
+  pool. The RT% box comes with 🎬, and the RT% sort is there while the pool is all films. The other
+  choice is to guess from the pool's name, which would guess wrong.
+- **94d. The category, the filter and the wheel's answer are let go when another pool comes on
+  screen**, whether you picked it or the one you were in was deleted or is no longer shared with you.
+  A filter is also off while the pool has nothing of that kind, and on again if something of that kind
+  is put back. RT% counts as Top in a pool that is not all films. A–Z, and words still in the box, do
+  come with you. A score typed in the RT% box is only kept while that box is on the screen.
+- **94e. Cancel is quiet on the rest of Ratings too**: Add a review, the rating sheet and "Put … on
+  which board?". So is "Keep it" in the box that asks before a review is removed. Left loud
+  elsewhere: Cancel in the bug report (`BugReport.tsx`), and Cancel and "Keep it" in the friend
+  circles on Account (`CirclesCard.tsx`). In the Pool, "✕ Drop it" and the ✕ on each option are still
+  the main button's colour, faded.
+- **94f. The people list waits for both of its reads**, who you could add and who is in. Drawn when the
+  first landed, everybody was unticked for a moment. The other choice is to fetch the list before the
+  sheet is opened, which would ask the server on every visit to the Pool.
+- **94g. On a friend's page the line goes by whether they have rated anything at all**, because that is
+  what the page can know. So it no longer says "no ratings you can see" of somebody whose ratings are
+  all on boards you are not on.
+- **94h. Undoing a rating does not tell an open profile.** The line there is right the next time it is
+  opened.
+- **94i. A pool's settings close without a word when the pool goes.** The other choice is a line
+  saying the pool was deleted, or is not shared with you now.
+
+**Parked, because it needs SQL.** `get_member_profile` should count rows in `circuit_ratings`. Until
+it does, the 🎬 Movies card ("12 movies rated in your shared circuits") is missing from every
+member's page, their own included. One way, where the old count is now:
+
+```sql
+select case when v_can then count(*)::int else 0 end into v_movies
+from public.circuit_ratings r
+join public.circuit_movies mv on mv.id = r.movie_id
+where r.user_id = v_target
+  and mv.group_id in (/* the circuits you both share, as it is now */);
+```
+
+The card comes back with no change to the site. Read from the repository's own copy of the function
+and its later migrations; the live one was not looked at. It should be, before this is written.
+
+**Left as they are:**
+
+- The same split "s" is in `src/game/manager.tsx` (two), `src/park/ParkRoom.tsx`,
+  `src/profile/ProfileMusic.tsx`, `src/sections/AccountSettings.tsx`, `src/sections/AdminPanel.tsx`,
+  the investments panels (`ReconcilePanel`, `TradeReview`, `ImportPanel`), and more in the Lab's toys,
+  the instrument and the Piano Roll. Each is one line.
+- "Leave this pool", on a pool somebody shared with you, is one press and looks like the main button.
+  So does Close beside it.
+- The red words on Delete are the site's own red for a delete. In the dark theme they measure 3.9 to 1
+  against the button, a little under the 4.5 that small text is meant to have (5.5 in the light one).
+  Making that red lighter would change every red on the site, so it was not done here.
+- Who you are is read once, when the Pool opens. Sign in while it stays open, from another tab or
+  beside a Ratings window on the canvas, and until it is opened again your own pools are shown as
+  somebody else's with no settings, and a vote or a new pool is refused by the server and not kept.
+  Going to Reviews and back is enough. It was so before. Tried from another tab, against a stand-in
+  for the server; the canvas was read from the code.
+- The people box still grows when the names arrive, from one line to a row each, and moves Delete down.
+
+**Not checked:** a real account, a real phone, a screen reader, Firefox and Safari. The profile line,
+the people list, a delete, and being taken out of a pool were tried in Chrome against a stand-in for
+the server on this machine, and a pool deleted from a second tab was tried signed out.
