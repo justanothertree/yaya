@@ -79,11 +79,18 @@ async function room(page: PaintSession, hash = '#paint', kept = false) {
 
 const minionButton = () => screen.getByRole('button', { name: '🐾 Make a minion' })
 const press = (name: string) => fireEvent.click(screen.getByRole('button', { name }))
-/** ✕ Clear, and yes to what it asks */
+/**
+ * ✕ Clear, and yes to what it asks.
+ *
+ * ⚠️ AND THEN THE PAGE BEING KEPT AGAIN. Clear forgets the session and the room writes the emptied one
+ * after the next paint, which a busy machine can put past `settle`: read in between, it is null (the
+ * push gate, 30 Dec 2026).
+ */
 const clearIt = async () => {
   press('✕ Clear')
   press('Clear it')
   await settle()
+  await vi.waitFor(() => expect(paintSession.restore()).not.toBeNull(), { timeout: 5000 })
 }
 const pressed = (name: string) =>
   screen.getByRole('button', { name }).getAttribute('aria-pressed') === 'true'
