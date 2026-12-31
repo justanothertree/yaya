@@ -360,7 +360,8 @@ export function CircuitsPanel() {
                 >
                   <strong>{c.name}</strong>
                   <span className="muted" style={{ fontSize: '0.76rem' }}>
-                    {c.member_count} member{c.member_count === 1 ? '' : 's'} ·{' '}
+                    {/* one string, not three: see the count in Watchlist */}
+                    {`${c.member_count} member${c.member_count === 1 ? '' : 's'}`} ·{' '}
                     {c.is_owner ? 'owner' : c.role}
                   </span>
                   <div
@@ -629,7 +630,7 @@ export function CircuitsPanel() {
       {myPeople.length > 0 && (
         <section>
           <div className="cz-sec" style={{ marginBottom: '0.4rem' }}>
-            Your Circuit{myPeople.length > 1 ? 's' : ''}
+            {myPeople.length > 1 ? 'Your Circuits' : 'Your Circuit'}
           </div>
           <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
             {myPeople.map((p) => (

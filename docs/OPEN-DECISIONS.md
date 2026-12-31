@@ -4056,7 +4056,8 @@ first.
 
 ### 44f. Left as they were
 
-- With the guide closed, ✕ Clear still leaves a creature's moves and poses behind, as before.
+- With the guide closed, ✕ Clear still leaves a creature's moves behind, as before. Its poses go
+  since 30 Dec 2026 (88d).
 - While drawing together, Start fresh clears the page for everybody, as Clear does, and the
   line says so instead of promising Undo.
 - A status message long enough to wrap still moves the map maker's tool rows by one line.
@@ -4786,13 +4787,17 @@ is gone from your Undo as well.
 
 ### 60p. How heavy a shot file may be — default taken
 
-A small file can ask for a lot of drawing: one line at twelve-fold symmetry with five echoes is
-seventy-two lines, and a Comet draws eleven pieces for every point. A shot is refused past 600,000
-pieces or 300 fills, and it says so, both when you save one and when you open one. An ordinary drawing
-is nowhere near it. About eighty lines of a hundred points, with symmetry and echo both at their
-highest, reaches it, and so do about five Comets. It was timed on a good desktop: the heaviest file
-let through paints in two to eight seconds, or about fifteen with the widest Ember, Fur or Vine. A
-phone will be slower. The alternative is a higher limit, and a slower page for whoever opens the file.
+A small file can ask for a lot of drawing: one line at twelve-fold symmetry with an echo is
+twenty-four lines (twelve, and twelve more to lay its trail), or up to seventy-two where the twelve
+stand apart and are drawn again for each copy, and a Comet draws eleven pieces for every point. A
+trail also counts for the canvas it covers, because a picture of it is stamped for each copy. A shot is refused past 600,000 pieces or 300 fills, and it says so, both when you save one and
+when you open one. An ordinary drawing is nowhere near it. About two hundred lines of a hundred points,
+with symmetry and echo both at their highest, reaches it, or about eighty small ones near the edge of
+the page, and so do about a dozen Comets, or about a thousand Crayon lines from corner to corner with
+five echoes. It was timed on a good desktop: the
+heaviest file let through paints in two to eight seconds, or about fifteen with the widest Ember, Fur
+or Vine. A phone will be slower. The alternative is a higher limit, and a slower page for whoever opens
+the file.
 
 ### 60q. "Make a minion" on a page that is only a sketch — default taken
 
@@ -6304,6 +6309,85 @@ Defaults taken, each easy to change:
 **Not checked:** Firefox, Safari and a real phone. The same rules should hold there, but nothing here
 can run them.
 
+---
+
+## 88. The starter doodles keep off an animation (30 Dec 2026)
+
+On `fix/starters-empty-page-only`. The six doodles were offered whenever nothing was drawn, and a new
+frame is a page with nothing drawn. Picking one there put you back on "1 / 1" with your frames, holds,
+frame names and guide layers gone. They are offered now only on an empty page: no lines, one frame, no
+paper colour and no guide layer. With Frames open, a first frame that is held or named as a pose hides
+them too.
+
+With Frames closed nothing on the screen shows a hold or a name, so the doodles are offered over both,
+and a pick keeps both. The only holds and names a pick drops are on later frames that were blank and
+have gone, and one Undo gives those back. So there is nothing of an animation for it to lose.
+
+Picking a minion closes Frames, because its guide draws one picture. Frame 1's hold and name are still
+there when Frames is opened again.
+
+- **88a. A paper colour hides them** (asked for). Picking one never changed the paper, so this is about
+  the offer: somebody who has chosen a colour has started a picture. None under Paper brings them back.
+- **88b. Named layers do not hide them** — default taken. The minion guide names a layer as soon as you
+  press Head or Arms, on a page that is still empty, and the doodles belong there. A pick replaces the
+  names and one Undo gives them back, as before.
+- **88c. After ✕ Clear with Frames open on a later frame, they wait** until you go back to frame 1 or
+  close Frames. The bar still says "6 / 6" there. The other choice is for Clear to go to frame 1.
+- **88d. ✕ Clear takes the names of the frames with it** — default taken. "Frame 1 is the down pose"
+  used to stay behind when the minion guide was closed, and would have landed on the next doodle. A
+  frame's hold already went. Undo brings both back. What a layer acts like and which cast a spell layer
+  is for still stay when the guide is closed, as before.
+- **88e. A friend's Clear takes your frame names too.** It is the same Clear. Frame names are not sent
+  between people, so the friend's Undo does not bring yours back; your own Undo does.
+
+---
+
+## 89. An echo fades (30 Dec 2026)
+
+On `fix/echo-trails-fade`. Echo was written to trail fading copies and every copy went down at full
+strength, so five of them were one thick smear and echoed words could not be read. Each copy is now a
+picture of the stroke laid down fainter: with three, a quarter, a half and three quarters as strong,
+furthest faintest. Every tool with a trail does it, in a plain colour, Rainbow or Transparent, mirrored
+or not. The bucket has no trail.
+
+- **89a. Pictures already kept with an echo change with it** — default taken. A picture is kept as its
+  strokes and drawn again each time, so a profile, a minion or a park stamp made with Echo gets the
+  fade too. It is what the control says ("Fading copies trailing the way you drew"). The other choice
+  is to mark new echoes and leave old ones solid for ever, which is a change to the saved format.
+- **89b. An echoed eraser takes less away the further back it is.** It is the same rule. In a picture
+  already kept, ink that only the eraser's trail had taken away partly shows again. What the eraser
+  itself went over stays gone.
+- **89c. A bucket poured on or beside a trail may land a little differently** in a picture already
+  kept. A fill is poured again each time the picture is drawn and stops where the colour changes, and
+  the trail beside it is fainter now. Nothing was changed in the bucket.
+- **89d. Some echoed marks are slower to paint than before** — default taken. A tool that lays its marks
+  over each other, and a mandala whose petals do, has its trail laid on a canvas of its own first, and
+  that canvas costs the same however little is on it. It is only felt with no graphics card, where these
+  were measured on 30 Dec 2026, eighty marks to a page:
+  - most tools at ordinary sizes, and words, take about what they did, and long Rainbow and Comet lines
+    take less than half the time;
+  - fat Drip and Fur marks take up to about twice as long;
+  - a sharp Marker scribble in a mandala takes two to five times as long, about seven thousandths of a
+    second each at the most, and a fat Pencil line six times, about two thousandths each;
+  - fat Marker taps in a mandala have the biggest change, because they cost next to nothing before: 445
+    ms for eighty against 25.
+
+  A drawing pays this when it is opened or repainted, and the mark being drawn pays its own share each
+  frame. With a graphics card, short mirrored marks take up to about three times what they did, which is
+  about a thousandth of a second each. The other choice is to draw every copy again. That is right for
+  one plain line, which is drawn that way, and it cannot fade marks that lie over each other.
+
+- **89e. A shot file of very many echoed marks may be refused now** (see 60p). Four thousand Crayon
+  lines from corner to corner with five echoes used to open, and about a thousand is the most now. So
+  did four thousand fat dabs mirrored twelve times with five echoes, and about nine hundred is the most
+  now. Long mirrored lines with five echoes are the other way about: more than twice as many are let
+  through.
+
+**Not checked:** Safari itself and a real phone. The strengths were read back from Chrome, Firefox and
+a WebKit build.
+
+---
+
 ## 90. One Ctrl+Z, one window: Paint, the Circuit and the profile editor (30 Dec 2026)
 
 Built on `fix/undo-one-owner`. This is the other half of §74 and finishes 42e.
@@ -6374,3 +6458,102 @@ canvas, and Ctrl+Z still takes back the note (§74a).
 **Not checked:** Firefox and Safari, a touch screen, and the profile editor in a real canvas window,
 which needs an account. The comment at the top of `keyOwner.ts` still says the other rooms ask the
 focus first. That file is the Instrument's, so it is left for them.
+
+---
+
+## 94. Ratings polish: the profile line, the pool's icon, and the pool sheet (30 Dec 2026)
+
+Five things you noted about Ratings, on `fix/ratings-polish`.
+
+**The profile.** The line under your own page said "no ratings yet" to everybody signed in, however
+much they had rated. The number it read (`movies_rated`, from `get_member_profile`) is counted from
+an old map of scores that was emptied on 3 Nov 2026, so it is 0 for every member. The page already
+gets a right count from another read, for the Critic achievement, and the line goes by that now. On
+the canvas your own profile, left open beside Ratings, also asks again when you save a rating. If that
+does not get through, the page stays as it was.
+
+**The pool.** The first thing typed into a new pool was kept as a movie, so a lunch pool's wheel said
+🎬 Sushi, and what came after it followed. It is kept as Other now unless you press a category. A
+pool that is already about something is followed, as before. Four options are written as one piece of
+text rather than "4", "option" and "s", and so are the two counts on the Circuits tab.
+
+**The pool sheet.** It belongs to the pool it was opened for. If that pool was deleted on another
+device, or its owner took you out, the open sheet used to pass to the next pool in the list with the
+first one's name and audience still in it, and Save wrote them there. It closes now. While a delete
+is on its way it goes on naming the pool being deleted.
+
+Save is the one filled button. Cancel is quiet, and Delete this pool is red. Once the delete is
+asking, "Keep it" stands clear of it: on a phone the two used to touch. The people list says "Loading
+who you can add…" and then draws everybody once, already ticked. With no connection it says only that
+it couldn't load them.
+
+Defaults taken, each easy to change:
+
+- **94a. The neutral icon is ⭐**, the one the site already uses for Other and for a category somebody
+  makes up. On the wheel it sits near "★ Rate it", so it can look like a rating. The other choice is
+  a label, 🏷️: two emoji in `src/circuit/reviewKinds.ts`, and it changes on Reviews as well.
+- **94b. Options already in a pool keep the icon they have.** One typed by mistake as a movie is
+  stored exactly as a real film is, so nothing can tell them apart, and a pool has no button to
+  change it. Take it out and type it again with another category pressed. That does not work while
+  another pool or a review still has it as a movie: the box offers that one, 🎬 and all.
+- **94c. A new film pool needs 🎬 pressed once**, on the first film. A pool that has been emptied
+  starts at Other again, so 🎬 is pressed once more, unless you had pressed it since opening that
+  pool. The RT% box comes with 🎬, and the RT% sort is there while the pool is all films. The other
+  choice is to guess from the pool's name, which would guess wrong.
+- **94d. The category, the filter and the wheel's answer are let go when another pool comes on
+  screen**, whether you picked it or the one you were in was deleted or is no longer shared with you.
+  A filter is also off while the pool has nothing of that kind, and on again if something of that kind
+  is put back. RT% counts as Top in a pool that is not all films. A–Z, and words still in the box, do
+  come with you. A score typed in the RT% box is only kept while that box is on the screen.
+- **94e. Cancel is quiet on the rest of Ratings too**: Add a review, the rating sheet and "Put … on
+  which board?". So is "Keep it" in the box that asks before a review is removed. Left loud
+  elsewhere: Cancel in the bug report (`BugReport.tsx`), and Cancel and "Keep it" in the friend
+  circles on Account (`CirclesCard.tsx`). In the Pool, "✕ Drop it" and the ✕ on each option are still
+  the main button's colour, faded.
+- **94f. The people list waits for both of its reads**, who you could add and who is in. Drawn when the
+  first landed, everybody was unticked for a moment. The other choice is to fetch the list before the
+  sheet is opened, which would ask the server on every visit to the Pool.
+- **94g. On a friend's page the line goes by whether they have rated anything at all**, because that is
+  what the page can know. So it no longer says "no ratings you can see" of somebody whose ratings are
+  all on boards you are not on.
+- **94h. Undoing a rating does not tell an open profile.** The line there is right the next time it is
+  opened.
+- **94i. A pool's settings close without a word when the pool goes.** The other choice is a line
+  saying the pool was deleted, or is not shared with you now.
+
+**Parked, because it needs SQL.** `get_member_profile` should count rows in `circuit_ratings`. Until
+it does, the 🎬 Movies card ("12 movies rated in your shared circuits") is missing from every
+member's page, their own included. One way, where the old count is now:
+
+```sql
+select case when v_can then count(*)::int else 0 end into v_movies
+from public.circuit_ratings r
+join public.circuit_movies mv on mv.id = r.movie_id
+where r.user_id = v_target
+  and mv.group_id in (/* the circuits you both share, as it is now */);
+```
+
+The card comes back with no change to the site. Read from the repository's own copy of the function
+and its later migrations; the live one was not looked at. It should be, before this is written.
+
+**Left as they are:**
+
+- The same split "s" is in `src/game/manager.tsx` (two), `src/park/ParkRoom.tsx`,
+  `src/profile/ProfileMusic.tsx`, `src/sections/AccountSettings.tsx`, `src/sections/AdminPanel.tsx`,
+  the investments panels (`ReconcilePanel`, `TradeReview`, `ImportPanel`), and more in the Lab's toys,
+  the instrument and the Piano Roll. Each is one line.
+- "Leave this pool", on a pool somebody shared with you, is one press and looks like the main button.
+  So does Close beside it.
+- The red words on Delete are the site's own red for a delete. In the dark theme they measure 3.9 to 1
+  against the button, a little under the 4.5 that small text is meant to have (5.5 in the light one).
+  Making that red lighter would change every red on the site, so it was not done here.
+- Who you are is read once, when the Pool opens. Sign in while it stays open, from another tab or
+  beside a Ratings window on the canvas, and until it is opened again your own pools are shown as
+  somebody else's with no settings, and a vote or a new pool is refused by the server and not kept.
+  Going to Reviews and back is enough. It was so before. Tried from another tab, against a stand-in
+  for the server; the canvas was read from the code.
+- The people box still grows when the names arrive, from one line to a row each, and moves Delete down.
+
+**Not checked:** a real account, a real phone, a screen reader, Firefox and Safari. The profile line,
+the people list, a delete, and being taken out of a pool were tried in Chrome against a stand-in for
+the server on this machine, and a pool deleted from a second tab was tried signed out.

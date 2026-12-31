@@ -32,13 +32,14 @@ import {
   loadTrophies,
   loadWriterUid,
   onPublishingChanged,
+  onRatingsChanged,
   type Person,
 } from '../profile/profileReads'
 import type { ActivityItem } from './activityLine'
 import { TIER_SHORT as TIER_LABEL, openness } from '../components/visibilityLabels'
 import { useMyCeiling } from '../components/useMyCeiling'
 import { VisibilityPicker } from '../components/VisibilityPicker'
-import { sessionOf } from '../lib/read'
+import { sessionOf, type Read } from '../lib/read'
 import { useRead } from '../lib/useRead'
 import { CouldNotLoad } from '../ui/CouldNotLoad'
 import { useFriendRoster } from '../components/friendRoster'
@@ -451,6 +452,9 @@ export function Profile({ authed, username }: { authed: boolean; username?: stri
   const [unreadFlags, setUnreadFlags] = useState<Omit<Unread, 'retry' | 'retrying'>>({})
   const [extrasTry, setExtrasTry] = useState(0)
   const [extrasRetrying, setExtrasRetrying] = useState(false)
+  /** how many times the three have been asked for, and which asking each one on screen is from */
+  const extrasAsk = useRef(0)
+  const extrasFrom = useRef({ activity: 0, trophies: 0, achievements: 0 })
   /** the read view's blocks could not be read — never drawn as an empty page */
   const [blocksFailed, setBlocksFailed] = useState(false)
   const [blocksTry, setBlocksTry] = useState(0)
@@ -747,39 +751,37 @@ export function Profile({ authed, username }: { authed: boolean; username?: stri
    * at 20, so trophies older than a member's last twenty events silently vanished from their
    * profile. Achievements are no longer read behind the trophies: they never depended on them.
    */
+  const readExtras = useCallback(async (who: string, wanted: () => boolean, quiet: boolean) => {
+    const sb = getSupabaseClient()
+    const ask = ++extrasAsk.current
+    const land = <T,>(
+      what: keyof typeof extrasFrom.current,
+      r: Read<T[]>,
+      put: (v: T[]) => void,
+    ) => {
+      /* ⚠️ a quiet read that fails says nothing: what is on screen is still the last thing known.
+         And an answer asked for earlier does not land over one asked for later. */
+      if (!wanted() || ask < extrasFrom.current[what] || (quiet && !r.ok)) return
+      extrasFrom.current[what] = ask
+      put(r.ok ? r.data : [])
+      setUnreadFlags((f) => ({ ...f, [what]: !r.ok }))
+    }
+    await Promise.all([
+      loadActivity(sb, who).then((r) => land('activity', r, setActivity)),
+      loadTrophies(sb, who).then((r) => land('trophies', r, setTrophies)),
+      loadAchievements(sb, who).then((r) => land('achievements', r, setAchievements)),
+    ])
+  }, [])
   useEffect(() => {
     if (!authed || !u) return
     let live = true
-    let left = 3
-    const landed = () => {
-      if (--left === 0 && live) setExtrasRetrying(false)
-    }
-    const sb = getSupabaseClient()
-    void loadActivity(sb, u).then((r) => {
-      if (live) {
-        setActivity(r.ok ? r.data : [])
-        setUnreadFlags((f) => ({ ...f, activity: !r.ok }))
-      }
-      landed()
-    })
-    void loadTrophies(sb, u).then((r) => {
-      if (live) {
-        setTrophies(r.ok ? r.data : [])
-        setUnreadFlags((f) => ({ ...f, trophies: !r.ok }))
-      }
-      landed()
-    })
-    void loadAchievements(sb, u).then((r) => {
-      if (live) {
-        setAchievements(r.ok ? r.data : [])
-        setUnreadFlags((f) => ({ ...f, achievements: !r.ok }))
-      }
-      landed()
+    void readExtras(u, () => live, false).then(() => {
+      if (live) setExtrasRetrying(false)
     })
     return () => {
       live = false
     }
-  }, [u, authed, extrasTry])
+  }, [u, authed, extrasTry, readExtras])
 
   /**
    * The page's blocks, for the read view. The editor does not start from these — see `seed`.
@@ -853,6 +855,25 @@ export function Profile({ authed, username }: { authed: boolean; username?: stri
     setSeed(null)
     setRefused(null)
   }, [editing])
+
+  /**
+   * A rating you save in another window of the canvas is a new answer to all three, on your own page
+   * and nobody else's.
+   *
+   * ⚠️ ASKED QUIETLY, because nobody pressed anything here. A save with no connection announces
+   * itself like any other (`circuitStore.saveRating` never rejects), and this went through the Retry
+   * above, which clears what it cannot read: a rating that did not save blanked the feed, the
+   * trophies and the achievements of every profile open.
+   */
+  useEffect(() => {
+    if (!authed || !u || !mine) return
+    let live = true
+    const off = onRatingsChanged(() => void readExtras(u, () => live, true))
+    return () => {
+      live = false
+      off()
+    }
+  }, [authed, u, mine, readExtras])
 
   /**
    * The read view follows what the writer wrote or read — a song put on from the Instrument room,
@@ -1443,10 +1464,20 @@ export function Profile({ authed, username }: { authed: boolean; username?: stri
     ? (derivePalette(wearing.palette) as React.CSSProperties)
     : undefined
 
+  /**
+   * ⚠️ `movies_rated` IS 0 FOR EVERY MEMBER. get_member_profile still counts circuit_movies.ratings,
+   * the old per-film map that `the_legacy_score_blob_is_emptied` emptied on 3 Nov 2026, so this line
+   * told people with dozens of ratings that they had none. list_achievements counts the rows, behind
+   * the same visibility check, and this page already reads it. The count itself needs SQL — see §94.
+   */
+  const hasRated =
+    p.movies_rated > 0 || achievements.some((a) => a.code === 'first_rating' && a.have > 0)
+  /** said only once that read has answered. Signed out and on the demo, movies_rated counts the rows */
+  const ratingsKnown = !authed || demo || unreadFlags.achievements === false
   /** what this profile has nothing of, in the words each case deserves */
   const nothingYet = [
     p.shared_circuits.length === 0 && (p.is_me ? 'no circuits yet' : 'no circuits together'),
-    p.movies_rated === 0 && (p.is_me ? 'no ratings yet' : 'no ratings you can see'),
+    ratingsKnown && !hasRated && (p.is_me ? 'no ratings yet' : 'no ratings you can see'),
     !p.snake_best && (p.is_me ? 'no Snake score — go set one' : 'no Snake score'),
   ].filter((x): x is string => typeof x === 'string')
   /**
