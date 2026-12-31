@@ -1,7 +1,16 @@
 import { describe, expect, it } from 'vitest'
-import { blankZone, brushZone, packZone, readZone, ZONE, zoneIsEmpty, zoneWalls } from './zone'
+import {
+  blankZone,
+  brushZone,
+  packZone,
+  readZone,
+  strokeZone,
+  ZONE,
+  zoneIsEmpty,
+  zoneWalls,
+} from './zone'
 import { ASPECT } from './strike'
-import { PARK } from './walk'
+import { PARK, type Spot } from './walk'
 
 /**
  * Where you may not walk, and the three ways it could quietly go wrong.
@@ -77,6 +86,73 @@ describe('a painted patch', () => {
     brushZone(g, 0.0, 0.5, 0.05, true)
     const rightEdge = Array.from({ length: ZONE.h }, (_, y) => g[y * ZONE.w + (ZONE.w - 1)])
     expect(rightEdge.some((c) => c)).toBe(false)
+  })
+})
+
+/**
+ * A dragged brush, as the browser reports one: a handful of places, and nothing about the way
+ * between them. The no-walk brush painted a patch at each and grass was left between, so a wall
+ * drawn quickly was a wall you could walk through (the map maker, 30 Dec 2026).
+ *
+ * ⚠️ WRITTEN FROM WHAT A BRUSH IS and not from the code's sum: how many times a drag was reported is
+ * not something that can show in the paint, and a place under the brush at any moment is painted.
+ */
+describe('a brush dragged from one place to another', () => {
+  const DRAGS: Array<[string, Spot, Spot]> = [
+    ['across', { x: 0.1, y: 0.5 }, { x: 0.8, y: 0.5 }],
+    ['down', { x: 0.5, y: 0.1 }, { x: 0.5, y: 0.9 }],
+    ['from corner to corner', { x: 0.1, y: 0.1 }, { x: 0.9, y: 0.9 }],
+    ['and back up, a little off straight', { x: 0.73, y: 0.81 }, { x: 0.22, y: 0.67 }],
+  ]
+  /** the same drag, reported this many times */
+  const dragged = (a: Spot, b: Spot, r: number, times: number, g = blankZone(), on = true) => {
+    const at = (i: number): Spot => ({
+      x: a.x + ((b.x - a.x) * i) / times,
+      y: a.y + ((b.y - a.y) * i) / times,
+    })
+    for (let i = 1; i <= times; i++) strokeZone(g, at(i - 1), at(i), r, on)
+    return g
+  }
+  const FAT = [0.004, 0.02, 0.06]
+
+  it.each(DRAGS)('%s: paints the same cells however many times it was reported', (_, a, b) => {
+    for (const r of FAT) {
+      const once = dragged(a, b, r, 1)
+      expect(zoneIsEmpty(once)).toBe(false)
+      for (const times of [2, 7, 60])
+        expect(Array.from(dragged(a, b, r, times)), `r ${r}, ${times} times`).toEqual(
+          Array.from(once),
+        )
+    }
+  })
+
+  /* asked of the brush itself: put down so often along the way that it cannot miss anything */
+  it.each(DRAGS)('%s: is every patch the brush was over on the way, and no more', (_, a, b) => {
+    for (const r of FAT) {
+      const slow = blankZone()
+      const n = 4000
+      for (let i = 0; i <= n; i++)
+        brushZone(slow, a.x + ((b.x - a.x) * i) / n, a.y + ((b.y - a.y) * i) / n, r, true)
+      const once = dragged(a, b, r, 1)
+      let missed = 0
+      let extra = 0
+      for (let i = 0; i < CELLS; i++) {
+        if (slow[i] && !once[i]) missed++
+        if (once[i] && !slow[i]) extra++
+      }
+      /* a cell whose middle is touched by the very edge of the brush can fall between two of even
+         four thousand presses, so that side has a cell's worth of give; the other has none */
+      expect(missed, `r ${r}`).toBe(0)
+      expect(extra, `r ${r}`).toBeLessThanOrEqual(2)
+    }
+  })
+
+  it('and rubbing out over the same drag takes all of it back', () => {
+    for (const [, a, b] of DRAGS) {
+      const g = dragged(a, b, 0.03, 3)
+      expect(zoneIsEmpty(g)).toBe(false)
+      expect(zoneIsEmpty(dragged(a, b, 0.03, 5, g, false))).toBe(true)
+    }
   })
 })
 
