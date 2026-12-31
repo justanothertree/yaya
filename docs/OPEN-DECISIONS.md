@@ -6966,3 +6966,54 @@ Defaults taken, each easy to change:
 **Not checked:** a real iPhone, a real deploy, or anybody signed in or in a call. The call has a test
 that reads the rule, and was not driven. It also helps only from the deploy after the one that brings
 it, since the page somebody already has does not have these lines in it.
+
+---
+
+## 101. The Movies card counts ratings again: a draft, not applied (30 Dec 2026)
+
+The 🎬 Movies card ("12 movies rated in your shared circuits") has been missing from every member's
+page since 3 Nov 2026, their own included. §94 parked it, because it needs SQL. The SQL is written
+now. **The site does the same as before until you say yes to it.**
+
+**What was wrong.** `get_member_profile` counted the old map of scores that each review used to carry.
+The map was emptied on 3 Nov, so the answer has been 0 for everybody, and the page draws no card for 0.
+
+**What the draft does.** It counts the rows in `circuit_ratings`, where ratings are kept. That is the
+one statement that changes. Nobody is told of a rating they could not already open, except a suspended
+member, who would see the number as they see the circuits' names today. A page whose Activity setting
+keeps you out still says nothing. The card comes back with no change to the site.
+
+It is `docs/2026-12-30-movies-card-counts-ratings.DRAFT.sql`, with its way back beside it. It refuses
+to run if production's function is not the one it was written from. The first query at the top of it
+(Check A) reads that and changes nothing, so it comes first. On every pull request CI asks today's
+function, which must fail, then the draft, then nine wrong versions of it, then the way back.
+
+Defaults taken, each easy to change:
+
+- **101a. Movies only.** The card says movies, and the 🎬 Movies chip in Ratings counts only those, so a
+  beer or a restaurant is not in the number. The query in §94 would have counted them. The other
+  choice is every kind: take out the one line `and mv.kind = 'movie'`, and "movies rated" on the card
+  would want another word.
+- **101b. Circuits the two of you are in now.** On your own page that is every circuit you are in. A
+  rating left behind in a circuit one of you has left is not counted, and nor is a pick you kept to
+  yourself. The other choice is every rating the reader could open, which takes in films from
+  circuits you do not share.
+- **101c. The same film on two boards counts twice**, if they rated it on both. Each board has its own
+  row and its own score, and only the title says they are one film. The other choice is to count
+  titles, which would make one film of two that share a name.
+- **101d. The public page and the demo are left alone.** They count the rows already, but every kind in
+  every circuit, so somebody signed out can be shown a bigger number than a member is. The other
+  choice is movies only there too, which is two more functions to change.
+- **101e. A rating with only a vibe or a note counts.** It does for the Critic achievement. The Ratings
+  room's own Rated numbers leave those out, so the two can differ by a few. The other choice is one
+  more line in the draft, `and r.score is not null`.
+
+**Parked:**
+
+- With one film the card says "1 movies rated". It always has. One line in `src/sections/Profile.tsx`.
+- Your own profile, left open beside Ratings on the canvas, keeps the old number on the card until it
+  is opened again. A saved rating asks for the achievements again (§94), and not for this.
+
+**Not checked:** production's copy of the function, which nobody has read for this. CI's own database:
+the draft, its test, the way back and that CI step were run here on a small Postgres 17 built from the
+repository's schema. The card on a live page, which needs the draft applied.
