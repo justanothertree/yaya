@@ -1,5 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { frameCount, paintDrawing, readDrawing, reelTicks, type Drawing } from '../draw/strokes'
+import type { MapDoc } from '../park/mapDoc'
+import { MAP_GUIDE } from '../park/mapOf'
+import { paintMap, readMapPicture } from '../park/mapPicture'
 import { useMotionReduced } from '../ui/useMotion'
 
 /**
@@ -13,6 +16,9 @@ import { useMotionReduced } from '../ui/useMotion'
  * ⚠️ It redraws on RESIZE rather than scaling a bitmap, so the picture is sharp in a block a
  * third of the page wide and sharp again full width. That is the whole payoff of coordinates
  * being fractions.
+ *
+ * ⚠️ AND A PARK MAP IS THE SAME BARGAIN: the drawings stamped on it and where each one goes, painted
+ * here by the visitor's browser. See park/mapPicture.ts.
  */
 
 const SHUFFLE_MS = 7000
@@ -31,6 +37,22 @@ const REPLAY_HOLD_MS = 2600
 /** how much of the finished picture shows through while it draws itself */
 const TRACE = 0.22
 
+/**
+ * One thing on the wall: a drawing, or a park map.
+ *
+ * ⚠️ A MAP IS CARRIED AS A DRAWING WITH NO STROKES, with the map beside it. It has a name and a shape
+ * like any other picture, and everything below that asks how many frames or strokes there are gets
+ * the answer for a still one — so a map never plays, and never draws itself, with nothing here
+ * having to say so. Only `draw` and the canvas's class look at `map`.
+ */
+type Shown = Drawing & { map?: MapDoc }
+const readShown = (v: unknown): Shown | null => {
+  const art = readDrawing(v)
+  if (art) return art
+  const map = readMapPicture(v)
+  return map && { v: 1, name: map.name, ratio: MAP_GUIDE.paper, bg: null, strokes: [], map }
+}
+
 export function ArtBlock({ cfg }: { cfg: Record<string, unknown> }) {
   const host = useRef<HTMLDivElement>(null)
   const cv = useRef<HTMLCanvasElement>(null)
@@ -45,8 +67,8 @@ export function ArtBlock({ cfg }: { cfg: Record<string, unknown> }) {
    * was being torn down and rebuilt on every render, and the frame reset that arrived with
    * animation would have fired on every render too and pinned the animation to frame 0 for good.
    */
-  const pieces: Drawing[] = useMemo(
-    () => (Array.isArray(cfg.art) ? (cfg.art.map(readDrawing).filter(Boolean) as Drawing[]) : []),
+  const pieces: Shown[] = useMemo(
+    () => (Array.isArray(cfg.art) ? (cfg.art.map(readShown).filter(Boolean) as Shown[]) : []),
     [cfg.art],
   )
   const shuffle = cfg.shuffle !== false
@@ -190,7 +212,7 @@ export function ArtBlock({ cfg }: { cfg: Record<string, unknown> }) {
      *
      * Two things break the cycle, and both are needed:
      *
-     *   · the CSS size is set explicitly, so the backing store can be whatever the screen wants
+     *   · the CSS width is set explicitly, so the backing store can be whatever the screen wants
      *     without the layout following it
      *   · the HEIGHT comes from the drawing's own ratio rather than from measuring, so height is
      *     computed from width and never read back
@@ -256,8 +278,11 @@ export function ArtBlock({ cfg }: { cfg: Record<string, unknown> }) {
       // the picture keeps its own proportions inside that panel
       const pw = wh < 1 / MAX_RATIO ? Math.round(h * wh) : w
       const dpr = Math.min(window.devicePixelRatio || 1, 2)
+      /* ⚠️ THE WIDTH AND NOT THE HEIGHT. `w` counts the card's own padding, so the stylesheet's
+         max-width takes the picture in to what is left, and a height set here did not come with it:
+         every picture on every page was squeezed, by a twelfth of its width on a phone. Left alone,
+         the height follows the canvas's own shape. */
       el.style.width = w + 'px'
-      el.style.height = h + 'px'
       if (el.width !== Math.round(w * dpr) || el.height !== Math.round(h * dpr)) {
         el.width = Math.round(w * dpr)
         el.height = Math.round(h * dpr)
@@ -266,23 +291,39 @@ export function ArtBlock({ cfg }: { cfg: Record<string, unknown> }) {
       ctx.clearRect(0, 0, w, h)
       ctx.save()
       ctx.translate(Math.round((w - pw) / 2), 0)
-      /* ⚠️ `part`, not `shown` — `shown` above is the aspect ratio this panel settled on, and
-         the two live in the same function. */
-      const k = upToRef.current
-      const part =
-        k != null && k < current.strokes.length
-          ? { ...current, strokes: current.strokes.slice(0, k) }
-          : current
-      paintDrawing(ctx, part, pw, h, { frame: frameRef.current })
-      if (part !== current) underneath(pw, h, dpr)
+      if (current.map) {
+        /* ⚠️ IN THE SCREEN'S OWN PIXELS, the way the map maker draws it. Every stamp is made on a
+           canvas of its own first, and one sized in page pixels would be soft on a sharp screen. A
+           map is never narrower than its panel, so there is nothing to move it across by. */
+        ctx.setTransform(1, 0, 0, 1, 0, 0)
+        paintMap(ctx, current.map, el.width, el.height)
+      } else {
+        /* ⚠️ `part`, not `shown` — `shown` above is the aspect ratio this panel settled on, and
+           the two live in the same function. */
+        const k = upToRef.current
+        const part =
+          k != null && k < current.strokes.length
+            ? { ...current, strokes: current.strokes.slice(0, k) }
+            : current
+        paintDrawing(ctx, part, pw, h, { frame: frameRef.current })
+        if (part !== current) underneath(pw, h, dpr)
+      }
       ctx.restore()
       lastW = w
     }
     draw()
     /* ⚠️ redraw only when the WIDTH actually changed. The observer also fires for the height
-       this function just set, and answering that would be the same loop in a politer form. */
+       this function just set, and answering that would be the same loop in a politer form.
+
+       ⚠️ AND ON THE NEXT FRAME, NEVER IN THE OBSERVER'S OWN CALLBACK. draw sets the canvas's
+       height, which is this box's height, and a box resized while its own size is being delivered
+       is "ResizeObserver loop completed with undelivered notifications" in the console: once a
+       frame for as long as the column goes on changing width. */
+    let due = 0
     const ro = new ResizeObserver(() => {
-      if (Math.round(box.clientWidth) !== lastW) draw()
+      if (Math.round(box.clientWidth) === lastW) return
+      cancelAnimationFrame(due)
+      due = requestAnimationFrame(draw)
     })
     ro.observe(box)
     /**
@@ -294,6 +335,7 @@ export function ArtBlock({ cfg }: { cfg: Record<string, unknown> }) {
     return () => {
       redraw.current = null
       ro.disconnect()
+      cancelAnimationFrame(due)
     }
   }, [current])
 
@@ -313,7 +355,11 @@ export function ArtBlock({ cfg }: { cfg: Record<string, unknown> }) {
       /* the picture's own paper, or the page showing through where it is transparent */
       style={current?.bg ? { background: current.bg } : undefined}
     >
-      <canvas ref={cv} aria-label={current?.name ?? 'Drawing'} />
+      <canvas
+        ref={cv}
+        className={current?.map && 'is-map'}
+        aria-label={current?.name ?? 'Drawing'}
+      />
       <span className="profile-art-name muted">
         {current?.name}
         {pieces.length > 1 && (

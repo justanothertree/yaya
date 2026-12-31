@@ -153,6 +153,7 @@ vi.mock('../profile/pageWriterLive', () => ({
 }))
 
 const { Profile } = await import('./Profile')
+const { ratingsChanged } = await import('../profile/profileReads')
 
 /** an answer the test releases when it chooses */
 function held() {
@@ -2130,5 +2131,188 @@ describe('the line under the page', () => {
     await settle()
     expect(screen.getByText('Hi')).toBeTruthy()
     expect(line()).toMatch(/^Not here yet — /)
+  })
+
+  /* The owner, 30 Dec 2026: it still said "no ratings yet" after rating. `movies_rated` counts a
+     map that was emptied on 3 Nov, so it is 0 here whatever has been rated — as it is for every
+     member — and the achievements beside it count the rows. */
+  describe('about ratings', () => {
+    const rated = (have: number) =>
+      ok([
+        { module: 'reviewer', code: 'first_rating', label: 'Critic', note: '', goal: 1, have },
+        /* another count on the same list, so the right one has to be asked for */
+        { module: 'snake', code: 'first_score', label: 'Played', note: '', goal: 1, have: 9 },
+      ])
+    beforeEach(() => {
+      answers.get_member_profile = [ok(ME)]
+      answers.get_profile_blocks = [ok([])]
+    })
+
+    it('does not say "no ratings yet" to somebody who has rated', async () => {
+      answers.list_achievements = [rated(3)]
+      render(<Profile authed />)
+      await settle()
+      expect(line()).toBe(
+        'Nothing on your page yet — no circuits yet, no Snake score — go set one.',
+      )
+    })
+
+    it('says it to somebody who has not', async () => {
+      answers.list_achievements = [rated(0)]
+      render(<Profile authed />)
+      await settle()
+      expect(line()).toContain('no ratings yet')
+    })
+
+    it('says it only once that has been answered', async () => {
+      const theirs = held()
+      answers.list_achievements = [theirs.p]
+      render(<Profile authed />)
+      await settle()
+      expect(line()).toContain('no circuits yet')
+      expect(line()).not.toContain('ratings')
+      theirs.release(rated(0))
+      await settle()
+      expect(line()).toContain('no ratings yet')
+    })
+
+    it('says nothing about them when that could not be read', async () => {
+      answers.list_achievements = [refused]
+      render(<Profile authed />)
+      await settle()
+      expect(line()).toContain('no circuits yet')
+      expect(line()).not.toContain('ratings')
+    })
+
+    it('on a friend’s page, claims none only when that is the answer', async () => {
+      const theirLine = () => screen.getByText(/^Nothing in common yet — /).textContent
+      answers.get_member_profile = [ok({ ...BO, friend_status: 'friends' })]
+      answers.list_achievements = [rated(2)]
+      const view = render(<Profile authed />)
+      await settle()
+      expect(theirLine()).toBe('Nothing in common yet — no circuits together, no Snake score.')
+      view.unmount()
+      answers.list_achievements = [ok([])] // what a page you may not see answers
+      render(<Profile authed />)
+      await settle()
+      expect(theirLine()).toContain('no ratings you can see')
+    })
+
+    /* signed out nothing asks for achievements, and there movies_rated does count the rows */
+    it('signed out, takes the page’s own count', async () => {
+      answers.get_public_profile = [ok({ ...BO, blocks: [] })]
+      render(<Profile authed={false} />)
+      await settle()
+      expect(line()).toContain('no ratings you can see')
+    })
+
+    /* the canvas keeps a profile open beside Ratings, and it read this when it opened */
+    it('asks again when a rating is saved with the page open', async () => {
+      answers.list_achievements = [rated(0), rated(1)]
+      render(<Profile authed />)
+      await settle()
+      expect(line()).toContain('no ratings yet')
+      act(() => ratingsChanged())
+      await settle()
+      expect(line()).not.toContain('ratings')
+      expect(line()).toContain('no circuits yet')
+    })
+  })
+})
+
+/**
+ * A rating saved in the next window of the canvas asks this page's reads again (review of PR 627,
+ * 30 Dec 2026). It went through Retry, on every profile open, and Retry clears what it cannot read:
+ * a save with no connection still announces itself, so it emptied the feed, the trophies and the
+ * achievements of a page that had all three.
+ */
+describe('a rating saved while a profile is open', () => {
+  const ME = { ...BO_FIELDS(), is_me: true }
+  const TROPHY = { trophy_name: 'gold', at: '2026-11-01T00:00:00Z', handle: null, game_mode: null }
+  const ACT = { module: 'snake', code: 'first_score', label: 'Played', note: '', goal: 1, have: 1 }
+  const NEWER = { ...SNAKE, score: 5151 }
+  const EXTRAS = ['get_member_activity', 'get_member_trophies', 'list_achievements']
+  const save = async () => {
+    act(() => ratingsChanged())
+    await settle()
+  }
+  /** what the three reads have put on the page: the feed, and one medal and one achievement counted */
+  const drawn = () => [
+    screen.queryAllByText(/Scored \d+/).map((e) => e.textContent?.match(/\d{4}/)?.[0]),
+    screen.queryByText('2 trophies') !== null,
+  ]
+  const FULL = [['4242'], true]
+  beforeEach(() => {
+    answers.get_member_profile = [ok(ME)]
+    answers.get_member_activity = [ok([SNAKE]), refused]
+    answers.get_member_trophies = [ok([TROPHY]), refused]
+    answers.list_achievements = [ok([ACT]), refused]
+  })
+
+  it('leaves the page as it was when the answer does not come', async () => {
+    render(<Profile authed />)
+    await settle()
+    expect(drawn()).toEqual(FULL)
+    calls.length = 0
+    await save()
+    /* asked, all three, so what stays on screen stayed through the failure */
+    expect(calls.filter((c) => EXTRAS.includes(c)).sort()).toEqual([...EXTRAS].sort())
+    expect(drawn()).toEqual(FULL)
+    expect(screen.queryByText(/Couldn.t load/)).toBeNull()
+  })
+
+  it('draws the new answer when it does', async () => {
+    answers.get_member_activity = [ok([SNAKE]), ok([NEWER, SNAKE])]
+    render(<Profile authed />)
+    await settle()
+    await save()
+    expect(drawn()[0]).toEqual(['5151', '4242'])
+  })
+
+  it('asks nothing about somebody else’s page', async () => {
+    answers.get_member_profile = [ok(BO)]
+    render(<Profile authed />)
+    await settle()
+    calls.length = 0
+    await save()
+    expect(calls).toEqual([])
+    expect(drawn()).toEqual(FULL)
+  })
+
+  it('takes a failure off the page when it is answered, and adds none when it is not', async () => {
+    answers.get_member_activity = [refused, refused, ok([SNAKE])]
+    render(<Profile authed />)
+    await settle()
+    const retry = () =>
+      within(card(/Activity/) as HTMLElement).queryByRole('button', { name: 'Retry' })
+    expect(retry()).toBeTruthy()
+    await save()
+    expect((retry() as HTMLButtonElement).disabled).toBe(false)
+    expect(drawn()).toEqual([[], true])
+    await save()
+    expect(retry()).toBeNull()
+    expect(drawn()).toEqual(FULL)
+  })
+
+  /* the page's own first read is still out when the rating is saved, and lands behind the newer one */
+  it('is not undone by an answer that was asked for before it', async () => {
+    const first = held()
+    answers.get_member_activity = [first.p, ok([NEWER])]
+    render(<Profile authed />)
+    await settle()
+    await save()
+    expect(drawn()[0]).toEqual(['5151'])
+    first.release(ok([SNAKE]))
+    await settle()
+    expect(drawn()[0]).toEqual(['5151'])
+  })
+
+  it('and a Retry that fails is still said', async () => {
+    answers.get_member_activity = [refused]
+    render(<Profile authed />)
+    await settle()
+    fireEvent.click(within(card(/Activity/) as HTMLElement).getByRole('button', { name: 'Retry' }))
+    await settle()
+    expect(screen.getByText(/Couldn.t load activity/)).toBeTruthy()
   })
 })

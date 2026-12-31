@@ -1,6 +1,7 @@
 import { Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { dropWriters } from './profile/writerRegistry'
 import { noteAccount } from './library/notKept'
+import { noteLibraryAccount, noteLibraryArrival } from './library/arrival'
 import {
   forgetLookIntent,
   keepLookIntent,
@@ -23,6 +24,7 @@ import { vizFloat, useVizFloating } from './audio/floatingViz'
 import { ErrorBoundary } from './ErrorBoundary'
 import { PresenceBeacon } from './components/PresenceBeacon'
 import type { ReactNode } from 'react'
+import { flushSync } from 'react-dom'
 import { EvanCook, homePanes } from './sections/EvanCook'
 import { useVisits } from './chronicle/useVisits'
 import { site } from './config/site'
@@ -33,6 +35,7 @@ import { INSTRUMENT_KEYS } from './instrument/shortcuts'
 import { MobileNav } from './components/MobileNav'
 import { AmbientBackdrop } from './components/AmbientBackdrop'
 import { installClickFx, setClickFxEnabled, setClickFxStyle, type FxStyle } from './ui/clickFx'
+import { dialogIsOpen } from './ui/dialogContract'
 import { FX_STYLES } from './ui/fxStyles'
 import { applyCursorSkin, isCursorSkin, type CursorSkin } from './ui/cursorSkin'
 import {
@@ -1031,7 +1034,10 @@ export default function App() {
   // Finance nav gating: show Investments only when Supabase is configured AND a user is signed in.
   useEffect(() => {
     // DEV member preview: skip all real-auth resolution — stay the forced signed-in member
-    if (previewMember) return
+    if (previewMember) {
+      noteLibraryArrival('here') // and no library is coming, so no room waits for one
+      return
+    }
     if (!hasFinanceSupabaseEnv()) {
       setIsFinanceAuthed(false)
       return
@@ -1148,7 +1154,10 @@ export default function App() {
     const startLibrarySync = () => {
       /* both callers set uidRef first; whose account this is decides whose outbox is sent */
       const uid = uidRef.current
-      if (startedSync || !uid) return
+      if (!uid) return
+      /* before the guard: a second account in one visit gets no sync, and is to be told so */
+      noteLibraryAccount(uid)
+      if (startedSync) return
       startedSync = true
       void import('./library/cloud')
         .then(async (m) => {
@@ -1164,6 +1173,7 @@ export default function App() {
            * the account's own sentence is kept here for whoever is looking for the reason.
            */
           const sync = await m.syncLibrary(uid)
+          noteLibraryArrival(sync.why ? 'failed' : 'here')
           if (sync.why) console.warn('[library] nothing synced: ' + sync.why)
           else if (sync.refused.length) {
             console.warn(
@@ -1185,6 +1195,7 @@ export default function App() {
         .catch(() => {
           /* the migration is not in yet, or the network is not there: the local stores are
              untouched either way, which is the state everything worked in before this existed */
+          noteLibraryArrival('failed')
         })
     }
 
@@ -1445,8 +1456,11 @@ export default function App() {
        * ProfileBlocks, each with a comment about it), which is the tell that this is a trap to
        * be remembered rather than one nobody can fall into. Asking here makes `preventDefault`
        * alone enough, and changes nothing for a handler that already stops the event.
+       *
+       * And not from behind the bug report, which covers the page. It keeps the keys pressed in
+       * it; this is for one pressed after a press on its words, which leaves the focus on nothing.
        */
-      if (e.defaultPrevented) return
+      if (e.defaultPrevented || bugOpen) return
       const key = e.key
       // Arrow navigation across sections — but never while a game has control.
       // The game can live anywhere now (its page, or a pinned canvas window over any
@@ -1477,7 +1491,7 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKey)
     /* ⚠️ `viewer` rather than the five flags it is made of — it is memoised on exactly those,
        so naming it once keeps this list honest and stops it drifting from what navFor reads */
-  }, [active, gameHasControl, viewer])
+  }, [active, bugOpen, gameHasControl, viewer])
 
   // Keep the tab in step with the route. Home keeps the full descriptive title (it is what gets
   // shared and indexed); everywhere else is prefixed so history and bookmarks are told apart.
@@ -1519,7 +1533,9 @@ export default function App() {
     // check below sees it. Deferring a frame to "let autoFocus win" was solving a race that
     // does not exist, and requestAnimationFrame does not fire at all while the tab is hidden.
     const main = document.getElementById('content')
-    if (!main || main.contains(document.activeElement)) return
+    /* ⚠️ AND NOT OUT OF A DIALOG THAT IS STILL OPEN. A phone's Back changes the room under a bug
+       report, and taking the focus put the keyboard away in the middle of a word. */
+    if (!main || dialogIsOpen() || main.contains(document.activeElement)) return
     main.focus({ preventScroll: true })
   }, [active])
 
@@ -1633,7 +1649,7 @@ export default function App() {
         setHelpOpen(false)
         return
       }
-      if (gameHasControl) return
+      if (gameHasControl || bugOpen) return
       if ((e.key === '?' || (e.key === '/' && e.shiftKey)) && !helpOpen) {
         setHelpOpen(true)
         e.preventDefault()
@@ -1641,7 +1657,7 @@ export default function App() {
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [helpOpen, gameHasControl])
+  }, [bugOpen, helpOpen, gameHasControl])
 
   // (Auto-hide removed)
 
@@ -2326,9 +2342,9 @@ export default function App() {
                * a control that is 24px tall on the live page — an unfaithful double concealing a
                * fault rather than inventing one, which is the harder direction to notice.
                *
-               * ⚠️ `reveal` IS LEFT OFF ON PURPOSE. Its entrance animation never advances in the
-               * Browser pane, so its computed opacity stays 0 — faithful to production and
-               * useless to look at. `card` and the id are what the cascade actually reads.
+               * `reveal` is left off. It was a fade the Browser pane never advanced, so the bench
+               * sat at opacity 0 there. A room on screen as it arrives has no fade now
+               * (hooks/useReveal.ts), and `card` and the id are still all the cascade reads.
                */}
               <section id="investments" className="card">
                 <Suspense fallback={<div aria-busy>Loading…</div>}>
@@ -2850,7 +2866,12 @@ export default function App() {
             onGo={(sec) => goTo(sec)}
             onAppearance={() => setAppearanceOpen(true)}
             onProfile={me.username ? () => goTo('profile') : null}
-            onReportBug={() => setBugOpen(true)}
+            onReportBug={() => {
+              /* closed first, so the focus is back where it was before this opened: the row that
+                 was pressed is gone by the time the box wants to give the focus back */
+              flushSync(() => setHelpOpen(false))
+              setBugOpen(true)
+            }}
             onToggleCanvas={toggleCanvas}
             canvasOpen={canvasOpen}
             canvasCapable={canvasCapable}
