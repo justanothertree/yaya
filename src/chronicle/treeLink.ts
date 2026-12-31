@@ -23,15 +23,16 @@ export function treeAsked(hash: string): boolean {
 }
 
 /**
- * Whether the tree is in the room at all.
+ * Whether the tree is in the room at all. This one line is the switch.
  *
- * ⚠️ THE DEVELOPMENT BUILD ONLY, UNTIL 4A AND 4B ARE APPLIED (OPEN-DECISIONS §69l). Every write the
- * tree makes goes to a function that production does not have yet, so a live tree would draw the
- * branches and refuse every change with "could not find the function". In a production build this
- * folds to false, the Tree half is not offered, `#chronicle?view=tree` opens the room as it always
- * did, and none of the tree is in the bundle: the room fetches it from inside this gate's true
- * branch (sections/Chronicle.tsx), so a production build has no path to its page, its picture or
- * its stylesheet. Checked by grepping `dist/` for a string from each of the three, since the
- * page's heading alone answered 0 while the other two shipped. Making it live is this one line.
+ * On for everybody since 30 Dec 2026 (Evan's yes, OPEN-DECISIONS §72b). It had been the development
+ * build only, while the functions it calls were not in production; they have been since 22 Dec.
+ *
+ * ⚠️ OFF IS `false`, AND NEEDS NO SQL. The Tree half is then not offered, `#chronicle?view=tree`
+ * opens the room as it does without it, and none of the tree is in the bundle, because the room
+ * fetches it from inside this gate's true branch (sections/Chronicle.tsx). Branches and what is
+ * filed on them stay in the database, and what a private branch hides from friends stays hidden:
+ * the server decides that, not this. Reverting the commit that turned it on puts the tests and the
+ * release checklist back as well.
  */
-export const TREE_OPEN: boolean = import.meta.env.DEV
+export const TREE_OPEN: boolean = true

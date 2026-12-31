@@ -147,11 +147,11 @@ type View = {
  * row keeps its scope, and putting the tab back is this entry.
  */
 /**
- * ⚠️ FOUR NOW, AND THE LAST IS SOMEBODY ELSE'S. Day, Aims and Journal are all about you; Friends
+ * ⚠️ FIVE NOW, AND ONE IS SOMEBODY ELSE'S. Day, Aims, Journal and Tree are all about you; Friends
  * is a window onto other people's records, which is why it is a place of its own rather than a
  * strip inside the Day. Nothing of theirs appears without three separate opt-ins on their side —
- * see docs/2026-10-23-chronicle-friends-timeline.sql. The Journal is the newest, and the only one
- * that is a way into the others: each row opens its sitting on the Day half.
+ * see docs/2026-10-23-chronicle-friends-timeline.sql. The Journal is a way into the others: each
+ * row opens its sitting on the Day half. The Tree is the newest, and holds what the others made.
  */
 type Half = 'day' | 'aims' | 'journal' | 'friends' | 'tree'
 
@@ -174,9 +174,9 @@ const HALVES: Array<[Half, string, string]> = [
   ['journal', 'Journal', 'what you wrote'],
   ['friends', 'Friends', 'what they have been up to'],
   /**
-   * ⚠️ LAST, AND ONLY WHERE `TREE_OPEN` SAYS SO: the development build, until the branch writers
-   * and the switch are applied (OPEN-DECISIONS §69l). Filtered out below rather than added here
-   * conditionally, so the list reads the same either way.
+   * ⚠️ LAST, AND ONLY WHERE `TREE_OPEN` SAYS SO, which is everywhere since 30 Dec 2026
+   * (OPEN-DECISIONS §72b). Filtered out below rather than added here conditionally, so the list
+   * reads the same either way and turning the tree off is still that one line.
    */
   ['tree', 'Tree', 'where it all grows'],
 ]
@@ -192,9 +192,13 @@ const SHOWN = TREE_OPEN ? HALVES : HALVES.filter(([id]) => id !== 'tree')
  * with any module still in the graph. Found on 24 Dec 2026: the heading "Your branches" was in 0
  * chunks, which is what every check had asked, while the Chronicle chunk held the picture's leaf
  * shapes and the Chronicle stylesheet held all of tree.css. With the import itself inside the
- * folded branch there is no path to any of it. `treeGate.test.ts` keeps it written this way; the
- * proof is a grep of `dist/` for a string from the PICTURE and one from the STYLESHEET, not only
- * the page's heading (the release checklist has the three).
+ * folded branch there is no path to any of it.
+ *
+ * ⚠️ AND WITH THE GATE OPEN THE SAME LINE IS WHAT KEEPS THE TREE OUT OF CHRONICLE'S OWN FILES. It is
+ * fetched when somebody opens the Tree half and not before, so everybody who comes for the
+ * stopwatch does not download a picture first. `treeGate.test.ts` keeps it written this way; the
+ * proof is a grep of `dist/` for a string from the page, the PICTURE and the STYLESHEET (the
+ * release checklist has the three): in the build, and not in the files Chronicle opens with.
  */
 const TreeOfLife = TREE_OPEN
   ? lazy(() => import('../chronicle/TreeOfLife').then((m) => ({ default: m.TreeOfLife })))
