@@ -341,7 +341,13 @@ describe('Ctrl+Z while the map maker has the room', () => {
     expect(onThePaper()).toBe('1 stroke')
     fireEvent.click(screen.getByRole('button', { name: /Make a map/ }))
     const back = await screen.findByRole('button', { name: /Close the map maker/ })
-    expect(ctrlZ()).toBe(true)
+    /* ⚠️ false, though nothing here is undone: left to the browser, the key goes to the last field
+       typed in and takes away the map's name. From a field it is the field's */
+    expect(ctrlZ()).toBe(false)
+    expect(ctrlZFrom(document.querySelector('input[type="range"]') as Element)).toBe(false)
+    expect(
+      ctrlZFrom(document.querySelector('input[type="text"], input:not([type])') as Element),
+    ).toBe(true)
     fireEvent.click(back)
     expect(onThePaper()).toBe('1 stroke')
     expect(ctrlZ()).toBe(false)

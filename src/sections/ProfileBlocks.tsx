@@ -28,6 +28,7 @@ import {
 } from '../chronicle/cloud'
 import { InCanvasWindow } from '../circuit/ui/canvasContext'
 import { keyIsFor, watchCanvasHands } from '../circuit/ui/canvasHands'
+import { dialogIsOpen } from '../ui/dialogContract'
 import { useTouchOnly } from '../ui/pointerKind'
 import { VisibilityPicker } from '../components/VisibilityPicker'
 import {
@@ -3104,7 +3105,7 @@ export function ProfileBlocksEditor({
       const fromNowhere = !el || el === document.body || el === document.documentElement
       const ours =
         paneId === null ? isMine(el) || (fromNowhere && ownsKeys.current) : keyIsFor(e, paneId)
-      if (!ours) return
+      if (!ours || dialogIsOpen()) return
       e.preventDefault()
       if (e.shiftKey) stepForward()
       else stepBack()

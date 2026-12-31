@@ -1,5 +1,6 @@
 import { ownsKey } from '../../instrument/keyOwner'
 import { isTypingTarget } from '../../nav/typing'
+import { dialogIsOpen } from '../../ui/dialogContract'
 
 /**
  * Which canvas window a key belongs to, for the rooms that share the canvas with the Instrument:
@@ -46,6 +47,28 @@ let away: Element | null = null
 let watching = 0
 let stopListening = () => {}
 
+/** where the hands are, for a key that comes from this window. After a press in no window that is
+    the last one used, unless the Instrument is about to answer for having the focus */
+const handsFor = (keyPane: string | null): string | null =>
+  lastPane ?? (keyPane !== null && keyPane !== INSTRUMENT ? lastWindow : null)
+
+/** the window a key belongs to, by the window it comes from; null while none has been used at all */
+const windowFor = (keyPane: string | null) => handsFor(keyPane) ?? keyPane ?? lastWindow
+
+/**
+ * ⚠️ A CTRL+Z THAT NO ROOM ANSWERS IS STILL THE BROWSER'S. Chrome has one undo for the whole page and
+ * gives it to the last field typed in, wherever that is and whatever has the focus: 55 typed in the
+ * Log, a stroke drawn, Paint minimised, and Ctrl+Z made it 5, with nothing on the screen to say so
+ * and the 5 saved. So a field in some other window than the one the key belongs to keeps what was
+ * typed in it. The field that has the focus always answers for itself.
+ */
+function strayUndo(e: Event) {
+  const field = e.target
+  if (!/^history/.test((e as InputEvent).inputType ?? '')) return
+  if (field === document.activeElement) return
+  if (paneOf(field) !== windowFor(paneOf(document.activeElement))) e.preventDefault()
+}
+
 function listen(): () => void {
   const mark = (e: Event) => {
     /* coming back to the browser focuses again whatever was left: that is not the hands moving */
@@ -64,10 +87,12 @@ function listen(): () => void {
   window.addEventListener('pointerdown', mark, true)
   window.addEventListener('focusin', mark, true)
   window.addEventListener('blur', left)
+  window.addEventListener('beforeinput', strayUndo, true)
   return () => {
     window.removeEventListener('pointerdown', mark, true)
     window.removeEventListener('focusin', mark, true)
     window.removeEventListener('blur', left)
+    window.removeEventListener('beforeinput', strayUndo, true)
   }
 }
 
@@ -90,11 +115,6 @@ export function watchCanvasHands(): () => void {
   }
 }
 
-/** where the hands are, for a key that comes from this window. After a press in no window that is
-    the last one used, unless the Instrument is about to answer for having the focus */
-const handsFor = (keyPane: string | null): string | null =>
-  lastPane ?? (keyPane !== null && keyPane !== INSTRUMENT ? lastWindow : null)
-
 /**
  * The window a key belongs to, null while no window has been used at all.
  *
@@ -103,7 +123,7 @@ const handsFor = (keyPane: string | null): string | null =>
  */
 export function windowOfKey(e: KeyboardEvent): { pane: string | null; sure: boolean } {
   const keyPane = paneOf(e.target)
-  const pane = handsFor(keyPane) ?? keyPane ?? lastWindow
+  const pane = windowFor(keyPane)
   return { pane, sure: pane !== null && pane === (keyPane ?? lastPane) }
 }
 
@@ -120,8 +140,13 @@ export const onScreen = (pane: string) =>
  *
  * ⚠️ A KEY THAT IS NOT OURS IS LEFT EXACTLY AS PRESSED, with no preventDefault, because a room that
  * is not sure reads that as "already answered" and stands down.
+ *
+ * ⚠️ NOR IS ANY KEY THE ROOM'S WHILE A DIALOG COVERS IT, page or window. A dialog keeps the keys
+ * pressed in it, and a press on its words leaves the focus on nothing: Ctrl+Z then took back a stroke
+ * behind the bug report.
  */
 export function keyIsFor(e: KeyboardEvent, pane: string | null): boolean {
+  if (dialogIsOpen()) return false
   if (pane === null) return true
   const t = e.target as HTMLElement | null
   const keyPane = paneOf(t)

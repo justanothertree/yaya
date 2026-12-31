@@ -2,6 +2,8 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { keyIsFor, watchCanvasHands, windowOfKey } from './canvasHands'
 import { watchHands, handsAreOn } from '../../instrument/keyOwner'
+import { useDialogContract } from '../../ui/dialogContract'
+import { renderHook } from '@testing-library/react'
 
 /**
  * Whose key it is, asked for every room on the canvas at once.
@@ -199,6 +201,74 @@ it('gives a minimised window nothing, and its keys back when it is up again', ()
 it('asks nothing of a room that is the page', () => {
   pressOnly(bar('log'))
   expect(keyIsFor(press(inside('log'), true), null)).toBe(true)
+})
+
+/**
+ * ⚠️ CHROME'S OWN UNDO. A key nobody prevents goes to the last field typed in, wherever it is, and it
+ * says so first with a beforeinput sent to that field.
+ */
+describe('the browser’s own undo', () => {
+  const fieldIn = (id: string) => {
+    const box = document.createElement('input')
+    inside(id).after(box)
+    return box
+  }
+  /** true = the browser may take back what was typed in it */
+  const undoes = (box: Element, inputType = 'historyUndo') =>
+    box.dispatchEvent(new InputEvent('beforeinput', { inputType, bubbles: true, cancelable: true }))
+
+  it('leaves a field in a window other than the one the key is for', () => {
+    const typed = fieldIn('log')
+    pressOnly(bar('paint'))
+    expect(undoes(typed)).toBe(false)
+    expect(undoes(typed, 'historyRedo')).toBe(false)
+    pressOnly(tile())
+    expect(undoes(typed)).toBe(false)
+    /* the Instrument lets go on the bare canvas, and its key is still not the Log's */
+    pressOnly(bar('instrument'))
+    pressOnly(bare())
+    expect(undoes(typed)).toBe(false)
+  })
+
+  it('and still takes back what was typed in the window the key is for', () => {
+    const typed = fieldIn('log')
+    pressOnly(bar('paint'))
+    pressOnly(bar('log'))
+    expect(undoes(typed)).toBe(true)
+    pressOnly(bare())
+    expect(undoes(typed)).toBe(true)
+  })
+
+  it('or in the field that has the focus, whatever was pressed since', () => {
+    const typed = fieldIn('log')
+    typed.focus()
+    pressOnly(bar('paint'))
+    expect(undoes(typed)).toBe(true)
+  })
+
+  it('and never stops anybody typing', () => {
+    const typed = fieldIn('log')
+    pressOnly(bar('paint'))
+    expect(undoes(typed, 'insertText')).toBe(true)
+  })
+
+  it('and is left alone once no room is watching', () => {
+    const typed = fieldIn('log')
+    pressOnly(bar('paint'))
+    stops.pop()!()
+    expect(undoes(typed)).toBe(true)
+  })
+})
+
+it('gives no key to a room with a dialog over it, and gives them back after', () => {
+  const box = document.body.appendChild(document.createElement('div'))
+  pressOnly(bar('paint'))
+  const dialog = renderHook(() => useDialogContract({ current: box }, () => {}))
+  expect(keyIsFor(press(document.body), 'paint')).toBe(false)
+  expect(keyIsFor(press(document.body), null)).toBe(false)
+  dialog.unmount()
+  expect(keyIsFor(press(document.body), 'paint')).toBe(true)
+  expect(keyIsFor(press(document.body), null)).toBe(true)
 })
 
 describe('leaving the browser and coming back', () => {

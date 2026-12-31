@@ -26,7 +26,7 @@ import { useAsk } from '../ui/ask'
 import { PaintPicks } from '../draw/PaintPicks'
 import { coloursIn, loadRecent, pushRecent, saveRecent } from '../draw/swatches'
 import { pickedColour } from '../draw/pickedColour'
-import { dropperKey } from '../draw/dropperKey'
+import { dropperKey, takesLetters } from '../draw/dropperKey'
 import { layerMark, layerSelf } from '../draw/layerMark'
 import { loadLastKit, saveLastKit } from '../draw/paintKit'
 import {
@@ -4624,11 +4624,17 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       /* ⚠️ THE MORPH STUDIO HAS THE ROOM, so the drawing's keys stand down with its board — Ctrl+Z
-         undoing a picture nobody can see is a change made behind somebody's back */
-      if (morphing) return
-      /* so has the map maker, which puts the paper and every tool away. Not the Try field: ↶ Undo
-         is on screen beside that one, and the key does what the button does */
-      if (making) return
+         undoing a picture nobody can see is a change made behind somebody's back. So has the map
+         maker, which puts the paper and every tool away. Not the Try field: ↶ Undo is on screen
+         beside that one, and the key does what the button does */
+      if (morphing || making) {
+        /* ⚠️ AND THE BROWSER MAY NOT HAVE IT EITHER. Its own undo goes to the last field typed in, so
+           Ctrl+Z after a line on the map took away the map's name and left the line */
+        const z = (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z'
+        if (z && !takesLetters(e.target as HTMLInputElement | null) && ownsKey(e))
+          e.preventDefault()
+        return
+      }
       /* and so has a question, which stops these keys inside its own box; this is for a press that
          lands anywhere else while it is up */
       if (ask.open) return

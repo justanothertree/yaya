@@ -6355,6 +6355,14 @@ has.
   no longer takes back a workout or a rating. Press the Log or another tracker first.
 - **h. Paint's Ctrl+Z does nothing while the map maker is open.** It used to undo the drawing hidden
   behind the map. The map's own ↶ Undo is a button and has no key yet.
+- **i. While a dialog is open, Ctrl+Z does nothing in the room behind it.** A press on a dialog's words
+  left the focus on nothing, and the key took back a stroke or a logged entry that could not be seen.
+
+**"Nothing" means the browser's own undo as well.** A key no room takes is still Chrome's, and Chrome
+gives it to the last field typed in, anywhere on the page. So 55 typed in the Log, a stroke drawn, Paint
+minimised and Ctrl+Z made it 5. On the map maker it took away the map's name. While the canvas is open, a
+field in another window than the one the key is for now keeps what was typed in it. A field in the same
+window, or one with the focus, still gets the browser's undo.
 
 **Left as they were:** Ctrl+Z with a slider or a text box focused still belongs to that box. The
 Instrument's other keys still answer from any window (§74f). The Circuit's Ctrl+Z still works only

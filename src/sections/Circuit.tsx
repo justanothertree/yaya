@@ -20,6 +20,7 @@ import { previewMember, PREVIEW_GROUPS } from '../dev/previewMember'
 import { hasJoinCodeInUrl, hasPendingJoinCode, parkJoinCode } from '../circuit/inviteLink'
 import { useViewGroup } from '../circuit/useViewGroup'
 import { onScreen, watchCanvasHands, windowOfKey } from '../circuit/ui/canvasHands'
+import { dialogIsOpen } from '../ui/dialogContract'
 
 type Tab = 'board' | 'log' | 'feed' | 'charts' | 'chat' | 'circuits'
 
@@ -278,6 +279,8 @@ export function Circuit({
       const t = e.target as HTMLElement | null
       const tag = t?.tagName?.toLowerCase()
       if (tag === 'input' || tag === 'textarea' || t?.isContentEditable) return
+      /* nor from behind a dialog: the last thing logged is not on the screen to be seen going */
+      if (dialogIsOpen()) return
       const { pane, sure } = canvas ? windowOfKey(e) : { pane: null, sure: false }
       if (pane !== null && !(ownPanes.current.includes(pane) && onScreen(pane))) return
       if (!sure && e.defaultPrevented) return

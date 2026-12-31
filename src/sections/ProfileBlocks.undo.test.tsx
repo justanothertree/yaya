@@ -1,7 +1,8 @@
 // @vitest-environment happy-dom
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, renderHook, screen } from '@testing-library/react'
 import { useState } from 'react'
 import { afterEach, beforeEach, expect, describe, it, vi } from 'vitest'
+import { useDialogContract } from '../ui/dialogContract'
 import { InCanvasWindow } from '../circuit/ui/canvasContext'
 import { profileServerDouble } from '../dev/profileServerDouble'
 import { payloadOf } from '../profile/newBlock'
@@ -170,6 +171,21 @@ describe('as a page of its own', () => {
     press(nav)
     expect(ctrlZFrom(document.body)).toBe(true)
     expect(left()).toBe('Undo the page width')
+    pressOnly(document.querySelector('.profile-pageshape')!)
+    expect(ctrlZFrom(document.body)).toBe(false)
+    expect(left()).toBe(NOTHING)
+  })
+
+  it('takes no step back from behind a dialog, and does again once it is closed', () => {
+    render(<Editor />)
+    changeTheWidth()
+    const box = document.createElement('div')
+    const dialog = renderHook(() => useDialogContract({ current: box }, () => {}))
+    pressOnly(document.querySelector('.profile-pageshape')!)
+    expect(ctrlZFrom(document.body)).toBe(true)
+    expect(left()).toBe('Undo the page width')
+    dialog.unmount()
+    /* the hands are back in here: a closing dialog moves the focus */
     pressOnly(document.querySelector('.profile-pageshape')!)
     expect(ctrlZFrom(document.body)).toBe(false)
     expect(left()).toBe(NOTHING)

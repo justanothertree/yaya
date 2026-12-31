@@ -1,7 +1,8 @@
 // @vitest-environment happy-dom
-import { cleanup, fireEvent, render } from '@testing-library/react'
+import { cleanup, fireEvent, render, renderHook } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { useDialogContract } from '../ui/dialogContract'
 
 /**
  * Ctrl+Z in the Circuit, and only in the Circuit.
@@ -90,6 +91,17 @@ describe('Ctrl+Z while the Circuit is the page you are on', () => {
 
   it('works on the canvas too, where the Circuit draws no buttons of its own', () => {
     render(<Circuit isActiveTab canvasMode />)
+    ctrlZ()
+    expect(undo).toHaveBeenCalledTimes(1)
+  })
+
+  it('takes nothing back from behind a dialog, and does again once it is closed', () => {
+    render(<Circuit isActiveTab />)
+    const box = document.createElement('div')
+    const dialog = renderHook(() => useDialogContract({ current: box }, () => {}))
+    ctrlZ()
+    expect(undo).not.toHaveBeenCalled()
+    dialog.unmount()
     ctrlZ()
     expect(undo).toHaveBeenCalledTimes(1)
   })
