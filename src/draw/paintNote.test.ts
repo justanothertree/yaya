@@ -51,8 +51,10 @@ vi.mock('../finance/client', () => ({
         return { data: null, error: { code: 'P0001', message: 'your account is suspended' } }
       }
       net.calls.push({ fn, args })
-      /* an account with nothing in it yet, which takes whatever else it is sent */
-      return { data: fn === 'library_index' ? [] : null, error: null }
+      /* an account with nothing in it yet, which says so with an empty list, and takes whatever
+         else it is sent */
+      const asked = fn === 'library_index' || fn === 'library_bodies'
+      return { data: asked ? [] : null, error: null }
     },
   }),
 }))

@@ -158,7 +158,8 @@ export function notKeptLine(items: NotKept[]): string | null {
   )}.`
 }
 
-const KIND: Record<string, string> = {
+/** What a kind is called on screen. */
+export const KIND: Record<string, string> = {
   song: 'song',
   loop: 'loop',
   art: 'drawing',

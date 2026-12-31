@@ -172,6 +172,10 @@ export const paintSession = {
   restore(): PaintSession | null {
     return held
   },
+  /** The picture held here was given another name while Paint was closed (library/renamed.ts). */
+  rename(to: (name: string) => string) {
+    if (held?.name) held = { ...held, name: to(held.name) }
+  },
   /**
    * Deliberately forgotten — after a clear, or after loading something from the gallery, where
    * carrying the previous picture forward would be a bug rather than a courtesy.
