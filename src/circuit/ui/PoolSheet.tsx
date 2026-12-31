@@ -33,17 +33,31 @@ const AUDIENCE_HINT: Record<PoolAudience, string> = {
 }
 
 export function PoolSheet({
-  pool,
+  pool: shown,
+  gone = false,
   meId,
   onClose,
   onCreated,
 }: {
-  /** null = making a new one */
+  /** the pool this was opened for, the whole time it is open; null = making a new one */
   pool: Pool | null
+  /** that pool is not on the board any more: deleted somewhere else, or not shared with you now */
+  gone?: boolean
   meId: string | null
   onClose: () => void
   onCreated?: (id: string) => void
 }) {
+  /**
+   * ⚠️ OUR OWN DELETE IS NOT THE POOL GOING. The board drops a pool the moment Delete is pressed and
+   * the server answers later, so in between the sheet keeps what it is deleting and goes on saying
+   * so. Anybody else's delete closes it: there is nothing left to set.
+   */
+  const [deleting, setDeleting] = useState<Pool | null>(null)
+  const pool = deleting ?? shown
+  useEffect(() => {
+    if (gone && !deleting) onClose()
+  }, [gone, deleting, onClose])
+
   const creating = pool === null
   /* see the same note in Watchlist: signed out there are no accounts, so a null owner on a
      sandbox pool is you. The server never stores a null owner. */
@@ -79,7 +93,12 @@ export function PoolSheet({
   }, [sb, meId])
 
   const loadMembers = useCallback(async () => {
-    if (!sb || !pool) return
+    if (!pool) return
+    /* ⚠️ A POOL WITH NO OWNER IS THIS BROWSER'S, and nobody else is in it — an ANSWER, where asking
+       the server got a refusal and an empty list, and no client at all left this at 'loading', which
+       is now said on screen. By the owner and not by `meId`, which is read once when the tab opens:
+       signing in beside it would have a real pool answer "nobody" without being asked. */
+    if (!sb || !pool.ownerUserId) return setMembersKnown('ok')
     const r = await loadPoolMembers(sb, pool.id)
     setMembersKnown(r.ok ? 'ok' : 'failed')
     if (!r.ok) return
@@ -143,10 +162,12 @@ export function PoolSheet({
     if (!pool) return
     setBusy(true)
     setErr(null)
+    setDeleting(pool)
     try {
       await circuitStore.deletePool(pool.id)
       onClose()
     } catch (e) {
+      setDeleting(null)
       setErr(errText(e, 'Could not delete'))
     } finally {
       setBusy(false)
@@ -170,6 +191,12 @@ export function PoolSheet({
   const friends = candidates.filter((c) => c.is_friend)
   const others = candidates.filter((c) => !c.is_friend)
   const roster = [...chosen]
+  /* ⚠️ ONE WAIT, AND IT IS SAID. With no words for it the box opened empty and the names popped in;
+     and drawn as soon as the names land, every box is unticked until the pool's own people do.
+     ⚠️ AND NOT BESIDE A FAILURE. With no names there is nobody to draw, so once those have failed
+     the box waits for nothing — offline it said both that it was loading and that it couldn't. */
+  const peopleLoading =
+    candidatesKnown === 'loading' || (candidatesKnown === 'ok' && membersKnown === 'loading')
 
   return (
     <Modal
@@ -177,7 +204,7 @@ export function PoolSheet({
       onClose={onClose}
       footer={
         <>
-          <button className="btn" onClick={onClose}>
+          <button className={isOwner ? 'btn btn-ghost' : 'btn'} onClick={onClose}>
             {isOwner ? 'Cancel' : 'Close'}
           </button>
           {isOwner ? (
@@ -240,6 +267,11 @@ export function PoolSheet({
 
           {audience === 'selected' && (
             <div className="cz-pick-people">
+              {peopleLoading && (
+                <p className="muted" style={{ margin: 0, fontSize: '0.82rem' }}>
+                  Loading who you can add…
+                </p>
+              )}
               {candidatesKnown === 'failed' && (
                 <CouldNotLoad what="who you can add" onRetry={() => void loadCandidates()} />
               )}
@@ -249,7 +281,7 @@ export function PoolSheet({
                   onRetry={() => void loadMembers()}
                 />
               )}
-              {candidatesKnown === 'ok' && candidates.length === 0 && (
+              {!peopleLoading && candidatesKnown === 'ok' && candidates.length === 0 && (
                 <p className="muted" style={{ margin: 0, fontSize: '0.82rem' }}>
                   Nobody to add yet — add a friend in Chat first.
                 </p>
@@ -259,6 +291,7 @@ export function PoolSheet({
                 { label: 'People you share a circuit with', list: others },
               ].map(
                 (grp) =>
+                  !peopleLoading &&
                   grp.list.length > 0 && (
                     <div key={grp.label}>
                       <p
@@ -291,6 +324,12 @@ export function PoolSheet({
               ? 'Shared with the friends of whoever made it.'
               : 'Shared with the people picked by whoever made it.'}
           </p>
+          {/* only for picked people: a friends pool has none, so the line would come and go for nothing */}
+          {membersKnown === 'loading' && pool?.audience === 'selected' && (
+            <p className="muted" style={{ fontSize: '0.85rem' }}>
+              Loading who is in it…
+            </p>
+          )}
           {membersKnown === 'failed' && (
             <CouldNotLoad what="who this is shared with" onRetry={() => void loadMembers()} />
           )}
@@ -303,21 +342,29 @@ export function PoolSheet({
       )}
 
       {!creating && isOwner && (
-        <p style={{ margin: '0.9rem 0 0' }}>
+        /* ⚠️ a row that wraps WITH A GAP: on a phone the second button drops under the first, and
+           "Keep it" sat flush against the one press that deletes everything */
+        <p style={{ margin: '0.9rem 0 0', display: 'flex', flexWrap: 'wrap', gap: '0.5rem' }}>
           {confirmDel ? (
             <>
               <button className="btn cz-danger" onClick={destroy} disabled={busy}>
                 Delete “{pool.name}” and everything in it
-              </button>{' '}
-              <button className="btn" onClick={() => setConfirmDel(false)}>
+              </button>
+              {/* it cannot be kept once the delete has gone, and pressing it hid what was going on */}
+              <button
+                className="btn btn-ghost"
+                onClick={() => setConfirmDel(false)}
+                disabled={busy}
+              >
                 Keep it
               </button>
             </>
           ) : (
+            /* red on a ghost before it is pressed, solid red once it is asking. It was the main
+               button's own green at 60%, which read as a quieter Save */
             <button
-              className="btn"
+              className="btn btn-ghost is-danger"
               onClick={() => setConfirmDel(true)}
-              style={busy ? undefined : { opacity: 0.6 }}
               disabled={busy}
             >
               Delete this pool

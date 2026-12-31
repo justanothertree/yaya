@@ -769,7 +769,7 @@ describe('a selected button says so in the DOM', () => {
 /**
  * ⚠️ AN INLINE FADE OUTRANKS `.btn:disabled`, so it must stand aside while the button does.
  * `opacity: 0.7` written into a `.btn`'s style is the quiet look for a secondary press — Remove
- * friend, Decline, Cancel request, Delete this pool — and an inline style beats every rule in
+ * friend, Decline, Cancel request — and an inline style beats every rule in
  * index.css. While the press is out (`disabled={acting}`), `.btn:disabled` says 0.45 and the style
  * says 0.7: the button greys but barely fades, so the one moment it cannot be pressed it looks
  * nearly as live as it did a second before (found in review, 3 Dec 2026). The fade is written
@@ -794,9 +794,10 @@ describe('a .btn faded in its own style stands aside while it is disabled', () =
   )
 
   it('finds the buttons it is about', () => {
-    /* a floor: the four this was written for, so a scanner that stopped reading `style` or
-       `disabled` cannot pass by asking about nothing */
-    expect(faded.length).toBeGreaterThanOrEqual(4)
+    /* a floor: what is left of the four this was written for, so a scanner that stopped reading
+       `style` or `disabled` cannot pass by asking about nothing. The fourth was Delete this pool,
+       which is a red ghost since 30 Dec 2026 and has no fade of its own */
+    expect(faded.length).toBeGreaterThanOrEqual(3)
   })
 
   it('writes the fade behind the condition that disables the button', () => {
