@@ -50,6 +50,7 @@ import {
 } from './nav/places'
 import { NavStrip, STRIP_HERE } from './nav/NavStrip'
 import { useLanding } from './nav/useLanding'
+import { useJustArrived } from './nav/useJustArrived'
 import { whenFollowed } from './nav/followHere'
 import { isTypingTarget } from './nav/typing'
 import {
@@ -424,6 +425,8 @@ export default function App() {
    */
   const [active, setActive] = useState<Section>(() => landingOf(window.location.hash, viewer))
   const land = useLanding(viewer, active, setActive)
+  /** has nobody done anything here but open this room? — what lets it load the page again (below) */
+  const justArrived = useJustArrived(active)
   /**
    * ⚠️ TIME ON THE SITE, RECORDED HERE BECAUSE THIS IS WHERE THE ROOM IS KNOWN. Asked for as the
    * online time and which module, which are one thing — see chronicle/useVisits. It writes
@@ -2200,8 +2203,16 @@ export default function App() {
          * ⚠️ Keyed on `active` so navigating somewhere else clears it. React keeps a boundary
          * tripped until it is reset, so without this a single bad page would stay broken behind
          * every tab you clicked afterwards.
+         *
+         * ⚠️ `mayStartOver` IS THE ONE WAY A PAGE HERE RELOADS WITHOUT BEING ASKED: a room that a
+         * deploy has taken away, for somebody who has only just come in. The call is asked about
+         * by name as well as by hand, because it is the one thing nobody forgives losing.
          */}
-        <ErrorBoundary resetKey={active} scoped>
+        <ErrorBoundary
+          resetKey={active}
+          scoped
+          mayStartOver={() => !voice.inCall && !voice.joining && justArrived()}
+        >
           {/* The page's heading, for anyone navigating by headings. Home already renders a real
             visible <h1>, so adding one here would give that route two. Everywhere else the top
             heading is an <h2> and there was no <h1> at all. Visually hidden rather than shown:
@@ -2744,8 +2755,14 @@ export default function App() {
           clip: 'rect(1px,1px,1px,1px)',
         }}
       />
-      {/* above the router so it survives every tab change — that is the whole feature */}
-      <VizFloat />
+      {/* above the router so it survives every tab change — that is the whole feature.
+          ⚠️ And in a boundary of its own like the rest of the shell. It fetches the visualiser when
+          it is popped out, and until 30 Dec 2026 one that a deploy had taken away replaced the whole
+          site with an error card. Close has to put the store right too, or the Visualiser page goes
+          on saying it is floating over a page it never reached. */}
+      <ShellPiece failed={vizFloating ? <DidNotLoad onClose={() => vizFloat.close()} /> : null}>
+        <VizFloat />
+      </ShellPiece>
       <footer
         className="container"
         style={{

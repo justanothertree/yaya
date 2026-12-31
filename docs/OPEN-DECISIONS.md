@@ -2720,6 +2720,8 @@ Defaults taken, each easy to change:
   replaced the whole site. Now the call dock, the pet and the music dock disappear quietly, and a
   dialog someone asked for shows "That didn't load" with Refresh and Close. Nothing is retried
   beyond what lazyRetry already does, because `retryLazyPages()` would remount the room you are in.
+  (One piece was missed: the visualiser's floating window had nothing round it until 30 Dec 2026, see
+  96.)
 
 ---
 
@@ -3468,14 +3470,11 @@ which had made it worse. The others are as they were found, because that work wa
   figures for the follow-up, taken in a window as tall as the phone's whole screen. A phone's
   browser leaves less than that.)
 
-- **Somebody who comes back within ten minutes, with a deploy in between, can meet an empty page
-  until they reload.** The host lets a browser keep each file for ten minutes and counts them one by
-  one, so the script's copy can run out before the page's. The page then asks for a script the
-  deploy has taken away, and nothing says so or tries again. Seen in Chrome and Firefox on local
-  copies with the host's own headers. On the live site only the two copies running out apart was
-  seen. The likeliest person to meet it is whoever has just deployed and gone back to look. A few
-  lines in `index.html` that reload the page, once, when that script fails cured it in both
-  browsers, and did not go round and round when the script was gone for good.
+- **Somebody who came back within ten minutes, with a deploy in between, could meet an empty page
+  until they reloaded. Fixed 30 Dec 2026, see 96.** The host lets a browser keep each file for ten
+  minutes and counts them one by one, so the script's copy can run out before the page's. The page
+  then asked for a script the deploy had taken away, and nothing said so or tried again. The
+  likeliest person to meet it was whoever had just deployed and gone back to look.
 - The resting picture under the keys is stiller in Firefox and in Safari's engine than in Chrome:
   its rings fade and do not grow. The sizes in `@keyframes hag-ring` and `hag-core`
   (`src/index.css`) have no unit, which only Chrome takes. With `px` on them all three agree.
@@ -6889,3 +6888,81 @@ Defaults taken, each easy to change:
 
 **Not checked:** Firefox, Safari, a real phone with its keyboard up, a real screen reader, Chrome's
 own translator (an imitation was used), the box with a track on, and the live site.
+
+---
+
+## 96. A page that a deploy has left behind loads itself again, once (30 Dec 2026)
+
+Every deploy replaces every file on the host, and a browser may keep its copy of a page for ten
+minutes. Come back inside that time and the old page could ask for a file that was no longer there.
+
+**What was wrong.** If it was the site's first script, the page stayed blank until you reloaded it. If
+it was a room, a card said "The site updated while you were here" and waited for a press. On Safari's
+engine that card said "That page had a problem" instead, and the room was never asked for a second
+time, because Safari does not say which file failed. And popping the visualiser out of its page could
+replace the whole site with an error card.
+
+**What it does now.**
+
+- The first script, or the styles, gone before anything has started: the page loads itself again,
+  once. If that does not help it says "This page did not load." with a "Load it again" button. The
+  lines are in `index.html`, because nothing else has loaded by then. It asks the host whether the
+  file is really gone before it reloads (96i).
+- A room gone, for somebody who has only just arrived: the same, once, with "Getting the latest
+  version…" while it goes. If that does not help, a card says so. The rule is in `src/startOver.ts`.
+- A room gone, for anybody who has done anything on the page: the card and its button, as before.
+- Safari is asked properly now: twice more for the room, and then whether the site has a new build.
+- The visualiser's window costs only itself, like every other piece of the shell (41c).
+
+Measured on built copies, on a server with this host's ten minutes and its real 404. In Chrome with
+its own cache: coming back after a deploy was a blank page before, and now comes up on the new build
+in two page loads. The same with a stand-in for the cache in Chrome, Firefox 162 and Safari's engine.
+A file that is gone for good stops at two loads in all three, a press on the button included, and so
+does storage that forgets. An ad blocker's missing visitor counter reloads nothing. Leaving, or
+pressing Stop, while the site is still on its way does not reload it either: Firefox did at first,
+in place of the page that had been asked for, and that was found in review.
+
+Defaults taken, each easy to change:
+
+- **96a. Nobody is asked before the page loads itself again**, because nothing has started and nothing
+  can be lost. The other choice is to show the words and the button straight away.
+- **96b. "Once" is once for each build, once in ten minutes for any two, and never from a page that is
+  itself a reload.** The first two are a mark kept in the tab. The third needs nothing kept. A browser
+  that refuses storage never reloads by itself, and gets the words or the card at once.
+- **96c. "Only just arrived" is strict.** It is the first room of the visit, or the first after the front
+  page; opened within five seconds of the first thing pressed; nothing pressed since, with a hand or
+  through a screen reader; nothing typed or pasted into any box; no call; and nothing unsaved on the
+  page. It asks whether anybody has done anything, and not what a reload would cost, so something
+  added to the site later is covered too. The wider choice is any time there is no call and nothing
+  unsaved. That would stop the music and a jam without a word, and lose a drawing the device had
+  refused to keep.
+- **96d. Feed is a room, not a front page.** A member lands on Feed, so the first room they open from
+  there still shows the card and its button. If that comes up a lot, let Feed count as the front page
+  does: it is the line with `'home'` in it in `src/nav/useJustArrived.ts`.
+- **96e. If only the styles are gone for good, the page is shown without them** after the one reload, as
+  before, and nothing is said. It can still be read. The site can also come up without them while the
+  host is being asked. If somebody has pressed something by then, it stays as it is.
+- **96f. A reload that is stopped brings the card back after ten seconds**, so nobody is left looking at
+  "Getting the latest version…" with nothing to press.
+- **96g. Safari says "Couldn't reach the site" when the site has no new build.** It cannot tell a missing
+  file from a dropped connection, and the second is far likelier. There is a "Try again" button.
+- **96h. The card no longer says "A call or the music is still going."** It said so whether or not one
+  was. It says "If a call or music is going, refreshing stops it."
+- **96i. A first script that did not arrive but is still on the host is not reloaded for.** That is a
+  dropped connection, or somebody who pressed Stop, and the browser reports both the same way. They
+  get the words and the button. The other choice, reloading for it too, is what took people back in
+  Firefox.
+
+**Parked:**
+
+- **The real cure is to stop deleting the last build's files.** The deploy could carry them over for a
+  day, so an old page would find everything it asks for and nobody would see any of this. That is a
+  change to the deploy itself (`.github/workflows/deploy.yml`; a build's files are about 6 MB), so it is
+  Evan's to decide.
+- `singer-vibe.html`, the unlisted page, can still come up blank in the same way.
+- The Tree of Life (switched off in production) and the visualiser's window are fetched without a
+  second try. Both are in folders this change was told to leave alone.
+
+**Not checked:** a real iPhone, a real deploy, or anybody signed in or in a call. The call has a test
+that reads the rule, and was not driven. It also helps only from the deploy after the one that brings
+it, since the page somebody already has does not have these lines in it.

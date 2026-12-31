@@ -2,6 +2,8 @@
 import { lazy } from 'react'
 import { act, cleanup, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import ts from 'typescript'
+import app from '../App.tsx?raw'
 import { DidNotLoad, ShellPiece } from './ShellPiece'
 
 /**
@@ -58,5 +60,32 @@ describe('ShellPiece', () => {
     expect((await screen.findByRole('alert')).textContent).toMatch(/didn’t load/)
     screen.getByRole('button', { name: 'Close' }).click()
     expect(close).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('the pieces of the shell the app fetches', () => {
+  /* ⚠️ READ FROM THE SOURCE, because the app cannot be drawn in a test. The floating visualiser
+     was the one piece with nothing round it: popped out of a tab that a deploy had left behind,
+     it replaced the whole site with an error card (found 30 Dec 2026). */
+  const file = ts.createSourceFile('App.tsx', app, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX)
+  const inside = (piece: string) => {
+    const out: string[][] = []
+    const visit = (node: ts.Node, above: string[]) => {
+      if (ts.isJsxSelfClosingElement(node) && node.tagName.getText() === piece) out.push(above)
+      const here = ts.isJsxElement(node) ? [...above, node.openingElement.tagName.getText()] : above
+      ts.forEachChild(node, (child) => visit(child, here))
+    }
+    visit(file, [])
+    return out
+  }
+
+  it('each have a boundary of their own, the floating visualiser with the rest', () => {
+    for (const piece of ['VizFloat', 'AudioDock', 'BugReport', 'WhatsHere', 'AppearanceDialog']) {
+      const places = inside(piece)
+      expect(places.length, `${piece} is drawn in one place`).toBe(1)
+      expect(places[0], piece).toContain('ShellPiece')
+    }
+    /* the control: a room is not one of them */
+    expect(inside('PaintRoom')[0]).not.toContain('ShellPiece')
   })
 })
