@@ -1713,6 +1713,8 @@ code; the file references are to main at cd06a2a.
 signing in; a typed `#home` still opens the portfolio. Evan's answers of 11 Dec on what the PR
 asked are in §33. What follows is the state it was asked against.
 
+(30 Dec 2026: signing in from a park or scrap link goes back to that link instead. See §98.)
+
 **Already built.** An empty or unknown hash resolves to Home for everybody (`sectionOf`,
 `src/nav/places.ts:297-305`), signing in sends you to Home (`src/App.tsx:1343-1345`), and the PWA's
 `start_url` is `/`. Home is the public portfolio (`EvanCook`); being signed in adds exactly one tile
@@ -6511,6 +6513,7 @@ Defaults taken, each easy to change:
   window. It says to reload and leaves it to you.
 - **91g. After signing in you still land on Feed** (30a), so somebody who followed a friend's link is
   told to sign in and then open it again. Should signing in go back to the link instead?
+  (✅ Answered 30 Dec 2026: yes. See §98.)
 - **91h. "Couldn't load your minions" has no "Make a minion" button either.** The account keeps one
   minion of each name and the newest one wins, so somebody who made a new Rex there would replace the
   Rex the page could not see. "← Minions" above it still leads to making one.
@@ -6966,3 +6969,57 @@ Defaults taken, each easy to change:
 **Not checked:** a real iPhone, a real deploy, or anybody signed in or in a call. The call has a test
 that reads the rule, and was not driven. It also helps only from the deploy after the one that brings
 it, since the page somebody already has does not have these lines in it.
+
+---
+
+## 98. Signing in from a park or scrap link goes back to it (30 Dec 2026)
+
+You asked for this. It answers 91g, and it overrides 30a for those two kinds of link and no others.
+Numbered 98: 97 is another branch of the same night.
+
+**What it was.** A friend's park or scrap needs an account, and signing in always landed on Feed. So
+the page told people to sign in and then open the link again, and they had to go and find it.
+
+**What it is now.** Signing in goes back to the link, with the friend's park or the scrap's code still
+in it. It does so from the top bar, the ⚙, the phone's bar, and the Sign in inside the park, a scrap
+or "Make a minion first", which now says "Sign in and you'll come back here". A wrong password or a
+reload of the sign-in page does not lose it. Go to another room first and it is Feed, as before.
+
+The link rides in the sign-in page's own address, `#signin?then=…`, the way it already does on the
+way to the minion maker (91d), so nothing is stored. An address can be written by anybody, so only one
+that opens the park or a scrap on this site is followed. Any other is Feed.
+
+Defaults taken, each easy to change:
+
+- **98a. Only the park and a scrap.** Snake rooms, the playground, Lab matches and circuit invites
+  still land on Feed. The other choice, for Snake and the playground, is a word each in `RETURNS` in
+  `src/nav/places.ts`. The Lab and the Circuit would need more.
+- **98b. A park or scrap link with nobody's name or code in it counts too**, such as the one Save
+  minion gives you to the park. The other choice is a friend's link only.
+- **98c. It goes by the address.** Open the park with its button in Minions and the address does not
+  change, so signing in is still Feed. Leave a friend's park by "← Minions" and the address is still
+  theirs, so signing in goes back to it. On the canvas the top bar's Sign in goes by the window you
+  pressed last, and the one inside the Games window by the link it was opened with. The other choice
+  is for those buttons to write the address, which changes what Back does in Games.
+- **98d. The first Back afterwards seems to do nothing.** The link is in the history twice, once in
+  place of the sign-in page. The other choice is to leave the sign-in page there, and it would send
+  you forward again every time.
+- **98e. Joining from an invitation and a password reset are as they were.** An invitation's last page
+  offers Home and Chat. Neither page knows about the link, so the other choice means keeping it
+  somewhere between them.
+
+**Parked:**
+
+- A bug report sent from the sign-in page names the address, so it can now hold a friend's username or
+  a scrap's code. One sent from the link itself always has.
+- With a park already open in the Games window on the canvas, a second friend's link is not taken up, and
+  so signing in from it comes back to the park that was open (§91).
+- **A password-reset link ends on Feed, not on Account.** Found while checking this, and older than it.
+  You are signed in and nothing asks for a new password. `landReset` in `src/App.tsx` sets the room, and
+  a late change of the address then puts Feed back. Seen here with a stand-in for the server, every
+  time. It wants a fix of its own.
+
+**Not checked:** a real account, a real phone, the live site, and a sign-in while a Snake room is
+going in the same Games window. Signing in was tried on this machine with a made-up account and a
+stand-in for the server, at 1280 and 390 wide, in Chrome, Firefox and Safari's engine. The canvas, the
+⚙, the reload and the wrong password were tried in Chrome only.

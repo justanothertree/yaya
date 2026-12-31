@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from 'react'
 import { libraryArrival, subscribeArrival } from '../library/arrival'
 import { followHere } from '../nav/followHere'
-import { minionErrand } from '../nav/places'
+import { minionErrand, signInFrom } from '../nav/places'
 
 /** the games that are played AS a minion, and what each one is, for somebody who has never had one */
 const WHY = {
@@ -48,6 +48,8 @@ export function NeedsMinion({
   const invited =
     (game === 'fight' && carries.has('bout')) || (game === 'park' && carries.has('park'))
   const make = minionErrand(asked)
+  /* ⚠️ the link this page was opened by, not whatever the bar says: on the canvas that may be Paint */
+  const signIn = signInFrom(asked)
   const unread = authed && library === 'failed'
 
   const [head, line] = unread
@@ -71,10 +73,10 @@ export function NeedsMinion({
           <a className="btn" href={make} onClick={(e) => followHere(make, e)}>
             🐾 Make a minion
           </a>
-          {/* ⚠️ followed like the one beside it: on the canvas the bar still says #signin after the
-              first press, and a plain link to where the bar already is does nothing at all */}
+          {/* ⚠️ followed like the one beside it: on the canvas the bar still says so after the first
+              press, and a plain link to where the bar already is does nothing at all */}
           {!authed && (
-            <a className="btn btn-ghost" href="#signin" onClick={(e) => followHere('#signin', e)}>
+            <a className="btn btn-ghost" href={signIn} onClick={(e) => followHere(signIn, e)}>
               Sign in
             </a>
           )}
@@ -85,7 +87,7 @@ export function NeedsMinion({
           {game === 'park' && 'The park needs an account too. '}
           {game === 'fight' && invited && 'A scrap with a friend needs an account too. '}
           {invited
-            ? 'Already have minions? Sign in, then open the link again.'
+            ? 'Already have minions? Sign in and you’ll come back here.'
             : 'Already have minions? Sign in and they come with you.'}
         </p>
       )}

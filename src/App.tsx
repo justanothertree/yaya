@@ -418,7 +418,7 @@ export default function App() {
    * The room on screen. A member opening the bare address starts on Feed and everybody else on
    * the room the hash names (landingOf, §30a); nav/useLanding.ts puts that right if the stored
    * session turns out not to be what this first paint assumed, and `land` is the same choice
-   * made straight after signing in.
+   * made straight after signing in — or the way back to the park or scrap link they came from (§98).
    *
    * ⚠️ BELOW `viewer` BECAUSE IT IS DECIDED BY IT. It used to be the first state in App, read
    * from the hash alone, when who was looking made no difference to where a visit began.
@@ -486,7 +486,8 @@ export default function App() {
   /**
    * Bumped on every nav click, INCLUDING a click on the tab you're already on — and on every
    * in-site link pressed through followHere, which is the same request from inside a page, and
-   * on every goHere, which is that request made without the press (Paint's errand return).
+   * on every goHere, which is that request made without the press (Paint's errand return, and
+   * signing in from a friend's link).
    *
    * On the canvas, "go to Chat" means "pan the camera to the Chat window". Once you're on
    * Chat and have panned away, clicking Chat again is the obvious way back — but `active`
@@ -1423,7 +1424,8 @@ export default function App() {
        used to push `#home`, so Back from home went to `#signin` and this sent you forward again —
        a Back button that could never get past the sign-in page. The other doors into an account
        keep their own rooms: a reset link lands on Account (landReset above), and a new member's
-       invite page offers its own two. */
+       invite page offers its own two. Somebody who came to sign in from a park or scrap link goes
+       back to that link instead (§98), which `land` reads off the sign-in page's address. */
     if (financeConfigured && active === 'signin' && isFinanceAuthed) {
       land()
     }

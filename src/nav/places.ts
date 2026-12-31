@@ -479,6 +479,10 @@ export const isBareHash = (hash: string) => hash === '' || hash === '#'
  * memory — and who is reading it must not change which room that is. So everything but a bare
  * address goes to sectionOf, for members exactly as for visitors.
  *
+ * ⚠️ "STRAIGHT AFTER SIGNING IN" HAS ONE EXCEPTION, and it is not made here: somebody who came to
+ * sign in from a park or scrap link goes back to that link (§98). See signInFrom, and `land` in
+ * nav/useLanding.ts.
+ *
  * ⚠️ FEED IS ASKED ITS OWN QUESTION — whether it is offered to this viewer — rather than this
  * restating "signed in". A suspended member and a build with no members' side are not offered
  * Feed, so they land where a visitor does instead of on a room that has nothing for them.
@@ -625,15 +629,57 @@ export function minionErrand(from: string): `#${string}` {
 }
 
 /**
- * Where the errand in a hash ends: the game minionErrand was written for, or Minions.
+ * The link an address carries in its `then=`, and the game it opens — or null when it opens none.
  *
- * ⚠️ ONLY A HASH THAT NAMES A GAME IS FOLLOWED. An address can be typed by anybody and sent to
- * anybody, so `then=` is a stranger's word for where Save minion goes. It is always read as a hash
- * on this page, never as an address, and one that opens no game is Minions like any other errand.
+ * ⚠️ ONLY A HASH THAT NAMES A GAME IS EVER HANDED BACK. An address can be typed by anybody and sent
+ * to anybody, so `then=` is a stranger's word for where Save minion, or signing in, goes. It is
+ * always read as a hash on this page, never as an address.
+ *
+ * ⚠️ AND NEVER ONE HOLDING A TAB OR A NEW LINE. The address bar drops those, so what was asked about
+ * here would not be what is gone to: `ro⏎om=` is nothing, and in the bar it is a Snake room.
+ */
+function thenIn(hash: string): { link: `#${string}`; game: GameId } | null {
+  const then = new URLSearchParams(hash.replace(/^#/, '').split('?')[1] ?? '').get('then')
+  const game = then && !/[\t\n\r]/.test(then) ? gameIn('#' + then) : null
+  return game ? { link: `#${then}`, game } : null
+}
+
+/**
+ * Where the errand in a hash ends: the game minionErrand was written for, or Minions, which is
+ * where one that carries no game ends like any other.
  */
 export function errandEnds(hash: string): `#${string}` {
-  const then = new URLSearchParams(hash.replace(/^#/, '').split('?')[1] ?? '').get('then')
-  return then && gameIn('#' + then) ? `#${then}` : MINIONS_AT
+  return thenIn(hash)?.link ?? MINIONS_AT
+}
+
+/** the two games signing in goes back to, and no others (OPEN-DECISIONS §98) */
+const RETURNS: ReadonlySet<GameId | null> = new Set<GameId | null>(['park', 'fight'])
+
+/**
+ * The sign-in page, for somebody who is at `from`: with their link riding along when it is the
+ * park's or a scrap's, and plain `#signin` from anywhere else (OPEN-DECISIONS §98).
+ *
+ * ⚠️ IN THE ADDRESS, NOT KEPT ASIDE. In the address it survives a reload and belongs to one tab.
+ * It is gone the moment they walk to another room, so a link opened an hour ago cannot take
+ * somebody who signs in from the Circuit. A copy in storage would need a rule for each of those.
+ *
+ * ⚠️ FROM THE SIGN-IN PAGE ITSELF IT KEEPS WHAT IS ALREADY THERE, so pressing Sign in a second time
+ * does not lose the link.
+ */
+export function signInFrom(from: string): `#${string}` {
+  const link = RETURNS.has(gameIn(from)) ? from : signInEnds(from)
+  return link ? `#signin?${new URLSearchParams({ then: link.replace(/^#/, '') })}` : '#signin'
+}
+
+/**
+ * The link signing in goes back to, read off the sign-in page's own address — or null, which is
+ * wherever a bare address takes them. Only the park and a scrap are ever followed: any other `then=`
+ * is a stranger's, or a mistake.
+ */
+export function signInEnds(hash: string): `#${string}` | null {
+  if (sectionOf(hash) !== 'signin') return null
+  const on = thenIn(hash)
+  return on && RETURNS.has(on.game) ? on.link : null
 }
 
 /** The games room's way in, for one visit — see gamesEntrance. */
