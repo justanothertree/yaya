@@ -2777,18 +2777,12 @@ Defaults taken, each easy to change:
     Paint leaves a key another room already answered, so the two do not both undo.
   - A key pressed with the focus on a control outside every window (Tile, Fit all, a nav link)
     is not Paint's.
-  - Paint still acts on keys while its window is minimised, until a press in another window.
+    **The rest is §90 (30 Dec 2026):** Paint, the Circuit and the profile editor now ask the
+    Instrument's question, so a key is answered once, and a minimised Paint answers none.
 
   **What is left:**
-  - A note drawn while one of Paint's or the Circuit's buttons still has the focus is answered
-    twice, and a press on their title bar with a piano key focused is answered by nobody (§74e).
   - The Try field has no typing guard: with it open, W A S D, F, G and 1 2 3 typed into a field
     inside Paint's own window, or into any field when Paint is a page of its own, do not arrive.
-  - After dragging the bare canvas on the Circuit's own page, which of Paint and the Circuit
-    takes the next Ctrl+Z depends on which listener runs first. Making it follow the last window
-    used needs the Circuit to remember that too.
-  - Not checked on a touch screen: a finger stroke may leave the focus on a button in another
-    window, and the next key then goes to that window, or to nobody when it is the Instrument's.
 
 - **42f. Typing a number in the Log and changing day within 600ms saves it to the day it was
   typed on.** Before, it was saved to the new day, or dropped. The same save now also runs when
@@ -3736,7 +3730,8 @@ title bar and panning the canvas all leave the focus where it was.
   takes back the last thing logged and not the song change.** Ctrl+Shift+Z puts it back. The
   Instrument stands aside because it cannot tell the empty canvas from a panel another room draws
   on the page, such as a profile block's settings, and answering there would take that room's undo.
-  The cure is the Circuit remembering the last window used, which 42e lists.
+  _The Circuit remembers the last window used since 30 Dec 2026 (§90), so there the key now does
+  nothing. The rest of this is unchanged._
 - **b.** The pop-out Visualiser and the Visualiser's own window do not count as the Instrument.
   Neither has anything to undo.
 - **c.** While a part's panel is open beside a minimised Instrument, the Instrument still counts as
@@ -3752,7 +3747,7 @@ title bar and panning the canvas all leave the focus where it was.
   is saved to the page. After pressing their window's title bar with a piano key focused, neither
   does. All of it goes if they ask `src/instrument/keyOwner.ts` the same question. The profile
   editor's settings panel would need its window's id on it first, as the Instrument's panels now
-  have.
+  have. **Done on their side, §90.**
 - **f. The Instrument's other keys still answer from any window on the canvas**: letters play
   notes, Space plays the song, and in the note editor Ctrl+C, X, V, Delete and Escape. The request
   was undo and redo. The same question would cover them. An Escape pressed in Paint still closes a
@@ -6390,6 +6385,79 @@ or not. The bucket has no trail.
 
 **Not checked:** Safari itself and a real phone. The strengths were read back from Chrome, Firefox and
 a WebKit build.
+
+---
+
+## 90. One Ctrl+Z, one window: Paint, the Circuit and the profile editor (30 Dec 2026)
+
+Built on `fix/undo-one-owner`. This is the other half of §74 and finishes 42e.
+
+On the canvas each room decided for itself whether a Ctrl+Z was meant for it. The Instrument went by
+the window last pressed in. The other three went by where the key came from, and a press does not
+always take the focus with it. So one key could be answered twice, or by nobody:
+
+| on the canvas                                                   | before                             | now             |
+| --------------------------------------------------------------- | ---------------------------------- | --------------- |
+| a note drawn while a Paint button has the focus, then Ctrl+Z    | the note and a stroke go           | the note goes   |
+| a piano key, then Paint's title bar, then Ctrl+Z                | nothing                            | the stroke goes |
+| a song change, then Tile, then Ctrl+Z, on the Circuit's canvas  | the last thing logged goes         | nothing         |
+| a note drawn while a profile editor button has the focus        | the note, and maybe a profile step | the note goes   |
+| a Paint stroke, then dragging the bare canvas, on the Circuit's | the stroke or the last log entry   | the stroke goes |
+| a Log button, then the Instrument's title bar, then bare canvas | the last thing logged goes         | nothing         |
+| a Log button, then Paint's title bar, then bare canvas          | the last thing logged goes         | the stroke goes |
+
+Driven in Chrome with real presses, on `main` and on this branch, with a part's notes, a stroke and
+a Circuit entry all there to be taken. Every row but the profile's was seen both ways.
+
+**How it decides now:** all three ask the Instrument's own rule (`ownsKey` in
+`src/instrument/keyOwner.ts`, imported and not changed). After a press in no window, such as the
+bare canvas or Tile, they also ask which window was used last. The Instrument does not do that part,
+which is its own choice in §74a. The last window used comes before a focus left behind in another
+one, except a focus left in the Instrument: there its own rule already answers, and two rooms would
+act on one key. No Instrument file is edited. As a page of its own each room answers as it always
+has.
+
+**Defaults to overturn if you disagree:**
+
+- **a. After a song change and then Tile, Ctrl+Z does nothing.** It does not undo the song change.
+  That would mean changing the Instrument, and a press back in its window makes the key work.
+- **b. The Circuit does nothing until one of its own windows is pressed, once any other window has
+  been used.** Before, coming back to the Circuit's page and pressing Ctrl+Z took back the last thing
+  logged straight away. That is a write to the database, so doing nothing is the safer mistake. If no
+  window has been used at all, it answers as before.
+- **c. A minimised Paint, profile or Circuit window answers no keys.** Before, Paint did until
+  another window was pressed. The one exception is a profile whose block settings are still open
+  beside it, as with the Instrument (§74c).
+- **d. In a canvas window the whole profile window counts as the editor's**, title bar included, not
+  only the editor's box. As a page it is still only the box.
+- **e. The settings panel of a profile block counts as part of the profile's window.** Dragging a
+  blank part of it should no longer slide the canvas behind it either. That part was read from the
+  code and not driven.
+- **f. All of Paint's keys follow the same rule**, not only Ctrl+Z: Escape, Delete, Backspace, copy,
+  cut, paste, + and -, the Try field's letters and the morph studio's Escape.
+- **g. The Chat window on the Circuit's canvas does not count as one of the Circuit's.** Ctrl+Z there
+  no longer takes back a workout or a rating. Press the Log or another tracker first.
+- **h. Paint's Ctrl+Z does nothing while the map maker is open.** It used to undo the drawing hidden
+  behind the map. The map's own ↶ Undo is a button and has no key yet.
+- **i. While a dialog is open, Ctrl+Z does nothing in the room behind it.** A press on a dialog's words
+  left the focus on nothing, and the key took back a stroke or a logged entry that could not be seen.
+
+**"Nothing" means the browser's own undo as well.** A key no room takes is still Chrome's, and Chrome
+gives it to the last field typed in, anywhere on the page. So 55 typed in the Log, a stroke drawn, Paint
+minimised and Ctrl+Z made it 5. On the map maker it took away the map's name. While the canvas is open, a
+field in another window than the one the key is for now keeps what was typed in it. A field in the same
+window, or one with the focus, still gets the browser's undo.
+
+**Left as they were:** Ctrl+Z with a slider or a text box focused still belongs to that box. The
+Instrument's other keys still answer from any window (§74f). The Circuit's Ctrl+Z still works only
+while the Circuit is the page.
+
+One more, by the Instrument's own choice: press a piano key, then a title bar, then drag the bare
+canvas, and Ctrl+Z still takes back the note (§74a).
+
+**Not checked:** Firefox and Safari, a touch screen, and the profile editor in a real canvas window,
+which needs an account. The comment at the top of `keyOwner.ts` still says the other rooms ask the
+focus first. That file is the Instrument's, so it is left for them.
 
 ---
 

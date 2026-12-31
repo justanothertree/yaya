@@ -26,7 +26,7 @@ import { useAsk } from '../ui/ask'
 import { PaintPicks } from '../draw/PaintPicks'
 import { coloursIn, loadRecent, pushRecent, saveRecent } from '../draw/swatches'
 import { pickedColour } from '../draw/pickedColour'
-import { dropperKey } from '../draw/dropperKey'
+import { dropperKey, takesLetters } from '../draw/dropperKey'
 import { layerMark, layerSelf } from '../draw/layerMark'
 import { loadLastKit, saveLastKit } from '../draw/paintKit'
 import {
@@ -56,6 +56,7 @@ import {
   reelTicks,
 } from '../draw/strokes'
 import { InCanvasWindow } from '../circuit/ui/canvasContext'
+import { keyIsFor, watchCanvasHands } from '../circuit/ui/canvasHands'
 import {
   gallery,
   gallerySaved,
@@ -331,19 +332,6 @@ const GUIDE_SHOWS = 0.45
 /* one sentence for the two things that would send hundreds of strokes at once — a friend's copy
    takes twenty a second and drops the rest */
 const NOT_TOGETHER = 'Not while drawing together. Stop sharing first.'
-
-/**
- * Which canvas window is this node in? null for one that is in no window at all — the bare
- * canvas, the bar above it, the site nav.
- *
- * A canvas window is the `[data-czid]` box CircuitCanvas draws round a room, title bar and resize
- * handles included, and the id on it is the same pane id InCanvasWindow hands the room inside
- * (CircuitCanvas.panes.test.tsx holds the two together). So the nearest one above a node says
- * whose window a press or a key came from — the question the Circuit's own Ctrl+Z listener asks
- * with `whose()`.
- */
-const paneOf = (n: EventTarget | null) =>
-  n instanceof Element ? (n.closest('[data-czid]')?.getAttribute('data-czid') ?? null) : null
 
 /**
  * @param viewer App's own `viewer`, which says where a drawing you keep goes — see paintNote.
@@ -4635,92 +4623,42 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
    * its own that is right: Paint is the only room there. In a canvas window it is one room of
    * several, and it took every key it heard — Ctrl+Z pressed in the Log beside it took back a
    * workout there AND a stroke here, and Backspace next door rubbed out whatever was selected on
-   * the paper. The Circuit already stands aside for a key that is Paint's (see the Ctrl+Z
-   * listener in Circuit.tsx); this is Paint asking the same question back, which the client
-   * audit of 22 Dec 2026 wrote down as what was left (OPEN-DECISIONS, "Ctrl+Z belongs to the
-   * Circuit only where the hands are").
+   * the paper.
    *
-   * So a key is Paint's when it comes from inside Paint's own window, or from nowhere in
-   * particular — the page body, where a key arrives from when nothing is focused, as after a
-   * press on the paper — while this is the window the hands were last in. Anything else is
-   * somebody else's and is left exactly as it was pressed, with no preventDefault, because the
-   * Circuit and the profile editor both read that as "already answered" and would stand down
-   * for a key Paint never used.
+   * Whose a key is comes from canvasHands.ts, which is the Instrument's rule and the one the
+   * Circuit and the profile editor ask too: the window last pressed or focused in, and only then
+   * the one the key comes from. ⚠️ PAINT ASKED THOSE THE OTHER WAY ROUND until 30 Dec 2026, so a
+   * note drawn in the Instrument with a brush button here still focused undid a stroke as well as
+   * the note, and a key from a piano key with the hands on this window's title bar did nothing.
    *
-   * ⚠️ A PRESS THAT LANDS IN NO WINDOW DOES NOT SEND THE HANDS NEXT DOOR, IT ONLY MAKES PAINT
-   * LESS SURE — which is `aside`. This was written first as the profile editor's rule (ownsKeys
-   * in ProfileBlocks): any press or focus that is not in here takes the keys away. On the canvas
-   * that made Ctrl+Z go dead after the commonest thing anybody does there — drag the bare canvas
-   * to look at another part of it — until the next press inside this window; and the handiest
-   * thing to press is the paper, which paints a dot for the undo to take in place of the stroke.
-   * So the hands stay, and what changes is that Paint then stands down for a key somebody has
-   * already answered.
+   * ⚠️ DRAGGING THE BARE CANVAS DOES NOT TAKE THE KEYS AWAY. It is the commonest thing anybody does
+   * there, and a Ctrl+Z that went dead after it would only come back with a press in here, where
+   * the handiest thing to press is the paper, which paints a dot for the undo to take in place of
+   * the stroke.
    *
-   * ⚠️ THAT LAST HALF IS NOT POLITENESS, IT IS WHAT STOPS TWO ROOMS UNDOING AT ONCE. On its own
-   * page the Circuit answers a key from nowhere when the last press was in no window, unless it
-   * has been answered already (Circuit.tsx). So after such a press both rooms think the key may
-   * be theirs, each defers to the one that ran first, and exactly one takes it. Remembering
-   * without deferring would bring back the double undo this whole effect is here to stop.
-   *
-   * ⚠️ AND A KEY FROM INSIDE ANOTHER WINDOW IS NEVER PAINT'S, HOWEVER RECENT THE PRESS IN HERE,
-   * for the same reason from the other side: the Circuit takes a key from inside a window of its
-   * own whatever anybody else did with it, so answering that one as well is both rooms again.
-   * Nor is one from a focused control that is in no window — the bar's Tile, a link in the nav.
-   * That is somewhere in particular, and only the body is nowhere. (NOT MEASURED: a finger that
-   * draws here without taking the focus off a button next door would leave the key arriving
-   * from that button. If it does, the cure has to change the Circuit's rule along with this
-   * one, for the reason just given.)
-   *
-   * ⚠️ CAPTURE, AND ITS OWN EFFECT. Capture because a window's resize handles stop their press
-   * from travelling (onResizeStart in CircuitCanvas), and a press Paint never heard about would
-   * leave it believing the hands were still here. Its own effect only so that two window
-   * listeners are not taken off and put back on every render, as the key listener below is —
-   * the remembering is the ref's, and would survive either way.
-   *
-   * ⚠️ OFF THE CANVAS NONE OF THIS IS ASKED — no window, no pane, and `pane` is null.
+   * One answer for every key listener the room owns: the Try field and the morph studio are handed
+   * this rather than each keeping an opinion of its own. ⚠️ NOT THE MAP MAKER'S SPACE, which asks
+   * nobody. It takes nothing from another window — no preventDefault — and changes nothing until
+   * something is dragged on the map itself.
    */
   const pane = inWindow ? paneId : null
-  /** `here`: this window. `away`: another room's. `aside`: here, then somewhere that is no window */
-  const hands = useRef<'here' | 'aside' | 'away'>('away')
-  useEffect(() => {
-    if (pane === null) return
-    const mark = (e: Event) => {
-      const at = paneOf(e.target)
-      if (at !== null) hands.current = at === pane ? 'here' : 'away'
-      else if (hands.current === 'here') hands.current = 'aside'
-    }
-    window.addEventListener('pointerdown', mark, true)
-    window.addEventListener('focusin', mark, true)
-    return () => {
-      window.removeEventListener('pointerdown', mark, true)
-      window.removeEventListener('focusin', mark, true)
-    }
-  }, [pane])
-  /**
-   * Is this key Paint's to act on? One answer for every key listener the room owns: the one
-   * below, the Try field's and the morph studio's, which are handed this rather than each
-   * keeping an opinion of its own.
-   *
-   * ⚠️ NOT THE MAP MAKER'S SPACE, which asks nobody. It takes nothing from another window — no
-   * preventDefault — and changes nothing until something is dragged on the map itself.
-   */
-  const ownsKey = useCallback(
-    (e: KeyboardEvent) => {
-      if (pane === null) return true
-      const t = e.target
-      if (paneOf(t) === pane) return true
-      const fromNowhere = !t || t === document.body || t === document.documentElement
-      if (!fromNowhere || hands.current === 'away') return false
-      return hands.current === 'here' || !e.defaultPrevented
-    },
-    [pane],
-  )
+  useEffect(() => (pane === null ? undefined : watchCanvasHands()), [pane])
+  const ownsKey = useCallback((e: KeyboardEvent) => keyIsFor(e, pane), [pane])
 
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       /* ⚠️ THE MORPH STUDIO HAS THE ROOM, so the drawing's keys stand down with its board — Ctrl+Z
-         undoing a picture nobody can see is a change made behind somebody's back */
-      if (morphing) return
+         undoing a picture nobody can see is a change made behind somebody's back. So has the map
+         maker, which puts the paper and every tool away. Not the Try field: ↶ Undo is on screen
+         beside that one, and the key does what the button does */
+      if (morphing || making) {
+        /* ⚠️ AND THE BROWSER MAY NOT HAVE IT EITHER. Its own undo goes to the last field typed in, so
+           Ctrl+Z after a line on the map took away the map's name and left the line */
+        const z = (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z'
+        if (z && !takesLetters(e.target as HTMLInputElement | null) && ownsKey(e))
+          e.preventDefault()
+        return
+      }
       /* and so has a question, which stops these keys inside its own box; this is for a press that
          lands anywhere else while it is up */
       if (ask.open) return
