@@ -132,7 +132,15 @@ function paper(width = 600, height = 400): Paper {
     rotate: (r: number) =>
       (now.m = under(now.m, [Math.cos(r), Math.sin(r), -Math.sin(r), Math.cos(r), 0, 0])),
     createLinearGradient: () => ({ addColorStop: () => {} }),
-    measureText: () => ({ width: 100 }),
+    measureText: () => ({
+      width: 100,
+      ...(told && {
+        actualBoundingBoxAscent: tall,
+        actualBoundingBoxDescent: 24,
+        actualBoundingBoxLeft: 0,
+        actualBoundingBoxRight: 100,
+      }),
+    }),
     beginPath: () => (path = []),
     moveTo: to,
     lineTo: to,
@@ -160,8 +168,8 @@ function paper(width = 600, height = 400): Paper {
     lay('strokeRect')
   }
   own.fillText = (_: string, x: number, y: number) => {
-    /* letters stand about this far off their line, and the words are as wide as measureText says */
-    touch(x, y - 78, 0)
+    /* letters stand as far off their line and go as far along it as measureText says */
+    touch(x, y - tall, 0)
     touch(x + 100, y + 24, 0)
     lay('fillText')
   }
@@ -183,6 +191,10 @@ function paper(width = 600, height = 400): Paper {
   return made
 }
 
+/** how tall the letters are, at the 100 px words are measured at, and whether the browser says so */
+let tall = 78
+let told = true
+
 /* the painter as a browser has it, with canvases of its own to spare, or as it is without */
 let paintStroke: typeof import('./strokes').paintStroke
 let trailCost: typeof import('./strokes').trailCost
@@ -194,6 +206,7 @@ async function painter(document?: { createElement: () => unknown }) {
   ;({ paintStroke, trailCost } = await import('./strokes'))
 }
 beforeEach(async () => {
+  ;[tall, told] = [78, true]
   papers.clear()
   spare = []
   await painter({
@@ -408,7 +421,7 @@ describe('an echo', () => {
         expect(spare).toBeGreaterThan(0)
         least = Math.min(least, spare / (w * 3000))
       }
-    /* no number was measured for these two: a retired tool, and one that is letters */
+    /* a retired tool nobody measured, and letters, which go by their own size: see below */
     if (t !== 'ember' && t !== 'text') expect(least).toBeLessThan(1)
   })
 
@@ -449,6 +462,29 @@ describe('an echo', () => {
       /* a gentle one needs no more than a straight line does */
       if (n < 90) expect(Math.min(...alike[0])).toBeLessThan(1.3)
     }
+  })
+
+  /**
+   * ⚠️ WORDS ARE AS BIG AS THE LINE THEY WERE DRAGGED ALONG, WHATEVER THE PEN. Their room went by the pen:
+   * a thin one cut the top off a stack of accents, and a thick one laid most of a page for "hello".
+   */
+  it('has room for the tallest letter there is in some words, whatever the pen, and no more', () => {
+    for (tall of [78, 130, 400])
+      for (const w of [0.0015, 0.03])
+        for (const turn of [0, 1, 2.5, 4]) {
+          const [dx, dy] = [0.02 * Math.cos(turn), 0.02 * Math.sin(turn)]
+          const p = [0.5 - dx, 0.5 - dy, 0.5 + dx, 0.5 + dy]
+          const [least] = spareRound(stroke('text', { w, p, k: 2, e: 1 })).sort((a, b) => a - b)
+          const px = least * w * 3000
+          expect(px, `${tall} tall, pen ${w}, turned ${turn}`).toBeGreaterThan(0)
+          /* half the pen, a few pixels, and half again of how far these letters stand out: a slanted
+             word has room on all four sides for what sticks out of one. They are drawn 1.2 times up */
+          expect(px).toBeLessThan((w * 3000) / 2 + 12 + (tall - 78) * 1.2 * 0.5)
+        }
+    /* a browser that will not say how tall they are gets room for an ordinary accent */
+    ;[tall, told] = [130, false]
+    const p = [0.48, 0.5, 0.52, 0.5]
+    expect(Math.min(...spareRound(stroke('text', { w: 0.0015, p, k: 2, e: 1 })))).toBeGreaterThan(0)
   })
 
   it('has room for a run of ink under a Drip, and not over it nor beside it', () => {

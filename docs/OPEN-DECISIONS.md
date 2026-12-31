@@ -4792,12 +4792,13 @@ is gone from your Undo as well.
 ### 60p. How heavy a shot file may be — default taken
 
 A small file can ask for a lot of drawing: one line at twelve-fold symmetry with an echo is
-twenty-four lines (twelve, and twelve more to lay its trail), and a Comet draws eleven pieces for
-every point. A trail also counts for the canvas it covers, because a picture of it is stamped for each
-copy. A shot is refused past 600,000 pieces or 300 fills, and it says so, both when you save one and
+twenty-four lines (twelve, and twelve more to lay its trail), or up to seventy-two where the twelve
+stand apart and are drawn again for each copy, and a Comet draws eleven pieces for every point. A
+trail also counts for the canvas it covers, because a picture of it is stamped for each copy. A shot is refused past 600,000 pieces or 300 fills, and it says so, both when you save one and
 when you open one. An ordinary drawing is nowhere near it. About two hundred lines of a hundred points,
-with symmetry and echo both at their highest, reaches it, and so do about a dozen Comets, or about a
-thousand Crayon lines from corner to corner with five echoes. It was timed on a good desktop: the
+with symmetry and echo both at their highest, reaches it, or about eighty small ones near the edge of
+the page, and so do about a dozen Comets, or about a thousand Crayon lines from corner to corner with
+five echoes. It was timed on a good desktop: the
 heaviest file let through paints in two to eight seconds, or about fifteen with the widest Ember, Fur
 or Vine. A phone will be slower. The alternative is a higher limit, and a slower page for whoever opens
 the file.
@@ -6332,14 +6333,21 @@ or not. The bucket has no trail.
   the trail beside it is fainter now. Nothing was changed in the bucket.
 - **89d. Some echoed marks are slower to paint than before** — default taken. A tool that lays its marks
   over each other, and a mandala whose petals do, has its trail laid on a canvas of its own first, and
-  that canvas costs the same however little is on it. With no graphics card, most tools at ordinary
-  sizes take about what they did (30 Dec 2026), and long Rainbow and Comet lines take less than half the
-  time. Fat Drip and Fur marks and mirrored Marker lines take up to about twice as long. The worst found
-  is a page of dots: a thousand dabs of a big Crayon with five echoes, 265 ms against 80. Drawing a
-  Rainbow, Crayon or Fur line zoomed right in with five echoes is about 17 ms a frame against 5. With a
-  graphics card, short mirrored marks take up to about three times what they did, which is about a
-  thousandth of a second each. The other choice is to draw every copy again. That is right for one plain
-  line, which is drawn that way, and it cannot fade marks that lie over each other.
+  that canvas costs the same however little is on it. It is only felt with no graphics card, where these
+  were measured on 30 Dec 2026, eighty marks to a page:
+  - most tools at ordinary sizes, and words, take about what they did, and long Rainbow and Comet lines
+    take less than half the time;
+  - fat Drip and Fur marks take up to about twice as long;
+  - a sharp Marker scribble in a mandala takes two to five times as long, about seven thousandths of a
+    second each at the most, and a fat Pencil line six times, about two thousandths each;
+  - fat Marker taps in a mandala have the biggest change, because they cost next to nothing before: 445
+    ms for eighty against 25.
+
+  A drawing pays this when it is opened or repainted, and the mark being drawn pays its own share each
+  frame. With a graphics card, short mirrored marks take up to about three times what they did, which is
+  about a thousandth of a second each. The other choice is to draw every copy again. That is right for
+  one plain line, which is drawn that way, and it cannot fade marks that lie over each other.
+
 - **89e. A shot file of very many echoed marks may be refused now** (see 60p). Four thousand Crayon
   lines from corner to corner with five echoes used to open, and about a thousand is the most now. So
   did four thousand fat dabs mirrored twelve times with five echoes, and about nine hundred is the most

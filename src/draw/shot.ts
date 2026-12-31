@@ -37,7 +37,9 @@ export const SHOT_FILE_BYTES = 1048576
  *
  * ⚠️ A SMALL FILE CAN BE A LOT OF WORK. A fill floods the whole paper every time the page is
  * repainted, so four thousand fills is about 60 KB and a tab that never comes back. And one line at
- * twelve-fold symmetry with an echo is twenty-four lines: twelve, and twelve more to lay its trail.
+ * twelve-fold symmetry with an echo is twenty-four lines: twelve, and twelve more to lay its trail. It
+ * is seventy-two with five echoes where its twelve stand apart, because each is then drawn again for
+ * every copy (see drawnAgain in strokes.ts).
  *
  * ⚠️ COUNTED IN PIECES DRAWN, NOT IN POINTS. Counted in points this could never say no: the most
  * points the account keeps, times the most times any was drawn, came to less than the limit was, so

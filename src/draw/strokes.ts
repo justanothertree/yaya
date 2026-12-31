@@ -812,11 +812,12 @@ const echoFade = (i: number, copies: number) => 1 - i / (copies + 1)
 const erases = (s: Stroke) => s.t === 'eraser' || s.c === NONE
 
 /**
- * The tools that lay ONE mark: one path, or words that do not touch each other.
+ * The tools that lay ONE mark: one path, or words. Joined writing touches itself, and is a little
+ * darker at the joins drawn faint than faded: up to 50 levels of 255, on a few dozen pixels of a word.
  *
- * ⚠️ THIS LIST ONLY SAVES WORK. One mark drawn faint is the same picture as one mark faded, without a
- * canvas of its own, and most of all it saves the canvas round a fat pen. A tool that is not in here
- * fades just as well, so one added later belongs here only if it is one mark.
+ * ⚠️ THIS LIST IS FOR SPEED AND NOT FOR THE FADE. One mark drawn faint is the same picture as one mark
+ * faded, without a canvas of its own, and most of all it saves the canvas round a fat pen. A tool that
+ * is not in here fades just as well, so one added later belongs here only if it is one mark.
  */
 const SINGLE_MARK = new Set<Tool>([
   'brush',
@@ -854,6 +855,8 @@ const REACH: Partial<Record<Tool, number>> = {
   star: 0,
   triangle: 0,
   comet: 0,
+  /* and what its letters need, which goes by their own size and not the pen's: see tallMarks */
+  text: 0,
   pencil: 0.5,
   crayon: 0.5,
   nib: 1,
@@ -887,6 +890,30 @@ function sharpest(p: number[], w: number, h: number): number {
   return far
 }
 
+/**
+ * How far the letters of some words go past the box strokeBox gives them, for an accent or a stack of
+ * marks above one, on a page of w by h.
+ *
+ * ⚠️ ASKED OF THE LETTERS. The pen's width has nothing to do with how big words are: going by that, a
+ * thin pen cut the top off a tall accent, and a thick one laid most of a page for a small word.
+ */
+function tallMarks(s: Stroke, w: number, h: number): number {
+  const m = textMeter()
+  let far = 0
+  for (const line of (s.x ?? '').split('\n')) {
+    const at = m?.measureText(line)
+    far = Math.max(
+      far,
+      (at?.actualBoundingBoxAscent ?? 130) - TEXT_ASCENT,
+      (at?.actualBoundingBoxDescent ?? 0) - TEXT_DESCENT,
+      at?.actualBoundingBoxLeft ?? 0,
+      (at?.actualBoundingBoxRight ?? 0) - (at?.width ?? 0),
+    )
+  }
+  /* and a little over, because letters are not quite the same shape at every size */
+  return (far + 5) * textScale(Math.hypot((s.p[2] - s.p[0]) * w, (s.p[3] - s.p[1]) * h))
+}
+
 /** The box a stroke's ink is in, on a page of w by h, with its petals and its echo left out. */
 function inkBox(s: Stroke, w: number, h: number): [number, number, number, number] {
   const box = strokeBox({ ...s, e: 0, k: 0 }, w, h)
@@ -897,9 +924,8 @@ function inkBox(s: Stroke, w: number, h: number): [number, number, number, numbe
   if (s.t === 'marker') far = Math.max(far, sharpest(s.p, w, h))
   /* ink runs down and nowhere else, so the room for that is only wanted under it */
   if (s.t === 'drip') for (const { fall } of dripsFrom(s.p, s.w)) run = Math.max(run, fall * short)
-  /* an accent stands taller than strokeBox says letters do */
-  const accent = s.t === 'text' ? Math.min(x1 - x0, y1 - y0) / 4 : 0
-  const room = 2 + Math.max(1, s.w * short) * far + accent
+  const marks = s.t === 'text' && s.p.length > 3 ? tallMarks(s, w, h) : 0
+  const room = 2 + Math.max(1, s.w * short) * far + marks
   return [x0 - room, y0 - room, x1 + room, y1 + run + room]
 }
 
