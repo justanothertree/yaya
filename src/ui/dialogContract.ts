@@ -87,6 +87,9 @@ export function isTopDialog<T>(open: readonly T[], who: T): boolean {
 /** Every open dialog's key handler, in the order they opened. The last one is on top. */
 const openDialogs: ((e: KeyboardEvent) => void)[] = []
 
+/** Is there a dialog up? The site puts the focus on a new room, and not from under one (App.tsx). */
+export const dialogIsOpen = (): boolean => openDialogs.length > 0
+
 /**
  * Escape closes, focus moves in, Tab is trapped, and the opener gets focus back. With one dialog
  * open over another, the keys belong to the one on top.
@@ -124,6 +127,9 @@ export function useDialogContract(
    * page as it was.
    */
   const openerRef = useRef<HTMLElement | null | undefined>(undefined)
+  /* ⚠️ FORGOTTEN WHEN IT CLOSES, for the dialog that stays mounted (BugReport). It is opened from
+     more than one place, and the second opening gave the focus to whatever had opened the first. */
+  if (!enabled) openerRef.current = undefined
   if (openerRef.current === undefined && enabled) {
     openerRef.current =
       typeof document === 'undefined' ? null : (document.activeElement as HTMLElement | null)
@@ -154,7 +160,10 @@ export function useDialogContract(
       }
       if (e.key !== 'Tab') return
       const active = document.activeElement as HTMLElement | null
-      const to = tabTarget(focusables(), active, e.shiftKey, !!el?.contains(active))
+      /* on the dialog itself, as after a press on its words, is not on anything in it: Shift+Tab
+         from there walked out to the page behind */
+      const inside = active !== el && !!el?.contains(active)
+      const to = tabTarget(focusables(), active, e.shiftKey, inside)
       if (to === false) {
         e.preventDefault()
         return

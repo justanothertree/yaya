@@ -492,19 +492,24 @@ describe('what the front door brings in by name', () => {
 
        lazyRetry.tsx, which is how the page's pictures are fetched, and what asks again when
        one of the site's own files failed to arrive. The next test holds exactly what it asks
-       for. */
+       for.
+
+       (What remembers that a page was reloaded for a missing room is src/startOver.ts, and that
+       does touch storage. It is reached from the app's error card and never from here.) */
     expect(Object.fromEntries(reach)).toEqual({
       '/src/lazyRetry.tsx': ['fetch'],
       '/src/ui/motion.ts': ['localStorage'],
     })
   })
 
-  it('and what it asks the network for is a file of this site that did not arrive', async () => {
+  it('and what it asks the network for is this site’s own, when a piece of it did not arrive', async () => {
     /* ⚠️ THE CALLS THEMSELVES, WORD FOR WORD, because "uses fetch" is a kind and a kind is not a
-       promise. Both ask for an address the browser itself reported as failing — a piece of
+       promise. Two ask for an address the browser itself reported as failing — a piece of
        this site — with nothing sent: one to put a stylesheet back, one to find out whether the
-       file is gone or the connection is. A third call, a body, or an address built from
-       anything else fails here, and whoever added it decides whether the front door's line
+       file is gone or the connection is. The third asks for this page again, by its own
+       address and with nothing sent either, where the browser would not say which file it was
+       (Safari): what comes back is only looked at for the name of this build. A fourth call, a
+       body, or an address built from anything else fails here, and whoever added it decides whether the front door's line
        still holds. (landing.a11y.test.tsx is the other half: the page as it runs asks for
        nothing at all while everything arrives.) */
     const path = '/src/lazyRetry.tsx'
@@ -525,6 +530,7 @@ describe('what the front door brings in by name', () => {
     expect(calls).toEqual([
       "fetch(href, { cache: 'no-store' })",
       "fetch(url, { method: 'HEAD', cache: 'no-store' })",
+      "fetch(location.pathname, { cache: 'no-store' })",
     ])
   })
 

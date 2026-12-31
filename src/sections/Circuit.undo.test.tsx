@@ -1,7 +1,8 @@
 // @vitest-environment happy-dom
-import { cleanup, fireEvent, render } from '@testing-library/react'
+import { cleanup, fireEvent, render, renderHook } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { useDialogContract } from '../ui/dialogContract'
 
 /**
  * Ctrl+Z in the Circuit, and only in the Circuit.
@@ -94,6 +95,17 @@ describe('Ctrl+Z while the Circuit is the page you are on', () => {
     expect(undo).toHaveBeenCalledTimes(1)
   })
 
+  it('takes nothing back from behind a dialog, and does again once it is closed', () => {
+    render(<Circuit isActiveTab />)
+    const box = document.createElement('div')
+    const dialog = renderHook(() => useDialogContract({ current: box }, () => {}))
+    ctrlZ()
+    expect(undo).not.toHaveBeenCalled()
+    dialog.unmount()
+    ctrlZ()
+    expect(undo).toHaveBeenCalledTimes(1)
+  })
+
   it('leaves a Ctrl+Z that something else already answered', () => {
     render(<Circuit isActiveTab />)
     /* a room nearer the key than `window` took it, which is what preventDefault says */
@@ -120,8 +132,21 @@ describe('Ctrl+Z with another room’s window on the Circuit’s own canvas', ()
    * InstrumentRoom.undo.test.tsx and PaintRoom.undo.test.tsx asked whose hands were on the keyboard
    */
   const taken = (e: Event) => e.preventDefault()
+  /** the canvas's own toolbar, which is in no window: Tile, Fit all, ＋ Page */
+  const tileButton = () => {
+    const el = document.createElement('button')
+    el.className = 'not-a-window'
+    document.body.appendChild(el)
+    return el
+  }
+  /** a press that takes the focus, as one on a button does in Chrome */
+  const press = (el: Element) => {
+    fireEvent.pointerDown(el)
+    fireEvent.focusIn(el)
+  }
+  const ctrlZFrom = (el: Element) => fireEvent.keyDown(el, { key: 'z', ctrlKey: true })
   afterEach(() => {
-    document.querySelectorAll('[data-czid]').forEach((n) => n.remove())
+    document.querySelectorAll('[data-czid], .not-a-window').forEach((n) => n.remove())
     document.body.removeEventListener('keydown', taken)
   })
 
@@ -156,6 +181,102 @@ describe('Ctrl+Z with another room’s window on the Circuit’s own canvas', ()
     ctrlZ()
     expect(undo).not.toHaveBeenCalled()
     fireEvent.pointerDown(windowOf('board'))
+    ctrlZ()
+    expect(undo).toHaveBeenCalledTimes(1)
+  })
+
+  /**
+   * ⚠️ TILE IS IN NO WINDOW, and a press in no window was read as a press in the Circuit. A song was
+   * changed, Tile pressed to make room, and Ctrl+Z took back the last workout logged.
+   */
+  it('takes nothing back after a song change and then Tile', () => {
+    render(<Circuit isActiveTab canvasMode />)
+    press(windowOf('instrument'))
+    const tile = tileButton()
+    press(tile)
+    expect(ctrlZFrom(tile)).toBe(true)
+    /* and where a button takes no focus from a click, which is Safari, the key comes from the page */
+    expect(ctrlZ()).toBe(true)
+    expect(undo).not.toHaveBeenCalled()
+    expect(said).not.toHaveBeenCalled()
+  })
+
+  it('but still undoes after a press in a window of its own and then Tile', () => {
+    render(<Circuit isActiveTab canvasMode />)
+    press(windowOf('log'))
+    const tile = tileButton()
+    press(tile)
+    ctrlZFrom(tile)
+    expect(undo).toHaveBeenCalledTimes(1)
+  })
+
+  /* drawing a note and dragging the canvas both keep the focus where it was, on a button in here */
+  it('takes nothing back after a note and then the bare canvas, with the focus still in the Log', () => {
+    render(<Circuit isActiveTab canvasMode />)
+    const inLog = windowOf('log')
+    const inInstrument = windowOf('instrument')
+    press(inLog)
+    fireEvent.pointerDown(inInstrument)
+    fireEvent.pointerDown(tileButton())
+    expect(ctrlZFrom(inLog)).toBe(true)
+    expect(undo).not.toHaveBeenCalled()
+    /* the control: the same with the Log's own title bar last */
+    fireEvent.pointerDown(inLog)
+    fireEvent.pointerDown(tileButton())
+    ctrlZFrom(inLog)
+    expect(undo).toHaveBeenCalledTimes(1)
+  })
+
+  /* nothing said in Chat is in this history: the key took back a workout logged before it */
+  it('leaves a key pressed in the Chat window, which the Circuit draws as well', () => {
+    render(<Circuit isActiveTab canvasMode authed />)
+    press(windowOf('chat'))
+    expect(ctrlZ()).toBe(true)
+    expect(undo).not.toHaveBeenCalled()
+  })
+
+  it('answers nothing from a window that has been put away, and does again from the next', () => {
+    render(<Circuit isActiveTab canvasMode />)
+    const inLog = windowOf('log')
+    /* its own minimise button, which is the last press in it */
+    press(inLog)
+    ;(inLog.closest('[data-czid]') as HTMLElement).style.display = 'none'
+    expect(ctrlZ()).toBe(true)
+    expect(undo).not.toHaveBeenCalled()
+    press(windowOf('board'))
+    ctrlZ()
+    expect(undo).toHaveBeenCalledTimes(1)
+  })
+
+  it('goes by the press when the press left the focus in the other window', () => {
+    render(<Circuit isActiveTab canvasMode />)
+    const inPaint = windowOf('paint')
+    const inLog = windowOf('log')
+    press(inPaint)
+    /* the Log's title bar, dragged */
+    fireEvent.pointerDown(inLog)
+    ctrlZFrom(inPaint)
+    expect(undo).toHaveBeenCalledTimes(1)
+
+    press(inLog)
+    fireEvent.pointerDown(inPaint)
+    expect(ctrlZFrom(inLog)).toBe(true)
+    expect(undo).toHaveBeenCalledTimes(1)
+  })
+
+  it('remembers a window that was used on another page', () => {
+    const view = render(<Circuit isActiveTab={false} canvasMode />)
+    press(windowOf('instrument'))
+    press(tileButton())
+    view.rerender(<Circuit isActiveTab canvasMode />)
+    expect(ctrlZ()).toBe(true)
+    expect(undo).not.toHaveBeenCalled()
+  })
+
+  it('and asks nothing about windows once the canvas is closed', () => {
+    const view = render(<Circuit isActiveTab canvasMode />)
+    press(windowOf('instrument'))
+    view.rerender(<Circuit isActiveTab canvasMode={false} />)
     ctrlZ()
     expect(undo).toHaveBeenCalledTimes(1)
   })

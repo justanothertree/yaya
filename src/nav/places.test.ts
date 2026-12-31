@@ -1,11 +1,14 @@
 import { describe, expect, it } from 'vitest'
+import { boutFromHash } from '../pets/boutInvite'
 import {
   ALL_SECTIONS,
+  errandEnds,
   gameFromHash,
   gamesEntrance,
   landingOf,
   MINIONS_AT,
   menuFor,
+  minionErrand,
   NAV_GROUPS,
   navFor,
   parkAsked,
@@ -493,6 +496,65 @@ describe('the way to the park’s gate, with something chosen', () => {
       '#paint?make=map&map=Meadow',
     ])
       expect([hash, parkAsked(hash)]).toEqual([hash, { walk: null, map: null }])
+  })
+})
+
+/**
+ * The way to Paint and back for somebody a game told to make a minion first (OPEN-DECISIONS §91).
+ *
+ * ⚠️ WHAT IS ASKED IS THE ROUND TRIP, since the link in the middle belongs to a friend: a scrap's
+ * code, or the name of whoever's park it is. Coming back to a scrap without its code is coming back
+ * to the wrong one.
+ */
+describe('Paint, on the way to a game', () => {
+  const HOSTS = ['somebody', 'Salt & Pepper', 'a=b?c', '#1 dog', '50% wolf', 'one+one', 'Señor 🐙']
+  const LINKS = [
+    '#games?play=park',
+    '#games?play=playground',
+    '#games?play=fight&bout=bcdfgh',
+    parkWith({ walk: 'Salt & Pepper', map: 'a=b?c' }),
+    ...HOSTS.map((h) => `#games?play=park&park=${encodeURIComponent(h)}`),
+  ]
+
+  it('ends at the link it began from, exactly', () => {
+    for (const link of LINKS) expect(errandEnds(minionErrand(link))).toBe(link)
+  })
+
+  it('is Paint’s minion maker to every reader on the way, and nobody’s scrap or park', () => {
+    for (const link of LINKS) {
+      const to = minionErrand(link)
+      expect([link, sectionOf(to), to.split('?')[0]]).toEqual([link, 'paint', '#paint'])
+      expect(new URLSearchParams(to.split('?')[1]).get('make')).toBe('minion')
+      expect([link, boutFromHash(to), gameFromHash('', to)]).toEqual([link, null, null])
+      expect(to).not.toMatch(/[?&](park|bout|play)=/)
+    }
+  })
+
+  it('ends at Minions for an errand that no game sent', () => {
+    for (const from of ['', '#games', '#paint', '#chat?room=abc', MINIONS_AT])
+      expect([from, minionErrand(from), errandEnds(minionErrand(from))]).toEqual([
+        from,
+        '#paint?make=minion',
+        MINIONS_AT,
+      ])
+  })
+
+  /* ⚠️ an address can be written by anybody, so `then=` may not choose anywhere but a game */
+  it('follows nothing that is not a game', () => {
+    for (const then of [
+      '',
+      'chat?room=x',
+      'signin',
+      'https://example.com',
+      '//example.com/#games?play=park',
+      'javascript:alert(1)',
+      '#games?play=park',
+      'games',
+    ])
+      expect([then, errandEnds('#paint?make=minion&then=' + encodeURIComponent(then))]).toEqual([
+        then,
+        MINIONS_AT,
+      ])
   })
 })
 

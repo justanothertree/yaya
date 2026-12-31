@@ -605,6 +605,37 @@ export function parkAsked(hash: string): { walk: string | null; map: string | nu
   return { walk: q.get('walk')?.trim() || null, map: q.get('map')?.trim() || null }
 }
 
+/**
+ * Paint's minion maker, for somebody a game has just told to make a minion first — with the link
+ * they were following riding along, so the errand can end where they were going.
+ *
+ * ⚠️ THE WHOLE HASH, NOT THE GAME'S NAME. What a friend sent is the scrap's code (`bout=`) or the
+ * host of a park (`park=`), and coming back to "a scrap" without it is coming back to a different
+ * scrap. Written through URLSearchParams, so its own `?`, `&` and `=` are escaped and nothing that
+ * reads a hash for a code or a host can find one in Paint's.
+ *
+ * ⚠️ A HASH THAT NAMES NO GAME RIDES NOWHERE, and Minions is not worth carrying: it is where an
+ * errand ends anyway.
+ */
+export function minionErrand(from: string): `#${string}` {
+  const q = new URLSearchParams({ make: 'minion' })
+  const game = gameIn(from)
+  if (game && game !== 'minions') q.set('then', from.replace(/^#/, ''))
+  return `#paint?${q.toString()}`
+}
+
+/**
+ * Where the errand in a hash ends: the game minionErrand was written for, or Minions.
+ *
+ * ⚠️ ONLY A HASH THAT NAMES A GAME IS FOLLOWED. An address can be typed by anybody and sent to
+ * anybody, so `then=` is a stranger's word for where Save minion goes. It is always read as a hash
+ * on this page, never as an address, and one that opens no game is Minions like any other errand.
+ */
+export function errandEnds(hash: string): `#${string}` {
+  const then = new URLSearchParams(hash.replace(/^#/, '').split('?')[1] ?? '').get('then')
+  return then && gameIn('#' + then) ? `#${then}` : MINIONS_AT
+}
+
 /** The games room's way in, for one visit — see gamesEntrance. */
 export type GamesEntrance = {
   /** the game a mount opens with, given the hash now */

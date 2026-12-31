@@ -1,7 +1,7 @@
 import { goHere } from '../nav/followHere'
 import { MINIONS_AT } from '../nav/places'
 
-/** what somebody came to Paint from the minions room to make — see PaintRoom's `errand` */
+/** what somebody came to Paint from the games room to make — see PaintRoom's `errand` */
 export type Errand = 'minion' | 'map'
 
 /**
@@ -22,10 +22,18 @@ export type Errand = 'minion' | 'map'
  * (see goBackIfSent: after the save's commit, never inside its click), and that is asked of the
  * mounted room in PaintRoom.errand.test.tsx. This used to say the room could not be mounted
  * outside a browser; it can, in happy-dom, and the timing bug was only visible that way.
+ *
+ * ⚠️ MINIONS IS THE DEFAULT, NOT THE ONLY END. A game with nobody to play as sends people here too
+ * (NeedsMinion), and somebody who came from a friend's scrap goes back to that scrap: `to` is what
+ * errandEnds read out of the address they arrived on.
  */
-export function backIfSent(errand: { current: Errand | null }, from: Errand): boolean {
+export function backIfSent(
+  errand: { current: Errand | null },
+  from: Errand,
+  to: `#${string}` = MINIONS_AT,
+): boolean {
   if (errand.current !== from) return false
   errand.current = null
-  goHere(MINIONS_AT)
+  goHere(to)
   return true
 }

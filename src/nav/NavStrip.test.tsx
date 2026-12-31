@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import css from '../index.css?raw'
 import { SettingsMenu } from '../components/SettingsMenu'
 import type { PartyHere } from '../party/party'
 import { NavStrip, STRIP_HERE } from './NavStrip'
@@ -346,6 +347,56 @@ describe('a group', () => {
     expect(trackers.className).toContain('is-current')
     expect(trackers.textContent).toContain('you are in Chronicle')
     expect(screen.getByRole('button', { name: /Play/ }).className).not.toContain('is-current')
+  })
+})
+
+/**
+ * ⚠️ THERE IS NO LAYOUT HERE, so the browser's part is played: where each button is, how wide a
+ * panel comes out, and a page that is narrower than its window by a scroll bar. What is asked is
+ * whether the panel ends up inside the page.
+ */
+describe('an open group’s panel stays on the page', () => {
+  const BAR = 15
+  const PANEL = 200
+  afterEach(() => {
+    vi.restoreAllMocks()
+    vi.unstubAllGlobals()
+  })
+  /** open Play with its button `from` px across a window `wide` px wide, and say where the panel is */
+  const opened = (wide: number, from: number) => {
+    vi.stubGlobal('innerWidth', wide)
+    vi.spyOn(document.documentElement, 'clientWidth', 'get').mockReturnValue(wide - BAR)
+    /* the strip itself starts part way across, as it does beside the site's name */
+    const strips = 300
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (
+      this: Element,
+    ) {
+      const el = this as HTMLElement
+      if (el.classList.contains('nav-drop'))
+        return new DOMRect(strips + parseFloat(el.style.left), 60, PANEL, 220)
+      return new DOMRect(el.classList.contains('nav-group-btn') ? from : strips, 10, 70, 35)
+    })
+    strip()
+    fireEvent.click(screen.getByRole('button', { name: /Play/ }))
+    return document.getElementById('nav-group-play')!.getBoundingClientRect()
+  }
+
+  it('under its button where there is room for it', () => {
+    expect(opened(1280, 700).left).toBe(700)
+  })
+
+  it('and clear of the scroll bar where there is not', () => {
+    const at = opened(1024, 900)
+    expect(at.right).toBeLessThan(1024 - BAR)
+    /* moved over no further than it had to be */
+    expect(at.right).toBeGreaterThan(1024 - BAR - 12)
+  })
+
+  /* the bar is fixed, so the page scrolling never brings the last room up */
+  it('and is no taller than the window has room for, with the rest inside it', () => {
+    const rule = css.split('\n.nav-drop {')[1].split('\n}')[0]
+    expect(rule).toMatch(/max-height: calc\(100dvh - var\(--nav-h/)
+    expect(rule).toMatch(/overflow-y: auto/)
   })
 })
 

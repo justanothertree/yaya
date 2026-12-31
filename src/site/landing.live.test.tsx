@@ -26,7 +26,7 @@ import { POP_TIME } from '../gpu/bubbles'
 import { EvanCook } from '../sections/EvanCook'
 import { setMotionReduced } from '../ui/motion'
 import { picturesFetched } from './__fixtures__/pictures'
-import { COMPANY, SKY_BUBBLES, TAKEN_BACK } from './bubbleToy'
+import { COMPANY, MOST, SKY_BUBBLES, TAKEN_BACK } from './bubbleToy'
 import { HomeBubbles } from './HomeBubbles'
 import { MinionParts } from './MinionParts'
 import { LAB, LOOP } from './showcase'
@@ -680,6 +680,85 @@ describe('the bubbles cost nothing while nobody is looking', () => {
     expect(alphas.length).toBeGreaterThan(0)
     expect(alphas.filter((a) => a !== 1)).toEqual([])
     expect(inTheAir()).toBe(SKY_BUBBLES.length)
+  })
+
+  it('stop it in a tab nobody has in front, and start it again when somebody does', () => {
+    const asked = browser()
+    bubbles()
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true)
+    fireEvent(document, new Event('visibilitychange'))
+    asked.mockClear()
+    alphas.length = 0
+    frames(1)
+    expect(asked).not.toHaveBeenCalled()
+    expect(alphas).toEqual([])
+    hidden.mockReturnValue(false)
+    fireEvent(document, new Event('visibilitychange'))
+    frames(0.05)
+    expect(asked).toHaveBeenCalled()
+    expect(alphas.length).toBeGreaterThan(0)
+  })
+
+  it('and ten of them, as a held key sends, paint the sky once each and never overfill it', () => {
+    const asked = browser()
+    bubbles()
+    const each = alphas.length / SKY_BUBBLES.length
+    vi.mocked(Element.prototype.getBoundingClientRect).mockReturnValue(rect(-4000))
+    fireEvent.scroll(window)
+    asked.mockClear()
+    alphas.length = 0
+    const blow = screen.getByRole('button', { name: 'Blow a bubble' })
+    let painted = 0
+    for (let i = 0; i < 10; i++) {
+      fireEvent.click(blow)
+      painted += inTheAir()
+      expect(inTheAir()).toBeLessThanOrEqual(MOST)
+      expect(alphas.length).toBe(painted * each)
+    }
+    expect(inTheAir()).toBe(MOST)
+    expect(asked).not.toHaveBeenCalled()
+  })
+
+  it('and a bubble caught half way through bursting finishes when the sky comes back', () => {
+    browser()
+    bubbles()
+    fireEvent.click(screen.getByRole('button', { name: 'Pop one' }))
+    frames(POP_TIME / 2)
+    const left = inTheAir()
+    vi.mocked(Element.prototype.getBoundingClientRect).mockReturnValue(rect(-4000))
+    fireEvent.scroll(window)
+    /* a minute away: nothing is drawn, and nothing is counted again */
+    alphas.length = 0
+    frames(60)
+    expect(alphas).toEqual([])
+    expect(inTheAir()).toBe(left)
+    vi.mocked(Element.prototype.getBoundingClientRect).mockReturnValue(rect(SKY.top))
+    fireEvent.scroll(window)
+    frames(0.05)
+    expect(alphas.some((a) => a > 0 && a < 1)).toBe(true)
+    frames(POP_TIME)
+    alphas.length = 0
+    frames(0.02)
+    expect(alphas.filter((a) => a !== 1)).toEqual([])
+    expect(inTheAir()).toBe(left)
+  })
+})
+
+describe('the number under the sky', () => {
+  it('goes on counting on a page the browser has translated', () => {
+    browser()
+    bubbles()
+    const said = document.querySelector('.lp-toy-count')!
+    /* what a browser's translator does: each piece of text comes off the page and one of its own
+       goes in its place. React goes on writing to the pieces it made, wherever they are now. */
+    for (const piece of [...said.childNodes]) {
+      const theirs = document.createElement('font')
+      theirs.textContent = piece.textContent!.replace('in the air', 'en el aire')
+      piece.replaceWith(theirs)
+    }
+    expect(said.textContent).toBe(`${SKY_BUBBLES.length} en el aire`)
+    fireEvent.click(screen.getByRole('button', { name: 'Blow a bubble' }))
+    expect(said.textContent).toContain(String(SKY_BUBBLES.length + 1))
   })
 })
 

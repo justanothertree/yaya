@@ -56,9 +56,9 @@ export const isParkAudience = (s: unknown): s is ParkAudience =>
 export const parkLink = (host: string): string =>
   `${location.origin}${location.pathname}#games?play=park&park=${encodeURIComponent(host)}`
 
-/** Whose park this page was opened for, if any. Loose on purpose: it is only ever a username. */
-export function parkFromHash(): string | null {
-  const m = (window.location.hash || '').match(/[?&]park=([^&]+)/)
+/** Whose park a hash was opened for, if any. Loose on purpose: it is only ever a username. */
+export function parkFromHash(hash: string): string | null {
+  const m = hash.match(/[?&]park=([^&]+)/)
   if (!m) return null
   try {
     return decodeURIComponent(m[1]).trim().slice(0, 40) || null
@@ -176,7 +176,7 @@ export async function unpublishMap(name: string): Promise<Said> {
  * trip through a database — "a trusted path wrote it" is not a thing that can be said about
  * anything coming back over a wire.
  *
- * ⚠️ NULL IS "COULD NOT FETCH", and its one caller says exactly that — a failure, an unreadable
+ * ⚠️ NULL IS "COULD NOT FETCH", and both its callers say exactly that — a failure, an unreadable
  * map and a row gone since the list was read are all a press that did not open anything, and
  * nothing is written on the strength of it. That is why it stayed a null when myPublished below
  * stopped being one.

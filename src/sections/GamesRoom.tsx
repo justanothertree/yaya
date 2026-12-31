@@ -1,5 +1,6 @@
 import { Suspense, useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import { lazyRetry } from '../lazyRetry'
+import { NeedsMinion } from '../pets/NeedsMinion'
 import { PetView } from '../pets/PetView'
 import { pets as myPets, subscribePets } from '../pets/pets'
 import { gallery, subscribeGallery } from '../draw/gallery'
@@ -77,6 +78,23 @@ export function GamesRoom({
   /* ⚠️ SPENT ON COMMIT, NOT IN THE INITIALISER: React renders a mount twice in development and
      may throw a render away, and a hash read once by a render nobody saw is a landing lost */
   useEffect(() => entrance.opened(), [])
+  /**
+   * The address that named the game, with whatever friend's scrap or park it carries: for the
+   * message that stands in the game's place (NeedsMinion), and for the game itself.
+   *
+   * ⚠️ HELD HERE, BECAUSE THE GAME MAY OPEN LONG AFTER THE LINK DID. With no minion the ring and the
+   * park are mounted when one is made, and on the canvas that is in Paint with the bar saying
+   * `#paint`: a ring that read the bar then opened as a scrap against the machine, and the friend's
+   * code was gone (found in review, 30 Dec 2026).
+   *
+   * ⚠️ AND LET GO BY "← Minions", which is leaving it. A game opened from there has only the bar to
+   * go by, as it always had.
+   */
+  const [asked, setAsked] = useState(() => window.location.hash)
+  const toMinions = () => {
+    setGame('minions')
+    setAsked('')
+  }
   const [live, setLive] = useState(false)
   const mine = useSyncExternalStore(subscribePets, myPets, myPets)
   /**
@@ -133,7 +151,9 @@ export function GamesRoom({
   useEffect(() => {
     const onHash = () => {
       const want = entrance.onHash(window.location.hash)
-      if (want) setGame(want)
+      if (!want) return
+      setGame(want)
+      setAsked(window.location.hash)
     }
     window.addEventListener('hashchange', onHash)
     return () => window.removeEventListener('hashchange', onHash)
@@ -156,8 +176,9 @@ export function GamesRoom({
   /* ⚠️ A RULE RATHER THAN A LIST, which is what the note above asks for: a room in here takes the
      keyboard when the whole page IS a game. Snake and the park each raise it themselves — Snake
      when its canvas takes focus, the park when you walk in — and the minions room is a menu with
-     a roster on it, so it must not. */
-  const takesKeys = game === 'fight' || game === 'playground'
+     a roster on it, so it must not. Nor must a game with nobody to play it, which is a message and
+     two links until there is a minion. */
+  const takesKeys = (game === 'fight' || game === 'playground') && mine.length > 0
   useEffect(() => {
     if (!takesKeys) return
     onControlChange?.(true)
@@ -179,11 +200,25 @@ export function GamesRoom({
       </>
     )
 
+  /**
+   * ⚠️ BEFORE THE GAMES, AND INSTEAD OF THEM: with no minion none of the three is mounted at all.
+   * Each used to be, and two drew nothing while the third drew a stage with nobody on it — and a
+   * room mounted empty settles into it. PetFight measures its stage once, on the way in, when there
+   * is no stage yet to measure, and picks both corners out of a list with nobody in it.
+   */
+  if (!mine.length && (game === 'park' || game === 'fight' || game === 'playground'))
+    return (
+      <>
+        <GamesBar to="Minions" onBack={toMinions} />
+        <NeedsMinion game={game} asked={asked} authed={!!authed} />
+      </>
+    )
+
   if (game === 'playground')
     return (
       <>
         {/* ⚠️ back to the room it was opened from, not to the menu — see the minions room */}
-        <GamesBar to="Minions" onBack={() => setGame('minions')} />
+        <GamesBar to="Minions" onBack={toMinions} />
         <Suspense fallback={<div aria-busy>Loading the playground…</div>}>
           <PetPlay pets={playable} />
         </Suspense>
@@ -193,9 +228,9 @@ export function GamesRoom({
   if (game === 'fight')
     return (
       <>
-        <GamesBar to="Minions" onBack={() => setGame('minions')} />
+        <GamesBar to="Minions" onBack={toMinions} />
         <Suspense fallback={<div aria-busy>Loading the ring…</div>}>
-          <PetFight pets={playable} myName={readHandle()} authed={!!authed} />
+          <PetFight pets={playable} myName={readHandle()} authed={!!authed} asked={asked} />
         </Suspense>
       </>
     )
@@ -203,13 +238,14 @@ export function GamesRoom({
   if (game === 'park')
     return (
       <>
-        <GamesBar to="Minions" onBack={() => setGame('minions')} />
+        <GamesBar to="Minions" onBack={toMinions} />
         <Suspense fallback={<div aria-busy>Finding the park…</div>}>
           <ParkRoom
             pets={playable}
             extras={extras}
             myName={readHandle()}
             authed={!!authed}
+            asked={asked}
             onControlChange={onControlChange}
           />
         </Suspense>

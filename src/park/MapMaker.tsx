@@ -6,14 +6,17 @@ import {
   useRef,
   useState,
   useSyncExternalStore,
+  type CSSProperties,
 } from 'react'
 import { ArtThumb } from '../draw/ArtThumb'
 import { DraftOffer } from '../drafts/DraftOffer'
 import { useKeptDraft } from '../drafts/useKeptDraft'
 import { spread } from '../draw/frames'
 import { gallery, subscribeGallery } from '../draw/gallery'
+import { wheelScale, wheelZooms } from '../draw/paperZoom'
 import {
   loopFrames,
+  MAX_POINTS,
   paintDrawing,
   paintStroke,
   type Drawing,
@@ -59,7 +62,7 @@ import {
 import { signSide } from './signSide'
 import { downBy, outBy } from './strike'
 import { PARK, type Spot } from './walk'
-import { blankZone, brushZone, packZone, readZone, ZONE, zoneIsEmpty } from './zone'
+import { blankZone, packZone, readZone, strokeZone, ZONE, zoneIsEmpty } from './zone'
 import { emptyHistory, noteEdit, stepBack, stepOn, type History } from './edits'
 
 /**
@@ -181,7 +184,40 @@ const NIB = { min: 0.1, max: 10, step: 0.05, start: 1 }
 const WHEEL = 1.12
 
 /**
- * How far in you can go, and how the wheel steps.
+ * One notch of a size, up or down.
+ *
+ * ⚠️ AND AT LEAST ONE STEP OF ITS SLIDER, or it sticks where 12% rounds to nothing: a size of 1 is
+ * 1.12, which is 1 again on a slider of quarters, so the wheel took a stamp down to 1 and could
+ * never bring it back.
+ */
+const notch = (v: number, up: boolean, k: { min: number; max: number; step: number }) => {
+  const to = Math.round((v * (up ? WHEEL : 1 / WHEEL)) / k.step) * k.step
+  return Math.max(k.min, Math.min(k.max, up ? Math.max(to, v + k.step) : Math.min(to, v - k.step)))
+}
+
+/**
+ * How much of a notch one wheel event is worth, with its direction.
+ *
+ * ⚠️ A NOTCH IS A CLICK OF A MOUSE WHEEL AND NOT AN EVENT. A trackpad sends dozens of small ones for
+ * one push of two fingers, and at a notch each that ran a size to the end of its slider. A click is
+ * 100 or 120 px, or 3 lines in Firefox (1 is lines, 2 is pages), and all of them are past 48 —
+ * except on a Mac, which makes a slow click a few px and a fast one many: see WHEEL_REST.
+ */
+const notches = (by: number, mode: number) => {
+  const px = by * (mode === 1 ? 16 : mode === 2 ? 800 : 1)
+  return Math.max(-1, Math.min(1, px / 48))
+}
+
+/**
+ * How long the wheel has to have been still, in ms, for the next turn of it to be a whole notch
+ * however small. One click of a Mac mouse turned slowly is about 4px, so counted by distance alone a
+ * dozen clicks went by before a size moved. A push of two fingers sends its events a few ms apart, so
+ * only its first is ever taken this way.
+ */
+const WHEEL_REST = 100
+
+/**
+ * How far in you can go, and how the + and − step.
  *
  * ⚠️ THE FIELD IS THREE SCREENS ACROSS AND THE CARD IS ONE COLUMN WIDE, which is the whole
  * reason this exists — reported as there being no way to zoom in or move around with any of the
@@ -278,10 +314,33 @@ const say = (creatures: number) =>
     ? `${Math.round(creatures * 100)}% of a creature`
     : `${+creatures.toFixed(2)} creatures`
 
+/**
+ * How far apart two places on the map are AS THEY LOOK, as a fraction of its width.
+ *
+ * ⚠️ `x` IS A FRACTION OF THE WIDTH AND `y` OF THE HEIGHT, and the map is 1.6 times wider than it is
+ * tall. Read as one unit, the same drag was 1.6 times longer going down than going across, so a
+ * column of stamps came out that much closer together than a row of them.
+ */
+const apart = (a: Spot, b: Spot) => Math.hypot(a.x - b.x, (a.y - b.y) / MAP_GUIDE.paper)
+
 /** how far the pointer has to move before a path records another point — see simplifyDrawing */
 const STEP = 0.0025
-/** a path this long is already more detail than a world-sized stroke can show */
-const MAX_POINTS = 400
+/** and never less than this however far in you are: a kept map stores thousandths — see rowsOf */
+const FINEST = 0.001
+/**
+ * How many points one stroke holds before a drag that is still going starts the next.
+ *
+ * ⚠️ FULL USED TO MEAN THE BRUSH STOPPED, with the button still down: four hundred points, which is
+ * a few seconds of filling in a lake. "Already more detail than a world-sized stroke can show" is
+ * true of a line and false of a scribble.
+ *
+ * ⚠️ TWO NUMBERS. Spray is dots, five to a point and every one drawn again on every move, and nobody
+ * can see where one stroke of it ends. The others are lines, and where a see-through one crosses the
+ * stroke before it the place shows darker — so they get everything the format keeps, which makes
+ * that join rare. Crayon is one of them: it looks like dots of wax and is three lines at half
+ * strength, and at 400 a patch filled in with it came out in blocks, each darker than the last.
+ */
+const pointsIn = (t: Tool) => (t === 'spray' ? 400 : MAX_POINTS)
 /**
  * ⚠️ A CEILING WITH A REASON RATHER THAN A ROUND NUMBER. A map is capped at 200KB and the
  * ground is packed alongside the palette, so the real limit is bytes and the room already
@@ -289,6 +348,13 @@ const MAX_POINTS = 400
  * document nobody can undo their way out of, and it is far above any hand-drawn map.
  */
 const MAX_GROUND = 800
+
+/**
+ * How soon after a press, in ms, or how short a way into it, in px of the screen, a second finger
+ * still means the two of them together. Past both, the first finger was at work: see `down`.
+ */
+const PINCH_IN = 400
+const PINCH_NEAR = 24
 
 /**
  * Whether a list already has a map that keeping under this name would replace.
@@ -511,8 +577,8 @@ export function MapMaker({ stamp }: { stamp?: string | null }) {
    *
    * ⚠️ A STEP IS THE SLICE THAT IS ABOUT TO CHANGE, not the whole document — see edits.ts. And
    * it is taken at the START OF A GESTURE, so a drag that lays thirty trees or paints a long
-   * stroke of no-walk comes back in one press, which is what a hand expects. `sank` already
-   * counted pieces that way for the pinch; this is the same idea for everything.
+   * stroke of no-walk comes back in one press, which is what a hand expects. A second finger puts
+   * back the same slice, for the same reason — see `begun`.
    */
   const [hist, setHist] = useState<History<Step>>(() => emptyHistory<Step>())
 
@@ -604,15 +670,24 @@ export function MapMaker({ stamp }: { stamp?: string | null }) {
    */
   const done = useRef<HTMLCanvasElement | null>(null)
   const live = useRef<Stroke | null>(null)
-  /** where the last stamp of a drag went, so the next one keeps its distance — see `sow` */
+  /** the strokes this same drag has already filled — see `pointsIn`, and `up`, which keeps them */
+  const laid = useRef<Stroke[]>([])
+  /**
+   * where the last stamp of a drag went, so the next one keeps its distance — see `sow` — or the
+   * last place the no-walk brush was seen, so the next dab joins up with it
+   */
   const sown = useRef<Spot | null>(null)
   /** whether a stamping drag is in progress — the drawing modes use `live` for the same job */
   const held = useRef(false)
-  /** how many pieces there were when this stamping gesture began, so a pinch can undo it */
-  const sank = useRef(0)
+  /**
+   * What the press now down is about to change, and the history as it was before it — what a second
+   * finger puts back. Null when no press is down, or when it changed nothing. With when it landed and
+   * how far it has gone since, along its own way, which is how work is told from the start of a pinch.
+   */
+  const begun = useRef<{ step: Step; hist: History<Step>; at: number; gone: number } | null>(null)
   /** ⚠️ read inside a non-passive wheel listener, which is wired once and cannot re-close */
-  const now = useRef({ mode, fat, nib, zfat })
-  now.current = { mode, fat, nib, zfat }
+  const now = useRef(mode)
+  now.current = mode
 
   /**
    * ⚠️ CROPPED ONCE, HERE, AND MEMOISED. A stamp is the thing somebody drew, not the sheet
@@ -667,8 +742,20 @@ export function MapMaker({ stamp }: { stamp?: string | null }) {
     [name, palette, pieces, inkDoc, spawn, block, doors],
   )
 
+  /** nothing is being drawn, laid or painted any more. What a press has already put down stays. */
+  const letGo = () => {
+    live.current = null
+    laid.current = []
+    begun.current = null
+    held.current = false
+    sown.current = null
+  }
+
   /** Put a whole map on the board to work on — a kept one, or an unsaved one brought back. */
   const openDoc = (d: MapDoc) => {
+    /* ⚠️ a finger may still be down on the last map, and what it had begun was the last map's: its
+       line, its stamps, and the pieces a second finger would put back */
+    letGo()
     setName(d.name)
     setPalette(d.palette)
     setPieces(d.pieces)
@@ -767,12 +854,24 @@ export function MapMaker({ stamp }: { stamp?: string | null }) {
     if (!bc) return
     bc.setTransform(1, 0, 0, 1, 0, 0)
     bc.clearRect(0, 0, pw, ph)
-    if (inkDoc) {
-      const { x, y, z } = view.current
-      bc.translate(-x * z * pw, -y * z * ph)
-      paintDrawing(bc, inkDoc, pw * z, ph * z)
-    }
+    const { x, y, z } = view.current
+    bc.translate(-x * z * pw, -y * z * ph)
+    if (inkDoc) paintDrawing(bc, inkDoc, pw * z, ph * z)
+    /* and what a drag still going has finished with, or zooming in the middle of one hides it */
+    for (const k of laid.current) paintStroke(bc, k, pw * z, ph * z)
   }, [inkDoc])
+
+  /** a full stroke of a drag that has not ended: onto the committed copy, so no move draws it again */
+  const lay = useCallback((k: Stroke) => {
+    laid.current.push(k)
+    const back = done.current
+    const bc = back?.getContext('2d')
+    if (!back || !bc) return
+    const { x, y, z } = view.current
+    bc.setTransform(1, 0, 0, 1, 0, 0)
+    bc.translate(-x * z * back.width, -y * z * back.height)
+    paintStroke(bc, k, back.width * z, back.height * z)
+  }, [])
 
   /**
    * Every stamped piece, on one canvas.
@@ -981,14 +1080,34 @@ export function MapMaker({ stamp }: { stamp?: string | null }) {
   const zoomer = useRef(closer)
   zoomer.current = closer
 
+  /** while a kept draft is being offered there is no field on the page, and the next one is a new one */
+  const asking = !!wip.offered
+
   useEffect(() => {
     redraw()
-    /* ⚠️ a window listener rather than a ResizeObserver: the field is a percentage of the
-       card and the card is a percentage of the page, so the only thing that changes its
-       size is the window changing. An observer here would also be untestable — see CLAUDE.md */
     window.addEventListener('resize', redraw)
     return () => window.removeEventListener('resize', redraw)
-  }, [redraw])
+    /* ⚠️ `asking` because Start fresh changes nothing else, and its field has canvases of its own
+       that nothing had sized or painted yet */
+  }, [redraw, asking])
+
+  /**
+   * ⚠️ AND WHEN ONLY THE FIELD CHANGES SIZE, which the window never says. In a window on the shared
+   * canvas somebody drags the edge out, and the map went from 372px across to 672 on canvases still
+   * painted for 372: everything on it stretched and blurred until the next edit. Text size is
+   * another way.
+   *
+   * Wired once a field and asked through a ref, because an observer reports the moment it starts
+   * watching: on `redraw` itself, every stamp would paint the map twice.
+   */
+  const redrawer = useRef(redraw)
+  redrawer.current = redraw
+  useEffect(() => {
+    if (!field.current) return
+    const seen = new ResizeObserver(() => redrawer.current())
+    seen.observe(field.current)
+    return () => seen.disconnect()
+  }, [asking])
 
   /**
    * ⚠️ SPACE IS HELD, NOT PRESSED, which is why this is a key listener and not a button.
@@ -1016,50 +1135,66 @@ export function MapMaker({ stamp }: { stamp?: string | null }) {
   }, [])
 
   /**
-   * The wheel resizes whatever you are about to put down.
+   * The wheel over the map: plain is the page's, Shift sizes what you are about to put down, and
+   * Ctrl or ⌘ zooms.
+   *
+   * ⚠️ THE BARE WHEEL SIZED THINGS UNTIL 30 Dec 2026, and that had been asked for (24 Sept). It was
+   * taken back for the reason Paint gave its own up (90c7264b): the map is the biggest thing on the
+   * page, so with the wheel taken there was no scrolling past it, and somebody trying to moved the
+   * Fat slider without knowing. The sizing is still here, one key away.
    *
    * ⚠️ addEventListener WITH passive:false, NOT onWheel. React attaches wheel handlers
    * passively, and a passive listener may not call preventDefault — so through JSX the size
    * would change AND the page would scroll out from under the field at the same time. This is
    * the one thing here that cannot be written as a prop.
    *
-   * ⚠️ AND IT READS ITS SETTINGS FROM A REF. Wired once, so a listener closing over
-   * `fat` would go on adding to whatever `fat` was when the field mounted.
+   * ⚠️ AND IT ASKS THE ROOM THROUGH REFS AND UPDATERS. Wired once a field, so a listener closing
+   * over `fat` would go on adding to whatever `fat` was when the field mounted.
    */
   useEffect(() => {
     const el = field.current
     if (!el) return
+    /* what is left of a notch between one small event and the next, and when the last one came */
+    let owed = 0
+    let turnedAt = -Infinity
     const turn = (e: WheelEvent) => {
-      if (e.deltaY === 0) return
+      const zooms = wheelZooms(e)
+      const m = now.current
+      /* the page's, and so is Shift on the two tabs that have nothing to size */
+      if (!zooms && (!e.shiftKey || m === 'spawn' || m === 'door')) return
+      /* ⚠️ Shift turns a wheel sideways in most browsers, so the turn arrives as deltaX */
+      const by = e.deltaY || (zooms ? 0 : e.deltaX)
+      if (!by) return
       e.preventDefault()
-      /**
-       * ⚠️ PLAIN WHEEL RESIZES AND ctrl/⌘ ZOOMS. The paint room next door zooms the same way now;
-       * only the plain wheel differs, a brush size here and the page's own scroll there.
-       * Resizing what you are about to put down was asked for on the bare wheel, and taking it
-       * back to make room for zoom would be undoing the thing that was wanted. The modifier is
-       * the browser's own zoom gesture, so it is the one people already reach for.
-       */
-      if (e.ctrlKey || e.metaKey) {
+      /* the shared canvas zooms on a wheel of its own (CircuitCanvas): one turn must not do both */
+      e.stopPropagation()
+      if (zooms) {
         const r = el.getBoundingClientRect()
+        if (!r.width || !r.height) return
         zoomer.current(
-          view.current.z * (e.deltaY < 0 ? ZOOM.step : 1 / ZOOM.step),
+          wheelScale(view.current.z, e),
           (e.clientX - r.left) / r.width,
           (e.clientY - r.top) / r.height,
         )
         return
       }
-      const { mode: m, fat: f, nib: n, zfat: z } = now.current
-      if (m === 'spawn' || m === 'door') return
-      const by = e.deltaY < 0 ? WHEEL : 1 / WHEEL
-      const fat = (v: number) =>
-        Math.max(FAT.min, Math.min(FAT.max, Math.round((v * by) / FAT.step) * FAT.step))
-      if (m === 'stamp') setFat(fat(f))
-      else if (m === 'block') setZfat(fat(z))
-      else setNib(Math.max(NIB.min, Math.min(NIB.max, Math.round((n * by) / NIB.step) * NIB.step)))
+      const rested = e.timeStamp - turnedAt > WHEEL_REST
+      turnedAt = e.timeStamp
+      const turned = rested ? Math.sign(by) : notches(by, e.deltaMode)
+      /* turning back starts again rather than paying off the other way first */
+      owed = rested || owed * turned < 0 ? turned : owed + turned
+      if (Math.abs(owed) < 1) return
+      owed = 0
+      const up = by < 0
+      if (m === 'stamp') setFat((v) => notch(v, up, FAT))
+      else if (m === 'block') setZfat((v) => notch(v, up, FAT))
+      else setNib((v) => notch(v, up, NIB))
     }
     el.addEventListener('wheel', turn, { passive: false })
     return () => el.removeEventListener('wheel', turn)
-  }, [])
+    /* ⚠️ `asking`, or the field that arrives once a kept draft is answered never hears a wheel and
+       Ctrl zooms the whole site instead of the map */
+  }, [asking])
 
   /**
    * The painted zone, drawn over the scenery.
@@ -1144,9 +1279,12 @@ export function MapMaker({ stamp }: { stamp?: string | null }) {
    *
    * ⚠️ SPACED BY ITS OWN WIDTH, so the gap looks the same whatever size you are stamping.
    * A fixed spacing lays big trees far apart and small ones in a solid smear.
+   *
+   * ⚠️ AND SEVERAL AT ONCE, because one move of a quick hand can pass the places of four. They go
+   * down together, in one update — see `furrow`.
    */
-  const sow = (s: Spot) => {
-    if (!chosen) return
+  const sow = (spots: Spot[]) => {
+    if (!chosen || !spots.length) return
     if (pieces.length >= MAX_PIECES) {
       setSaid('That is as many things as one map holds.')
       return
@@ -1168,12 +1306,11 @@ export function MapMaker({ stamp }: { stamp?: string | null }) {
        pressed — or rolling it 22% bigger — is the editor disagreeing with you about the one
        stamp where exactness is the entire point. */
     const alive = !!row[4]
-    const jig = scatter && !alive ? 1 + (Math.random() - 0.5) * 0.45 : 1
     const off = scatter && !alive ? wide * 0.22 : 0
-    sown.current = s
-    setPieces((was) => [
-      ...was,
-      {
+    sown.current = spots[spots.length - 1]
+    const more = spots.map((s): Piece => {
+      const jig = scatter && !alive ? 1 + (Math.random() - 0.5) * 0.45 : 1
+      return {
         art: at,
         at: {
           x: Math.max(0, Math.min(1, s.x + (Math.random() - 0.5) * off)),
@@ -1183,9 +1320,20 @@ export function MapMaker({ stamp }: { stamp?: string | null }) {
         kind: row[2],
         top: row[0] === 'stand' ? high : 0,
         ...(row[4] ? { life: row[4] } : {}),
-      },
-    ])
+      }
+    })
+    setPieces((was) => [...was, ...more].slice(0, Math.max(was.length, MAX_PIECES)))
     setSaid(null)
+  }
+
+  /** the places for stamps between the last one and here, each a stamp's own gap from the one before */
+  const furrow = (from: Spot, to: Spot): Spot[] => {
+    const gap = wide * (scatter ? 0.72 : 0.92)
+    const far = apart(from, to)
+    return Array.from({ length: Math.floor(far / gap) }, (_, i) => {
+      const t = ((i + 1) * gap) / far
+      return { x: from.x + (to.x - from.x) * t, y: from.y + (to.y - from.y) * t }
+    })
   }
 
   /** take off whatever the press is over — and keep taking them off while the press moves */
@@ -1205,6 +1353,66 @@ export function MapMaker({ stamp }: { stamp?: string | null }) {
     })
   }
 
+  /** a press is about to change this part: remember it, for ↶ Undo and for a second finger */
+  const begin = (k: Step['k'], at: number) => {
+    const step = grab(k)
+    begun.current = { step, hist, at, gone: 0 }
+    /* ⚠️ once for the whole drag, so a line of thirty trees, a long stroke of no-walk paint or a
+       scribble that filled five strokes is one press to take back */
+    setHist(noteEdit(hist, step))
+  }
+
+  /** the no-walk brush, from the last place it was seen to here */
+  const dab = (s: Spot) => {
+    strokeZone(cells.current, sown.current ?? s, s, outBy(zfat) / 2, blocking)
+    sown.current = s
+    setBlockTick((n) => n + 1)
+  }
+
+  /** carry the line on to here — into a new stroke, begun where this one ends, if this one is full */
+  const run = (s: Spot) => {
+    const k = live.current
+    if (!k) return
+    const n = k.p.length
+    if (n / 2 < pointsIn(k.t)) k.p.push(s.x, s.y)
+    else {
+      lay(k)
+      live.current = { ...k, p: [k.p[n - 2], k.p[n - 1], s.x, s.y] }
+    }
+  }
+
+  /** the press is over and what it did is kept, with its one step of Undo */
+  const finish = () => {
+    const k = live.current
+    const before = laid.current
+    letGo()
+    if (!k) return
+    /**
+     * ⚠️ A TAP IS A DOT, NOT NOTHING. A two-point tool dragged nowhere would be a zero-sized
+     * box, and a path of one point has no direction to be drawn along — so both get a second
+     * point a hair away, which is what every freehand tool here already draws for a tap.
+     */
+    if (k.p.length < 4) k.p = [k.p[0], k.p[1], k.p[0] + 0.0004, k.p[1] + 0.0004]
+    setGround((g) => [...g, ...before, k])
+    /* ⚠️ the branch was already ended when this stroke STARTED — begin() does it, the same
+       way it does for a stamp or a zone. Clearing it again here would be a second rule saying
+       the same thing, free to disagree the day one of them moves. */
+    setSaid(null)
+  }
+
+  /**
+   * The press was never meant for the map: the part it changed as it was before, whichever of the
+   * five it was. The history goes back with it, or Undo has a step in it that undoes nothing.
+   */
+  const takeBack = () => {
+    const was = begun.current
+    letGo()
+    if (!was) return
+    put(was.step)
+    setHist(was.hist)
+    setSaid(null)
+  }
+
   const down = (e: React.PointerEvent<HTMLDivElement>) => {
     fingers.current.set(e.pointerId, { x: e.clientX, y: e.clientY })
     /**
@@ -1212,17 +1420,25 @@ export function MapMaker({ stamp }: { stamp?: string | null }) {
      * surface means "move the paper", never "draw two lines" — and the stroke already begun is
      * thrown away rather than committed, because it was the beginning of a gesture that turned
      * out to be a pinch. Committing it would leave a stray mark every time somebody zoomed.
+     *
+     * ⚠️ BY PUTTING BACK WHAT THE PRESS REMEMBERED, whatever the press was. This cut `pieces` to a
+     * count that only a stamping press took, while the no-walk brush held the same flag — so on a
+     * phone, opening a kept map and pinching it in No-walk zones cut the pieces to nothing: every
+     * tree and rock gone, and Undo put back the zone. One rule for the five parts has no count to be
+     * wrong, and it takes back the dab of no-walk paint, the door and the start as well, each of
+     * which a pinch used to leave behind.
+     *
+     * ⚠️ UNLESS THE FIRST ONE HAS BEEN AT WORK. A palm or a second finger that brushes the map at the
+     * end of a long wall is not the start of a pinch, and taking that back lost all of it, with
+     * nothing in Undo or Redo to bring it home. So a press that has gone on for a while AND gone
+     * some way is finished instead, as if it had been let go, and one Undo still takes it back.
      */
     if (fingers.current.size === 2) {
       const [a, b] = [...fingers.current.values()]
       const r = field.current?.getBoundingClientRect()
-      live.current = null
-      /* ⚠️ AND THE STAMP THE FIRST FINGER ALREADY PUT DOWN GOES WITH IT. A touch places
-         one immediately — that is what makes a tap work — so reaching in to zoom left a tree
-         behind every time. The count at the start of the gesture is the whole undo. */
-      if (held.current) setPieces((was) => was.slice(0, sank.current))
-      held.current = false
-      sown.current = null
+      const was = begun.current
+      if (was && was.gone > PINCH_NEAR && e.timeStamp - was.at > PINCH_IN) finish()
+      else takeBack()
       shove.current = null
       if (r && r.width > 1) {
         const cx = (a.x + b.x) / 2
@@ -1270,7 +1486,7 @@ export function MapMaker({ stamp }: { stamp?: string | null }) {
       /* it still works; it just stops at the edge */
     }
     if (mode === 'spawn') {
-      remember('spawn')
+      begin('spawn', e.timeStamp)
       setSpawn(s)
       setSaid('That is where you will arrive.')
       return
@@ -1284,26 +1500,22 @@ export function MapMaker({ stamp }: { stamp?: string | null }) {
         setSaid('Eight doors is as many as one map holds.')
         return
       }
-      remember('doors')
+      begin('doors', e.timeStamp)
       setDoors((was) => [...was, { at: s, wide: outBy(3), to: leadsTo }])
       setSaid(`A door to "${leadsTo}".`)
       return
     }
     if (mode === 'stamp') {
       held.current = true
-      /* ⚠️ once for the whole drag, so a line of thirty trees is one press to take back */
-      remember('pieces')
-      sank.current = pieces.length
+      begin('pieces', e.timeStamp)
       if (erasing) rub(s)
-      else sow(s)
+      else sow([s])
       return
     }
     if (mode === 'block') {
       held.current = true
-      /* ⚠️ the whole stroke of no-walk paint is one step, not one per pointermove */
-      remember('zone')
-      brushZone(cells.current, s.x, s.y, outBy(zfat) / 2, blocking)
-      setBlockTick((n) => n + 1)
+      begin('zone', e.timeStamp)
+      dab(s)
       return
     }
     if (ground.length >= MAX_GROUND) {
@@ -1314,14 +1526,18 @@ export function MapMaker({ stamp }: { stamp?: string | null }) {
     }
     /* ⚠️ at the start, like the stamping and the no-walk paint, so all five parts of a map
        are remembered the same way rather than this one being special */
-    remember('ground')
+    begin('ground', e.timeStamp)
+    laid.current = []
     live.current = { t: tool, c: ink, a: alpha, w: downBy(nib), p: [s.x, s.y] }
     show()
   }
 
   const move = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (fingers.current.has(e.pointerId))
+    const from = fingers.current.get(e.pointerId)
+    if (from) {
+      if (begun.current) begun.current.gone += Math.hypot(e.clientX - from.x, e.clientY - from.y)
       fingers.current.set(e.pointerId, { x: e.clientX, y: e.clientY })
+    }
     const grip = pinch.current
     if (grip) {
       if (fingers.current.size < 2) return
@@ -1355,23 +1571,16 @@ export function MapMaker({ stamp }: { stamp?: string | null }) {
     if (held.current) {
       const s = spotOf(e)
       if (!s) return
-      if (mode === 'block') {
-        brushZone(cells.current, s.x, s.y, outBy(zfat) / 2, blocking)
-        setBlockTick((n) => n + 1)
-        return
-      }
+      if (mode === 'block') return dab(s)
       if (erasing) return rub(s)
-      /* far enough from the last one to be a separate thing rather than a smear */
       /**
-       * ⚠️ ONE PER PRESS WHEN IT IS ALIVE. The brush lays about ten a second, which is what
+       * ⚠️ ONE PER PRESS WHEN IT IS ALIVE. A drag lays one every stamp's width, which is what
        * makes a forest and what would make forty bosses out of one careless drag — against a
        * piece limit of 2000 and a fight nobody could win. A creature is a thing you place,
        * not a texture you paint.
        */
       if (lifeOf(does)) return
-      const last = sown.current
-      const gap = wide * (scatter ? 0.72 : 0.92)
-      if (!last || Math.hypot(s.x - last.x, s.y - last.y) >= gap) sow(s)
+      sow(sown.current ? furrow(sown.current, s) : [s])
       return
     }
     const k = live.current
@@ -1382,10 +1591,11 @@ export function MapMaker({ stamp }: { stamp?: string | null }) {
       /* a box is where you started and where you are; there is never a third point */
       k.p = [k.p[0], k.p[1], s.x, s.y]
     } else {
-      const n = k.p.length
-      const far = Math.hypot(s.x - k.p[n - 2], s.y - k.p[n - 1])
-      if (far < STEP || n / 2 >= MAX_POINTS) return
-      k.p.push(s.x, s.y)
+      const last = { x: k.p[k.p.length - 2], y: k.p[k.p.length - 1] }
+      /* ⚠️ a step of the HAND, so a shorter one the further in you are. The same distance on the map
+         at any zoom made a small circle at 6× a shape with nine corners. */
+      if (apart(s, last) < Math.max(FINEST, STEP / view.current.z)) return
+      run(s)
     }
     show()
   }
@@ -1399,11 +1609,21 @@ export function MapMaker({ stamp }: { stamp?: string | null }) {
       if (fingers.current.size < 2) pinch.current = null
       return
     }
-    const k = live.current
-    live.current = null
-    held.current = false
-    sown.current = null
-    const wasShoving = !!shove.current
+    /**
+     * ⚠️ TAKEN BY THE BROWSER IS NOT LET GO. A door and the start go down the moment a finger lands,
+     * and in those two tabs one finger may still scroll the page (see .map-field.is-placing): the
+     * browser says nothing until it has moved a little, and then takes it with a pointercancel. So
+     * scrolling past the map left a door on it every time.
+     */
+    const what = begun.current?.step.k
+    if (e.type === 'pointercancel' && (what === 'doors' || what === 'spawn')) return takeBack()
+    /* ⚠️ a path ends where the hand let go, not at the last point it was long enough to record.
+       Not on a cancel, whose coordinates are nothing. */
+    if (e.type === 'pointerup' && live.current && !TWO_POINT.has(live.current.t)) {
+      const s = spotOf(e)
+      const p = live.current.p
+      if (s && apart(s, { x: p[p.length - 2], y: p[p.length - 1] }) > 0) run(s)
+    }
     shove.current = null
     try {
       if (e.currentTarget.hasPointerCapture(e.pointerId))
@@ -1411,18 +1631,7 @@ export function MapMaker({ stamp }: { stamp?: string | null }) {
     } catch {
       /* nothing to release */
     }
-    if (wasShoving || !k) return
-    /**
-     * ⚠️ A TAP IS A DOT, NOT NOTHING. A two-point tool dragged nowhere would be a zero-sized
-     * box, and a path of one point has no direction to be drawn along — so both get a second
-     * point a hair away, which is what every freehand tool here already draws for a tap.
-     */
-    if (k.p.length < 4) k.p = [k.p[0], k.p[1], k.p[0] + 0.0004, k.p[1] + 0.0004]
-    setGround((g) => [...g, k])
-    /* ⚠️ the branch was already ended when this stroke STARTED — remember() does it, the same
-       way it does for a stamp or a zone. Clearing it again here would be a second rule saying
-       the same thing, free to disagree the day one of them moves. */
-    setSaid(null)
+    finish()
   }
 
   /**
@@ -1983,26 +2192,32 @@ export function MapMaker({ stamp }: { stamp?: string | null }) {
             </button>
           </div>
           {/* ⚠️ THE ERASER DOES NOT USE A COLOUR, so the swatches go when it is picked rather
-              than sitting there implying one of them is about to be rubbed out. */}
-          {tool !== 'eraser' && (
-            <div className="map-row" role="group" aria-label="What colour">
-              {GROUND_INK.map((c) => (
-                <button
-                  key={c}
-                  className={'map-ink-pick' + (c === ink ? ' is-on' : '')}
-                  style={{ background: c }}
-                  aria-pressed={c === ink}
-                  aria-label={c}
-                  title={c}
-                  onClick={() => setInk(c)}
-                />
-              ))}
-              <label className="map-ink-any" title="Any colour">
-                <span className="sr-only">Any colour</span>
-                <input type="color" value={ink} onChange={(e) => setInk(e.target.value)} />
-              </label>
-            </div>
-          )}
+              than sitting there implying one of them is about to be rubbed out.
+              ⚠️ BUT THEIR ROOM STAYS, from 700px up, where this row is above the map: taken out of
+              the page it pulled the whole map up under the pointer as Rub out was pressed, and
+              pushed it down again at the next brush. `is-idle` hides them from the eye, the
+              keyboard and a screen reader alike — see index.css. */}
+          <div
+            className={'map-row' + (tool === 'eraser' ? ' is-idle' : '')}
+            role="group"
+            aria-label="What colour"
+          >
+            {GROUND_INK.map((c) => (
+              <button
+                key={c}
+                className={'map-ink-pick' + (c === ink ? ' is-on' : '')}
+                style={{ background: c }}
+                aria-pressed={c === ink}
+                aria-label={c}
+                title={c}
+                onClick={() => setInk(c)}
+              />
+            ))}
+            <label className="map-ink-any" title="Any colour">
+              <span className="sr-only">Any colour</span>
+              <input type="color" value={ink} onChange={(e) => setInk(e.target.value)} />
+            </label>
+          </div>
         </>
       ) : (
         <>
@@ -2100,14 +2315,21 @@ export function MapMaker({ stamp }: { stamp?: string | null }) {
         className={
           'map-field' +
           (erasing && mode === 'stamp' ? ' is-erasing' : '') +
+          /* one finger may scroll the page past the map here — see `up`, and .is-placing */
           (mode === 'spawn' || mode === 'door' ? ' is-placing' : '') +
           /* ⚠️ a STAMPING drag is a drag too, so touch-action has to be none for it as well —
              see .map-field.is-drawing, which is why this is not just `drawing` any more */
           (mode !== 'spawn' && mode !== 'door' ? ' is-drawing' : '')
         }
         /* ⚠️ THE WORLD'S SHAPE, NOT A SQUARE. Three screens by three is square in screenfuls
-           and 16:10 in pixels — see MAP_GUIDE.paper, which is where that sum lives. */
-        style={{ aspectRatio: String(MAP_GUIDE.paper) }}
+           and 16:10 in pixels — see MAP_GUIDE.paper, which is where that sum lives. Said twice,
+           because the stylesheet works out the width that fits a window's height from it. */
+        style={
+          {
+            aspectRatio: String(MAP_GUIDE.paper),
+            '--map-ar': String(MAP_GUIDE.paper),
+          } as CSSProperties
+        }
         onPointerDown={down}
         onPointerMove={move}
         onPointerUp={up}
@@ -2401,12 +2623,12 @@ export function MapMaker({ stamp }: { stamp?: string | null }) {
         {mode === 'door'
           ? 'Choose a map, then press the field to put a door there. Walk into it in the park and you come out where that map starts.'
           : mode === 'block'
-            ? 'Paint where nobody may walk. It is never drawn in the park — it is the rule, and the scenery is the picture, so put something there people can see.'
+            ? 'Paint where nobody may walk. It is never drawn in the park — it is the rule, and the scenery is the picture, so put something there people can see. Hold shift and scroll to change how fat the brush is.'
             : mode === 'spawn'
               ? 'Press the field to say where you arrive. Without one you start in the middle of everything you placed.'
               : mode === 'draw'
-                ? 'Drag on the field to draw. The whole field is the park, so a line across it is a walk of three screens. The wheel changes how fat the line is.'
-                : 'Pick a picture, then press to put it down — or DRAG to lay a line of them. The same picture can go down as many times as you like, and is only kept once. The wheel changes the size.'}
+                ? 'Drag on the field to draw. The whole field is the park, so a line across it is a walk of three screens. Hold shift and scroll to change how fat the line is.'
+                : 'Pick a picture, then press to put it down — or DRAG to lay a line of them. The same picture can go down as many times as you like, and is only kept once. Hold shift and scroll to change the size.'}
       </p>
       {ask.dialog}
     </section>

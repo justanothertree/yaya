@@ -2720,6 +2720,8 @@ Defaults taken, each easy to change:
   replaced the whole site. Now the call dock, the pet and the music dock disappear quietly, and a
   dialog someone asked for shows "That didn't load" with Refresh and Close. Nothing is retried
   beyond what lazyRetry already does, because `retryLazyPages()` would remount the room you are in.
+  (One piece was missed: the visualiser's floating window had nothing round it until 30 Dec 2026, see
+  96.)
 
 ---
 
@@ -2777,18 +2779,12 @@ Defaults taken, each easy to change:
     Paint leaves a key another room already answered, so the two do not both undo.
   - A key pressed with the focus on a control outside every window (Tile, Fit all, a nav link)
     is not Paint's.
-  - Paint still acts on keys while its window is minimised, until a press in another window.
+    **The rest is §90 (30 Dec 2026):** Paint, the Circuit and the profile editor now ask the
+    Instrument's question, so a key is answered once, and a minimised Paint answers none.
 
   **What is left:**
-  - A note drawn while one of Paint's or the Circuit's buttons still has the focus is answered
-    twice, and a press on their title bar with a piano key focused is answered by nobody (§74e).
   - The Try field has no typing guard: with it open, W A S D, F, G and 1 2 3 typed into a field
     inside Paint's own window, or into any field when Paint is a page of its own, do not arrive.
-  - After dragging the bare canvas on the Circuit's own page, which of Paint and the Circuit
-    takes the next Ctrl+Z depends on which listener runs first. Making it follow the last window
-    used needs the Circuit to remember that too.
-  - Not checked on a touch screen: a finger stroke may leave the focus on a button in another
-    window, and the next key then goes to that window, or to nobody when it is the Instrument's.
 
 - **42f. Typing a number in the Log and changing day within 600ms saves it to the day it was
   typed on.** Before, it was saved to the new day, or dropped. The same save now also runs when
@@ -2981,7 +2977,8 @@ it also changes the Tab order, which is why it was not done without asking.
 When the errand is done Paint takes them to Minions, and the map maker's closing button reads "✓
 Done — back to Minions". For a visitor from the front door that is the right room, since what
 they made is in it, and the wrong word, since they have never been. Paint is not this work's to
-edit. **Proposed:** "✓ Done — see it in Minions".
+edit. **Proposed:** "✓ Done — see it in Minions". (Since section 91, somebody a game sent to make a
+minion is taken back to that game. The front door's own doors still end at Minions.)
 
 **43l, when the pictures do not arrive.** The creatures and the park's ground are fetched on their
 own now (`docs/2026-12-22-landing-front-door.md` has why and what it saves). If that fetch fails,
@@ -3473,21 +3470,18 @@ which had made it worse. The others are as they were found, because that work wa
   figures for the follow-up, taken in a window as tall as the phone's whole screen. A phone's
   browser leaves less than that.)
 
-- **Somebody who comes back within ten minutes, with a deploy in between, can meet an empty page
-  until they reload.** The host lets a browser keep each file for ten minutes and counts them one by
-  one, so the script's copy can run out before the page's. The page then asks for a script the
-  deploy has taken away, and nothing says so or tries again. Seen in Chrome and Firefox on local
-  copies with the host's own headers. On the live site only the two copies running out apart was
-  seen. The likeliest person to meet it is whoever has just deployed and gone back to look. A few
-  lines in `index.html` that reload the page, once, when that script fails cured it in both
-  browsers, and did not go round and round when the script was gone for good.
+- **Somebody who came back within ten minutes, with a deploy in between, could meet an empty page
+  until they reloaded. Fixed 30 Dec 2026, see 96.** The host lets a browser keep each file for ten
+  minutes and counts them one by one, so the script's copy can run out before the page's. The page
+  then asked for a script the deploy had taken away, and nothing said so or tried again. The
+  likeliest person to meet it was whoever had just deployed and gone back to look.
 - The resting picture under the keys is stiller in Firefox and in Safari's engine than in Chrome:
   its rings fade and do not grow. The sizes in `@keyframes hag-ring` and `hag-core`
   (`src/index.css`) have no unit, which only Chrome takes. With `px` on them all three agree.
 - On a page the browser has translated, the number beside the bubbles stays at 6. The number and the
   words after it are two pieces of text (`src/site/HomeBubbles.tsx`), and the translator puts its
   own in place of the one React changes. Written as one piece it would move. Seen with an imitation
-  of Chrome's translator, not the real one.
+  of Chrome's translator, not the real one. **Fixed 30 Dec 2026 (section 95)**: it is one piece now.
 
 **And nine that are the app's own**, the first six from the same look and the last three from fixing
 the pill. They are about the app and not the front page, and they were there before the merges,
@@ -3497,15 +3491,16 @@ except where one of them says so:
   the box pushes it down, and after Cancel it is still at the top. The box itself works. The class
   that should hold it over the page, `modal-back` in `src/components/BugReport.tsx`, has never had a
   style. (On the front page of a phone with a track on, the sound pill is over its heading. That
-  part is new: the pill was at the foot of the screen there.)
+  part is new: the pill was at the foot of the screen there.) **The box is over the page now, 30 Dec
+  2026 (section 95).**
 - **Back from a room lands at the top of the front page, not at the door that was pressed.**
   `src/App.tsx` goes to the top whenever the room changes, and the page is longer than it was.
   Firefox on a wide window is the exception, from a room no taller than the window.
 - **On a phone, Home in the bottom bar does nothing when the front page is already open and scrolled
   down.** The name at the top left does go to the top.
-- **A link to somebody's park, or to a fight, opens an empty room for anybody with no minion.**
-  There is one button, "← Minions", and not a word about why (`src/park/ParkRoom.tsx`,
-  `src/pets/PetFight.tsx`). These are the links members send their friends.
+- **A link to somebody's park, or to a fight, opened an empty room for anybody with no minion.**
+  There was one button, "← Minions", and not a word about why. These are the links members send
+  their friends. Fixed 30 Dec 2026: it says to make a minion first (section 91).
 - The first row of Settings says "Sign in" and "or claim your name", and the room it opens has no
   way to claim one.
 - From the dark theme, the other rooms print near-white words on white paper.
@@ -3736,7 +3731,8 @@ title bar and panning the canvas all leave the focus where it was.
   takes back the last thing logged and not the song change.** Ctrl+Shift+Z puts it back. The
   Instrument stands aside because it cannot tell the empty canvas from a panel another room draws
   on the page, such as a profile block's settings, and answering there would take that room's undo.
-  The cure is the Circuit remembering the last window used, which 42e lists.
+  _The Circuit remembers the last window used since 30 Dec 2026 (§90), so there the key now does
+  nothing. The rest of this is unchanged._
 - **b.** The pop-out Visualiser and the Visualiser's own window do not count as the Instrument.
   Neither has anything to undo.
 - **c.** While a part's panel is open beside a minimised Instrument, the Instrument still counts as
@@ -3752,7 +3748,7 @@ title bar and panning the canvas all leave the focus where it was.
   is saved to the page. After pressing their window's title bar with a piano key focused, neither
   does. All of it goes if they ask `src/instrument/keyOwner.ts` the same question. The profile
   editor's settings panel would need its window's id on it first, as the Instrument's panels now
-  have.
+  have. **Done on their side, §90.**
 - **f. The Instrument's other keys still answer from any window on the canvas**: letters play
   notes, Space plays the song, and in the note editor Ctrl+C, X, V, Delete and Escape. The request
   was undo and redo. The same question would cover them. An Escape pressed in Paint still closes a
@@ -4061,7 +4057,8 @@ first.
 
 ### 44f. Left as they were
 
-- With the guide closed, ✕ Clear still leaves a creature's moves and poses behind, as before.
+- With the guide closed, ✕ Clear still leaves a creature's moves behind, as before. Its poses go
+  since 30 Dec 2026 (88d).
 - While drawing together, Start fresh clears the page for everybody, as Clear does, and the
   line says so instead of promising Undo.
 - A status message long enough to wrap still moves the map maker's tool rows by one line.
@@ -4791,13 +4788,17 @@ is gone from your Undo as well.
 
 ### 60p. How heavy a shot file may be — default taken
 
-A small file can ask for a lot of drawing: one line at twelve-fold symmetry with five echoes is
-seventy-two lines, and a Comet draws eleven pieces for every point. A shot is refused past 600,000
-pieces or 300 fills, and it says so, both when you save one and when you open one. An ordinary drawing
-is nowhere near it. About eighty lines of a hundred points, with symmetry and echo both at their
-highest, reaches it, and so do about five Comets. It was timed on a good desktop: the heaviest file
-let through paints in two to eight seconds, or about fifteen with the widest Ember, Fur or Vine. A
-phone will be slower. The alternative is a higher limit, and a slower page for whoever opens the file.
+A small file can ask for a lot of drawing: one line at twelve-fold symmetry with an echo is
+twenty-four lines (twelve, and twelve more to lay its trail), or up to seventy-two where the twelve
+stand apart and are drawn again for each copy, and a Comet draws eleven pieces for every point. A
+trail also counts for the canvas it covers, because a picture of it is stamped for each copy. A shot is refused past 600,000 pieces or 300 fills, and it says so, both when you save one and
+when you open one. An ordinary drawing is nowhere near it. About two hundred lines of a hundred points,
+with symmetry and echo both at their highest, reaches it, or about eighty small ones near the edge of
+the page, and so do about a dozen Comets, or about a thousand Crayon lines from corner to corner with
+five echoes. It was timed on a good desktop: the
+heaviest file let through paints in two to eight seconds, or about fifteen with the widest Ember, Fur
+or Vine. A phone will be slower. The alternative is a higher limit, and a slower page for whoever opens
+the file.
 
 ### 60q. "Make a minion" on a page that is only a sketch — default taken
 
@@ -6267,7 +6268,7 @@ Defaults taken, each easy to change:
   yours when you followed a link to it or pressed anything in the Lab, by hand or by key, and it still
   is after a reload or Back. You leave by the nav. It is two lines in `useToyKeys`. One exception, and
   not the Lab's: behind an open dialog the arrows walk the site, as they do in every other room. The
-  place to change that is `App.tsx`.
+  place to change that is `App.tsx`. (Not behind Report a bug, since 30 Dec 2026: section 95.)
 - **85b. Until then they still walk**, so going from room to room by arrow passes the Lab as before.
   If you have scrolled until the toy fills enough of the screen to play, it is offered the key first.
 - **85c. ↑ and Space are taken early for the lander alone.** With nothing focused they scroll the page
@@ -6308,6 +6309,397 @@ Defaults taken, each easy to change:
 
 **Not checked:** Firefox, Safari and a real phone. The same rules should hold there, but nothing here
 can run them.
+
+---
+
+## 88. The starter doodles keep off an animation (30 Dec 2026)
+
+On `fix/starters-empty-page-only`. The six doodles were offered whenever nothing was drawn, and a new
+frame is a page with nothing drawn. Picking one there put you back on "1 / 1" with your frames, holds,
+frame names and guide layers gone. They are offered now only on an empty page: no lines, one frame, no
+paper colour and no guide layer. With Frames open, a first frame that is held or named as a pose hides
+them too.
+
+With Frames closed nothing on the screen shows a hold or a name, so the doodles are offered over both,
+and a pick keeps both. The only holds and names a pick drops are on later frames that were blank and
+have gone, and one Undo gives those back. So there is nothing of an animation for it to lose.
+
+Picking a minion closes Frames, because its guide draws one picture. Frame 1's hold and name are still
+there when Frames is opened again.
+
+- **88a. A paper colour hides them** (asked for). Picking one never changed the paper, so this is about
+  the offer: somebody who has chosen a colour has started a picture. None under Paper brings them back.
+- **88b. Named layers do not hide them** — default taken. The minion guide names a layer as soon as you
+  press Head or Arms, on a page that is still empty, and the doodles belong there. A pick replaces the
+  names and one Undo gives them back, as before.
+- **88c. After ✕ Clear with Frames open on a later frame, they wait** until you go back to frame 1 or
+  close Frames. The bar still says "6 / 6" there. The other choice is for Clear to go to frame 1.
+- **88d. ✕ Clear takes the names of the frames with it** — default taken. "Frame 1 is the down pose"
+  used to stay behind when the minion guide was closed, and would have landed on the next doodle. A
+  frame's hold already went. Undo brings both back. What a layer acts like and which cast a spell layer
+  is for still stay when the guide is closed, as before.
+- **88e. A friend's Clear takes your frame names too.** It is the same Clear. Frame names are not sent
+  between people, so the friend's Undo does not bring yours back; your own Undo does.
+
+---
+
+## 89. An echo fades (30 Dec 2026)
+
+On `fix/echo-trails-fade`. Echo was written to trail fading copies and every copy went down at full
+strength, so five of them were one thick smear and echoed words could not be read. Each copy is now a
+picture of the stroke laid down fainter: with three, a quarter, a half and three quarters as strong,
+furthest faintest. Every tool with a trail does it, in a plain colour, Rainbow or Transparent, mirrored
+or not. The bucket has no trail.
+
+- **89a. Pictures already kept with an echo change with it** — default taken. A picture is kept as its
+  strokes and drawn again each time, so a profile, a minion or a park stamp made with Echo gets the
+  fade too. It is what the control says ("Fading copies trailing the way you drew"). The other choice
+  is to mark new echoes and leave old ones solid for ever, which is a change to the saved format.
+- **89b. An echoed eraser takes less away the further back it is.** It is the same rule. In a picture
+  already kept, ink that only the eraser's trail had taken away partly shows again. What the eraser
+  itself went over stays gone.
+- **89c. A bucket poured on or beside a trail may land a little differently** in a picture already
+  kept. A fill is poured again each time the picture is drawn and stops where the colour changes, and
+  the trail beside it is fainter now. Nothing was changed in the bucket.
+- **89d. Some echoed marks are slower to paint than before** — default taken. A tool that lays its marks
+  over each other, and a mandala whose petals do, has its trail laid on a canvas of its own first, and
+  that canvas costs the same however little is on it. It is only felt with no graphics card, where these
+  were measured on 30 Dec 2026, eighty marks to a page:
+  - most tools at ordinary sizes, and words, take about what they did, and long Rainbow and Comet lines
+    take less than half the time;
+  - fat Drip and Fur marks take up to about twice as long;
+  - a sharp Marker scribble in a mandala takes two to five times as long, about seven thousandths of a
+    second each at the most, and a fat Pencil line six times, about two thousandths each;
+  - fat Marker taps in a mandala have the biggest change, because they cost next to nothing before: 445
+    ms for eighty against 25.
+
+  A drawing pays this when it is opened or repainted, and the mark being drawn pays its own share each
+  frame. With a graphics card, short mirrored marks take up to about three times what they did, which is
+  about a thousandth of a second each. The other choice is to draw every copy again. That is right for
+  one plain line, which is drawn that way, and it cannot fade marks that lie over each other.
+
+- **89e. A shot file of very many echoed marks may be refused now** (see 60p). Four thousand Crayon
+  lines from corner to corner with five echoes used to open, and about a thousand is the most now. So
+  did four thousand fat dabs mirrored twelve times with five echoes, and about nine hundred is the most
+  now. Long mirrored lines with five echoes are the other way about: more than twice as many are let
+  through.
+
+**Not checked:** Safari itself and a real phone. The strengths were read back from Chrome, Firefox and
+a WebKit build.
+
+---
+
+## 90. One Ctrl+Z, one window: Paint, the Circuit and the profile editor (30 Dec 2026)
+
+Built on `fix/undo-one-owner`. This is the other half of §74 and finishes 42e.
+
+On the canvas each room decided for itself whether a Ctrl+Z was meant for it. The Instrument went by
+the window last pressed in. The other three went by where the key came from, and a press does not
+always take the focus with it. So one key could be answered twice, or by nobody:
+
+| on the canvas                                                   | before                             | now             |
+| --------------------------------------------------------------- | ---------------------------------- | --------------- |
+| a note drawn while a Paint button has the focus, then Ctrl+Z    | the note and a stroke go           | the note goes   |
+| a piano key, then Paint's title bar, then Ctrl+Z                | nothing                            | the stroke goes |
+| a song change, then Tile, then Ctrl+Z, on the Circuit's canvas  | the last thing logged goes         | nothing         |
+| a note drawn while a profile editor button has the focus        | the note, and maybe a profile step | the note goes   |
+| a Paint stroke, then dragging the bare canvas, on the Circuit's | the stroke or the last log entry   | the stroke goes |
+| a Log button, then the Instrument's title bar, then bare canvas | the last thing logged goes         | nothing         |
+| a Log button, then Paint's title bar, then bare canvas          | the last thing logged goes         | the stroke goes |
+
+Driven in Chrome with real presses, on `main` and on this branch, with a part's notes, a stroke and
+a Circuit entry all there to be taken. Every row but the profile's was seen both ways.
+
+**How it decides now:** all three ask the Instrument's own rule (`ownsKey` in
+`src/instrument/keyOwner.ts`, imported and not changed). After a press in no window, such as the
+bare canvas or Tile, they also ask which window was used last. The Instrument does not do that part,
+which is its own choice in §74a. The last window used comes before a focus left behind in another
+one, except a focus left in the Instrument: there its own rule already answers, and two rooms would
+act on one key. No Instrument file is edited. As a page of its own each room answers as it always
+has.
+
+**Defaults to overturn if you disagree:**
+
+- **a. After a song change and then Tile, Ctrl+Z does nothing.** It does not undo the song change.
+  That would mean changing the Instrument, and a press back in its window makes the key work.
+- **b. The Circuit does nothing until one of its own windows is pressed, once any other window has
+  been used.** Before, coming back to the Circuit's page and pressing Ctrl+Z took back the last thing
+  logged straight away. That is a write to the database, so doing nothing is the safer mistake. If no
+  window has been used at all, it answers as before.
+- **c. A minimised Paint, profile or Circuit window answers no keys.** Before, Paint did until
+  another window was pressed. The one exception is a profile whose block settings are still open
+  beside it, as with the Instrument (§74c).
+- **d. In a canvas window the whole profile window counts as the editor's**, title bar included, not
+  only the editor's box. As a page it is still only the box.
+- **e. The settings panel of a profile block counts as part of the profile's window.** Dragging a
+  blank part of it should no longer slide the canvas behind it either. That part was read from the
+  code and not driven.
+- **f. All of Paint's keys follow the same rule**, not only Ctrl+Z: Escape, Delete, Backspace, copy,
+  cut, paste, + and -, the Try field's letters and the morph studio's Escape.
+- **g. The Chat window on the Circuit's canvas does not count as one of the Circuit's.** Ctrl+Z there
+  no longer takes back a workout or a rating. Press the Log or another tracker first.
+- **h. Paint's Ctrl+Z does nothing while the map maker is open.** It used to undo the drawing hidden
+  behind the map. The map's own ↶ Undo is a button and has no key yet.
+- **i. While a dialog is open, Ctrl+Z does nothing in the room behind it.** A press on a dialog's words
+  left the focus on nothing, and the key took back a stroke or a logged entry that could not be seen.
+
+**"Nothing" means the browser's own undo as well.** A key no room takes is still Chrome's, and Chrome
+gives it to the last field typed in, anywhere on the page. So 55 typed in the Log, a stroke drawn, Paint
+minimised and Ctrl+Z made it 5. On the map maker it took away the map's name. While the canvas is open, a
+field in another window than the one the key is for now keeps what was typed in it. A field in the same
+window, or one with the focus, still gets the browser's undo.
+
+**Left as they were:** Ctrl+Z with a slider or a text box focused still belongs to that box. The
+Instrument's other keys still answer from any window (§74f). The Circuit's Ctrl+Z still works only
+while the Circuit is the page.
+
+One more, by the Instrument's own choice: press a piano key, then a title bar, then drag the bare
+canvas, and Ctrl+Z still takes back the note (§74a).
+
+**Not checked:** Firefox and Safari, a touch screen, and the profile editor in a real canvas window,
+which needs an account. The comment at the top of `keyOwner.ts` still says the other rooms ask the
+focus first. That file is the Instrument's, so it is left for them.
+
+---
+
+## 91. "Make a minion first" in the park, a scrap and the playground (30 Dec 2026)
+
+You asked for this on `fix/park-without-a-minion`. Numbered 91: 86 to 90 are other branches of the
+same night.
+
+**What was wrong.** A link to the park, a friend's park or a friend's scrap showed one button,
+"← Minions", and nothing else to anybody with no minion. The playground showed an empty stage and a
+list of keys with nobody to walk. The Minions page hides its game buttons until you have a minion,
+so only a link reached this, and these are the links members send their friends.
+
+**What it does now.** All of them say "Make a minion first" and what a minion is, with a "🐾 Make a
+minion" button. If you are signed out there is a "Sign in" button too, and a line saying whether that
+game needs an account. The button opens the minion maker in Paint, and saving brings you back to the
+link you came by, with the friend's scrap code or park still in it. As soon as you have a minion the
+real room opens in the same place.
+
+On the canvas the Games window stays open beside Paint, so the minion can also be made there by hand,
+or through a Paint window that was already open. The friend's scrap or park still opens, whichever
+way it was made.
+
+A member on a new device has no minions for a moment, because they come down with the account. They
+see "Looking for your minions…" and then the game. If the account cannot be read it says "Couldn't
+load your minions" and to reload the page. A second member signing in on the same tab is told the
+same, because only the first account of a page load is read, and a reload reads theirs.
+
+**Found on the way.** On a screen 760px tall or less, which is most phones with the browser's bars
+showing, the site hides the heading of every card, because it normally only repeats the tab's name.
+Here the heading is the message, so this one is kept (`.is-message` in `src/index.css`).
+
+Defaults taken, each easy to change:
+
+- **91a. The playground gets the message too.** You named the park and a fight link. It was the same
+  dead end. The other choice is to leave its empty stage.
+- **91b. "The park needs an account too" is said before anybody draws.** Accounts are by invitation,
+  so the other choice is somebody making a creature for the park and only then reading "Members
+  only". A scrap on your own and the playground need no account, and say nothing about one.
+- **91c. The button goes straight to the minion maker**, not to the Minions page. A member with a
+  drawing already kept could adopt it faster, and "← Minions" above the message leads there.
+- **91d. Saving the minion goes back to the link.** The other choice is Minions, as for every other
+  errand, and opening the link again by hand. It goes back only when everything was kept. If the
+  picture was refused, Paint stays open with the reason, as before.
+- **91e. "Make a minion" stays on the page while it says "Looking for your minions…".** With an
+  expired sign-in and no network the account is never asked, and a page that only waited would wait
+  for good.
+- **91f. "Couldn't load your minions" has no Retry button.** The account is read once per page load,
+  so a retry has to reload the page, and on the canvas that would end a call or a game in another
+  window. It says to reload and leaves it to you.
+- **91g. After signing in you still land on Feed** (30a), so somebody who followed a friend's link is
+  told to sign in and then open it again. Should signing in go back to the link instead?
+- **91h. "Couldn't load your minions" has no "Make a minion" button either.** The account keeps one
+  minion of each name and the newest one wins, so somebody who made a new Rex there would replace the
+  Rex the page could not see. "← Minions" above it still leads to making one.
+
+**Not checked:** two real accounts meeting in a scrap or a park by this road, a real phone, and
+Firefox or Safari. The signed-in half was driven with a pretend account in the browser, not a real
+one.
+
+**Left as they are:**
+
+- **A minion made while the account could not be read replaces the account's own of the same name.**
+  The message no longer asks for one, but the Minions page and Paint still let you, and nothing says
+  the name is taken. The same goes for songs, pictures and looks. The site sends whatever is kept
+  after sign-in by its name, including over things it never read (`watchLibrary` in
+  `src/library/cloud.ts`). It is older than this work, and it is the one here that can lose
+  something, so it is worth its own piece of work.
+- **The second account to sign in on one page load gets nothing from its library until a reload**
+  (`startedSync` in `src/App.tsx`, which says why it is not a one-line change). These three games
+  now say so. The other rooms do not.
+- **A scrap link pressed while a scrap is already open does nothing.** The ring reads the code only
+  as it opens (`src/pets/PetFight.tsx`), so with Chat and Games side by side on the canvas the second
+  link is ignored. A park invite pressed with the park open has the same gap. The scrap half is a few
+  lines. The park half needs a thought about what happens to somebody who is walking.
+- **On the canvas with Paint already open, "Make a minion" only brings Paint to the front.** Its
+  guide does not open, and saving leaves you in Paint, with the friend's scrap or park open in the
+  Games window. The Minions page's own link has always done the same.
+- **Keep the map, with no minion**, still offers "🐾 Make a minion to explore it" and goes to
+  Minions. It could now go to the park, where the message would lead to a minion and then back to
+  that map.
+
+---
+
+## 92. Park maps in the profile's Art block (30 Dec 2026)
+
+You asked for park maps to be listed in the Art block's picker. On `feat/art-block-park-maps`, cut
+from `main`.
+
+**What was wrong.** The picker read one list, the Paint gallery. Maps from the map maker are kept in
+another, so somebody with maps and no drawings was told "Nothing in your gallery yet". The page could
+not draw a map either.
+
+**What it does now.** The picker has a "Park maps" row under the drawings. Press a map and it goes on
+the block; press it again and it comes off. Nothing in the row changes place while the panel is open,
+so pressing the same spot twice always means the same map. A visitor sees it drawn as the map maker
+shows it: the grass, the painted ground, and every stamp in its place and its own shape. It takes its
+turn in the shuffle with drawings. Maps kept on your account but not in this browser are in the same
+row, and one of those is fetched when you press it. If the account's list cannot be read, the picker
+says so and offers Retry. A map with nothing on it to see is not offered from this browser, and one
+from the account is turned down by name. No SQL: a block already stores the picture itself, and the
+server does not look inside.
+
+**Found on the way.** Every picture in an Art block was squeezed sideways, by about 8% on a phone and
+up to a fifth in a narrow block on a desktop: the card's padding took width off it and not height. A
+drawing twice as wide as it is tall showed at 1.84 to 1 on a phone and 1.55 to 1 in a third-width
+block. Both are 2 to 1 now. So Art blocks already on people's pages change shape a little, to the
+shape they were drawn in.
+
+The settings panel used to keep one Art block's messages when you went to another Art block. It starts
+fresh for each block now, and stays as it is when you move the block it belongs to: a map still being
+fetched lands on the block you pressed it for, wherever that is by then.
+
+A name of one long word ran over the tile beside it in the picker, and made the card wider than a
+phone on the page itself. Both wrap now. The tiles share a style with the ones in Paint, the
+visualiser, Appearance, the instrument and pets. The labels in the first three were measured on a phone
+and a desktop, and the instrument's on a desktop, and none of them moved.
+
+Defaults taken, each easy to change:
+
+- **92a. A map on a page is a picture.** You cannot walk in it, and it does not link to your park,
+  which needs an account and an open door. The other choice is a "Walk it" link when the park is open.
+- **92b. Only what can be seen is sent.** A page can be shown to anyone, so the doors (which name your
+  other maps), the places nobody can walk, the starting spot and the names of the drawings are left
+  off. The map's own name is shown under it, as a drawing's is.
+- **92c. Stamps stand still.** One with frames shows the first frame that has something on it. Playing
+  them would cost most of a block's room and a clock on somebody else's page.
+- **92d. Stamps keep their own shape**, as in the map maker. The park draws them in a square (53j,
+  still open). A stamped minion or boss shows where it was put.
+- **92e. It is a copy, like a drawing.** Changing the map later does not change the page until you take
+  it off and put it back.
+- **92f. This browser's copy is used when the account has a map of the same name**, even if the
+  account's is newer. The map maker marks that case ("also in this browser"); the picker does not.
+- **92g. A map is thinned to fit the block**, like a drawing, starting a little finer. A plain map took
+  4% of a block. One near the most a browser keeps (279 KB) took about 85%, and one with 2,000 stamps
+  of six simple drawings about 90%. One that still will not fit is refused by name, and nothing on
+  the block changes: a map of many hundreds of KB, which only the account can hold, or one with both
+  2,000 stamps and a lot of painting.
+
+**Left as they are.**
+
+- Redo with a panel open leaves the panel on the same place in the page, which can then hold a different
+  block. Undo shuts it. Redo has always done this; shutting it there too is one line.
+- The home feed still says "Put a drawing on their page" for a block that holds only a map. Only the
+  kind of block is recorded, so telling them apart needs SQL.
+- The map maker and the picker each ask "who is signed in, then their list" in their own few lines.
+  They should share one. The map maker's file was being changed elsewhere tonight.
+
+**Not checked:** a real signed-in account, so the account half was only run against a stand-in for the
+server. Firefox, Safari and a real phone. A visitor whose tab was opened before this went live sees the
+block without the map until they reload; nothing is lost if they are the owner and save.
+
+---
+
+## 93. The map maker on a laptop: the wheel, the size of the map, and long drags (30 Dec 2026)
+
+On `fix/map-maker-hands`. Three things were asked for: pressing a tool pushed the map below the fold,
+the wheel over the map moved the Fat slider, and the Brush painted unevenly beside Line and Box. A
+fourth was found while looking into them: two fingers in No-walk zones took every tree and rock off
+the map.
+
+What was wrong, and what it does now:
+
+- **No press scrolled anything. The map itself changed size.** At 1440×900 it was 1150px wide in Stamp,
+  1265 in Draw, 920 in No-walk zones and 784 in the other two, because the card was as wide as the
+  longest sentence in that tab. It is 890px in all five now, with every tool, and the whole map and its
+  tools fit the window at 1440×900, 1366×768 and 1280×800, at the site's ordinary text size.
+- **The wheel over the map scrolls the page**, in all five tabs. Shift and the wheel changes the size.
+  Ctrl or ⌘ and the wheel zooms the map.
+- **Every drag after the first was being cut off by the browser.** The first one left the map selected,
+  and the next was taken for picking that up. Of five brush lines drawn one after another, one reached
+  its end. All five do now. It was the same for lines of stamps and for no-walk paint.
+- **A long scribble stopped part way**, at 400 points. It goes on to where you let go.
+- **A no-walk wall drawn quickly was a row of dots you could walk between.** It is painted the whole way.
+- **A line of stamps is spaced the same down as across**, and the same drawn quickly as slowly.
+- **Two fingers on the map leave the map as it was**, in every tab, and leave nothing in Undo. They also
+  used to leave a door in Doors and move the start in Where you start, and there they made the whole page
+  bigger and not the map.
+- **One finger sliding past the map in Doors or Where you start leaves nothing behind.** It scrolled the
+  page and left a door, or moved the start.
+- **Fullscreen, then Make a map** put the maker in a 377px column with its end out of reach. It has the
+  whole screen now, and scrolls.
+
+Smaller things put right beside them:
+
+- After an unkept map was offered back and answered, the wheel did nothing on the map, and after Start
+  fresh the first line was blurred until you let go.
+- The card lifted 2px as the mouse arrived, and the map with it.
+- Zoomed in, a small circle had corners. A line takes a place more often the further in you are.
+- In a window on the shared canvas, making the window wider stretched and blurred the map until the next
+  edit.
+- Opening another map with a finger still down on this one could put this one's things into it.
+
+The defaults taken:
+
+- **93a. The map is smaller on a laptop, so that it fits.** At 1440×900 it is 70% of the width it had in
+  Draw. It fits once the top of the maker is at the top of the window. From the very top of the Paint
+  page you still scroll a little first in Stamp and Draw, 40 to 88px at 1440×900. On a taller window the
+  map is bigger: 1178px across at 1920×1080. With the text size at 130%, Stamp and Draw end 15 to 32px
+  below the window at 1440×900 and 1280×800. The other choice is a wider map with its bottom under the
+  fold, and that is one number, 344px, in `index.css`.
+- **93b. The plain wheel belongs to the page.** This takes back the wheel changing the size, which was
+  asked for on 24 Sept, for the reason Paint gave its own up. The line under the map says "Hold shift
+  and scroll". One notch of zoom is Paint's 15% now, where it was 18%. With Shift, a slow
+  click of a mouse always counts, however small a turn the browser says it was, and a push on a
+  trackpad counts by how far it goes.
+- **93c. The map can still move up or down when you change tab**, because the tabs have different
+  numbers of tool rows above it: 123 to 275px of them at 1440×900. Its size and its sides stay put. The
+  tools were not reordered. The other choice is to keep the tallest tab's room in every tab, which
+  leaves a gap above the map in four of them.
+- **93d. The pictures you can stamp show two rows and then scroll in their own box**, from 700px wide up.
+  With forty pictures the other choice pushes the map off the bottom again. The picture you are holding
+  may be further down that box than you can see.
+- **93e. A column of stamps has fewer in it than before**, because it was the column that was too close
+  together. A row is as it was.
+- **93f. A very long drag is kept as several lines joined end to end**: a new one every 2000 points, or
+  every 400 for Spray. One Undo takes back the whole drag. With Crayon, Marker or a see-through brush,
+  a patch filled in for longer than that is a little darker from the second line on. More ink is also
+  more to keep: a full line is about 16KB of the 320KB a map may be, and the maker says when a map is
+  too big, as before.
+- **93g. A second finger puts back what the first one did, unless the first had been at work**: down for
+  more than 0.4 seconds and gone more than 24px. Then it is kept, as if you had let go, and one Undo
+  takes it back, so a palm on the map does not lose a long wall. A tap still stamps the moment it lands.
+  The other choice is to wait and see whether a second finger is coming, which makes every tap late.
+
+Nothing about the layout changed below 700px wide: the map is the same size in the same place at 375.
+
+**Left as they are:**
+
+- A pen with the hand resting on the screen is taken for two fingers, so it draws nothing, or stops
+  drawing when the hand lands. It was so before. Paint tells a pen from its hand (`penAndHand.ts`) and
+  the map maker could ask the same. Tried with a made-up pen in Chrome.
+- At 900×700 the map ends 21px below the window in Stamp, where the tools take more rows.
+- Dragging with Take things off held still takes one thing for each move the browser reports, so a quick
+  drag can miss some, and it measures up and down differently from across.
+- Scatter still throws things about less downwards than sideways.
+- Paint's own brush keeps the same step however far you are zoomed in, so a small circle there should
+  have corners, as the map's did. Read in the code, not tried.
+
+**Not checked:** Firefox, Safari, a real phone, a real pen, a real trackpad, a Mac and its mouse, and being
+signed in. The zoom by two fingers and the scroll by one were tried with made-up touches in Chrome.
 
 ---
 
@@ -6407,3 +6799,170 @@ and its later migrations; the live one was not looked at. It should be, before t
 **Not checked:** a real account, a real phone, a screen reader, Firefox and Safari. The profile line,
 the people list, a delete, and being taken out of a pool were tried in Chrome against a stand-in for
 the server on this machine, and a pool deleted from a second tab was tried signed out.
+
+---
+
+## 95. Room changes, the Play menu, Report a bug, and two small ones (30 Dec 2026)
+
+Five things from the site polish list, on `fix/site-polish`. Measured in Chrome at 1280×800 and
+375×812 unless another size is given.
+
+**The dark flash when you change room.** Every room arrived invisible and faded up over 0.4 seconds,
+and the old room had already gone, so the page was bare first. Going back to a room, it was less than
+solid for 46 to 52 frames (about 280 ms). Now a room on the screen when it arrives is simply there:
+0 frames, in each of the 15 rooms tried, pressed from half way down the front page, at both sizes
+and with less motion asked for. Something still below the fold keeps its fade. Nothing on the front
+page uses this fade, so nothing there changed. A room whose class was written again after the page had
+moved on could have been left invisible for good; no room does that today, and it is closed.
+
+**Play opening off the screen.** Not seen as reported: at 96 sizes (820 to 1440 wide, 300 to 800
+tall, text at 85, 100 and 130%, signed in and out) every room in the menu was on the screen but for
+two faults. Its right edge was up to 2 px under the page's scroll bar at 72 of them. And in a
+window 300 px tall with the text at 130%, the last room, Lab, was cut off with no way to scroll to
+it. Now the menu is 8 px clear of the scroll bar and 11 px clear of the foot at all 96, and scrolls
+inside itself when the window is short, by wheel and by keyboard.
+
+**Report a bug.** It was at the top left of the page, it threw the page back to the top, and on the
+canvas and the phone's chat page it was behind what was there. Now it is over the page, which stays
+where it was, in all of those. The two buttons were stuck together on the left and are spaced on the
+right. Letting go of the mouse outside the box while selecting your words does not close it.
+
+Because it covers the page now, four older things about it were put right as well. A press beside it
+while it says "Sending…" is ignored, and a report that did not go says "Not sent yet." with the
+reason, the next time the box is opened if it had been closed. Closing it puts the keyboard's place
+back on the ⚙, or on whatever opened What's here; it was lost, and the next Tab jumped to the top of
+the page. The arrow keys and ? do nothing to the page behind it, and nor does any key pressed in the
+box, or after a press on its words. And a room that changes behind it, as a phone's Back does, no longer takes the place out of it.
+
+**"ResizeObserver loop completed with undelivered notifications".** A picture on a profile changed
+its own height while its width was being reported. The error came when the column changed width and
+the window did not: 29 times in 30 steps, and once when the block was opened in the editor. Now
+0 for both. Dragging the window's edge gave none before either, so if that is where it was seen, this
+is not that one.
+
+**The number under the front page's bubbles** goes on counting on a page the browser has translated.
+The other half of that note, how the bubbles settle when a button is pressed out of sight, was read
+through and is right as it is; it has three more tests.
+
+Defaults taken, each easy to change:
+
+- **95a. A room has no entrance at all.** The other choice is a small rise with no fade, which would
+  not flash either.
+- **95b. The first visit to a room still says "Loading…"** on an almost empty card while its code
+  arrives, and React keeps that up for about a third of a second even when the code is quick. It is
+  the other thing that can look like a dark frame. The other choice is to fetch a room's code when
+  its link is pointed at or focused. That touches how every room loads, so it is not in this.
+- **95c. The box is at the top of the screen, in the middle from side to side**, like the site's own
+  questions. A phone's keyboard takes the bottom half. The other choice is the centre.
+- **95d. A press beside the box closes it, even with words typed.** They are still there when it is
+  opened again, until the page is reloaded. The other choice is to ignore the press once there are
+  words. (While it is sending the press is ignored already. Cancel and Escape still close it.)
+- **95e. In a short window the Play menu scrolls.** The other choice is rows closer together, which
+  are harder to press.
+- **95f. A phone's Back, with the box open, changes the room behind it.** The box stays, with the
+  words in it, and still names the page it was opened on. The other choice is for Back to close the
+  box, as many phone apps do. Every other box on the site would want the same.
+
+**Left as they are:**
+
+- The sound pill is over the end of the box's heading for the six seconds after you play a key on a
+  phone's front page, and touches its corner on a computer. The words and both buttons are clear. The
+  pill is kept over things on purpose, so that the sound can always be stopped.
+- Appearance, opened from the ⚙, still loses the keyboard's place when it is closed: the same fault,
+  in a box this did not touch.
+- A member on a phone has no ⚙ at the top to go back to, so there the place is still lost. Read, not
+  tried.
+- Other boxes still let the arrow keys change the room behind them (85a).
+
+**Parked, in rooms this did not touch:**
+
+- The Circuit's own tab area still fades in over 0.18 seconds as the room opens, under a heading and
+  tabs that are there at once. It is the same fade as pressing one of its tabs.
+- `src/instrument/LayerList.tsx` sets a width from inside its own observer (line 279). It may give
+  the same console error. Suspected, not seen.
+- The ⚙ menu can run a little off a very short window: at 300 px tall with text at 130%, 16 px of its
+  last row at most.
+- Two notes are out of date and were left: `src/lab/bring.ts` says a room slides up as it arrives, and
+  `CLAUDE.md` says a room is at opacity 0 in the Browser pane. The Lab's code gives the right answer
+  with no slide.
+
+**Not checked:** Firefox, Safari, a real phone with its keyboard up, a real screen reader, Chrome's
+own translator (an imitation was used), the box with a track on, and the live site.
+
+---
+
+## 96. A page that a deploy has left behind loads itself again, once (30 Dec 2026)
+
+Every deploy replaces every file on the host, and a browser may keep its copy of a page for ten
+minutes. Come back inside that time and the old page could ask for a file that was no longer there.
+
+**What was wrong.** If it was the site's first script, the page stayed blank until you reloaded it. If
+it was a room, a card said "The site updated while you were here" and waited for a press. On Safari's
+engine that card said "That page had a problem" instead, and the room was never asked for a second
+time, because Safari does not say which file failed. And popping the visualiser out of its page could
+replace the whole site with an error card.
+
+**What it does now.**
+
+- The first script, or the styles, gone before anything has started: the page loads itself again,
+  once. If that does not help it says "This page did not load." with a "Load it again" button. The
+  lines are in `index.html`, because nothing else has loaded by then. It asks the host whether the
+  file is really gone before it reloads (96i).
+- A room gone, for somebody who has only just arrived: the same, once, with "Getting the latest
+  version…" while it goes. If that does not help, a card says so. The rule is in `src/startOver.ts`.
+- A room gone, for anybody who has done anything on the page: the card and its button, as before.
+- Safari is asked properly now: twice more for the room, and then whether the site has a new build.
+- The visualiser's window costs only itself, like every other piece of the shell (41c).
+
+Measured on built copies, on a server with this host's ten minutes and its real 404. In Chrome with
+its own cache: coming back after a deploy was a blank page before, and now comes up on the new build
+in two page loads. The same with a stand-in for the cache in Chrome, Firefox 162 and Safari's engine.
+A file that is gone for good stops at two loads in all three, a press on the button included, and so
+does storage that forgets. An ad blocker's missing visitor counter reloads nothing. Leaving, or
+pressing Stop, while the site is still on its way does not reload it either: Firefox did at first,
+in place of the page that had been asked for, and that was found in review.
+
+Defaults taken, each easy to change:
+
+- **96a. Nobody is asked before the page loads itself again**, because nothing has started and nothing
+  can be lost. The other choice is to show the words and the button straight away.
+- **96b. "Once" is once for each build, once in ten minutes for any two, and never from a page that is
+  itself a reload.** The first two are a mark kept in the tab. The third needs nothing kept. A browser
+  that refuses storage never reloads by itself, and gets the words or the card at once.
+- **96c. "Only just arrived" is strict.** It is the first room of the visit, or the first after the front
+  page; opened within five seconds of the first thing pressed; nothing pressed since, with a hand or
+  through a screen reader; nothing typed or pasted into any box; no call; and nothing unsaved on the
+  page. It asks whether anybody has done anything, and not what a reload would cost, so something
+  added to the site later is covered too. The wider choice is any time there is no call and nothing
+  unsaved. That would stop the music and a jam without a word, and lose a drawing the device had
+  refused to keep.
+- **96d. Feed is a room, not a front page.** A member lands on Feed, so the first room they open from
+  there still shows the card and its button. If that comes up a lot, let Feed count as the front page
+  does: it is the line with `'home'` in it in `src/nav/useJustArrived.ts`.
+- **96e. If only the styles are gone for good, the page is shown without them** after the one reload, as
+  before, and nothing is said. It can still be read. The site can also come up without them while the
+  host is being asked. If somebody has pressed something by then, it stays as it is.
+- **96f. A reload that is stopped brings the card back after ten seconds**, so nobody is left looking at
+  "Getting the latest version…" with nothing to press.
+- **96g. Safari says "Couldn't reach the site" when the site has no new build.** It cannot tell a missing
+  file from a dropped connection, and the second is far likelier. There is a "Try again" button.
+- **96h. The card no longer says "A call or the music is still going."** It said so whether or not one
+  was. It says "If a call or music is going, refreshing stops it."
+- **96i. A first script that did not arrive but is still on the host is not reloaded for.** That is a
+  dropped connection, or somebody who pressed Stop, and the browser reports both the same way. They
+  get the words and the button. The other choice, reloading for it too, is what took people back in
+  Firefox.
+
+**Parked:**
+
+- **The real cure is to stop deleting the last build's files.** The deploy could carry them over for a
+  day, so an old page would find everything it asks for and nobody would see any of this. That is a
+  change to the deploy itself (`.github/workflows/deploy.yml`; a build's files are about 6 MB), so it is
+  Evan's to decide.
+- `singer-vibe.html`, the unlisted page, can still come up blank in the same way.
+- The Tree of Life (switched off in production) and the visualiser's window are fetched without a
+  second try. Both are in folders this change was told to leave alone.
+
+**Not checked:** a real iPhone, a real deploy, or anybody signed in or in a call. The call has a test
+that reads the rule, and was not driven. It also helps only from the deploy after the one that brings
+it, since the page somebody already has does not have these lines in it.

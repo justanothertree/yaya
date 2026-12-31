@@ -8,7 +8,7 @@ import type { Stroke } from '../draw/strokes'
 import { gallery } from '../draw/gallery'
 import { pets, savePet } from '../pets/pets'
 import { whenFollowed } from '../nav/followHere'
-import { MINIONS_AT, sectionOf, type Section } from '../nav/places'
+import { minionErrand, MINIONS_AT, sectionOf, type Section } from '../nav/places'
 
 /**
  * Save minion on an errand from the minions room, with the paint room itself mounted.
@@ -79,9 +79,13 @@ function answering(answers: (string | null)[]) {
 const keepDrawing = () => fireEvent.click(screen.getByRole('button', { name: 'Keep drawing' }))
 
 /** a page already on the board, as the wizard finds it — asked about, and built on as it is */
-async function sentToMake(canvas: boolean, open: { name?: string } = {}) {
+async function sentToMake(
+  canvas: boolean,
+  open: { name?: string } = {},
+  by = '#paint?make=minion',
+) {
   paintSession.keep({ strokes: [stroke], bg: null, hidden: [], layerNames: [], ...open })
-  window.location.hash = '#paint?make=minion'
+  window.location.hash = by
   await settle()
   render(<Site canvas={canvas} />)
   await settle()
@@ -147,6 +151,26 @@ describe('Save minion on an errand from the minions room', () => {
 
     expect([asked, hashchanges, window.location.hash]).toEqual([['games'], 1, MINIONS_AT])
     expect(paintSession.restore()?.name).toBe('Bolt')
+  })
+
+  /* ⚠️ a friend's scrap link, followed with no minion (OPEN-DECISIONS §91): the code is the whole of
+     what the friend sent, so the way back is to that scrap and not to Minions */
+  it('goes back to the game that sent them, with the link they came by', async () => {
+    const scrap = '#games?play=fight&bout=bcdfgh'
+    for (const canvas of [false, true]) {
+      await sentToMake(canvas, {}, minionErrand(scrap))
+      /* the bar moves on while they draw, on the canvas; the errand remembers for itself */
+      if (canvas) {
+        window.location.hash = '#chat'
+        await settle()
+      }
+      answering(['Rex'])
+      await saveMinion()
+      await settle()
+      expect([canvas, window.location.hash]).toEqual([canvas, scrap])
+      expect(screen.getByTestId('active').textContent).toBe('games')
+      cleanup()
+    }
   })
 
   /* ⚠️ a longer one was cut on its way into the minions, so the minion was not called what was

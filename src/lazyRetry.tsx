@@ -6,6 +6,7 @@ import {
   type ComponentType,
   type LazyExoticComponent,
 } from 'react'
+import { thisBuild } from './thisBuild'
 
 /**
  * A lazily-loaded page that survives a bad moment on the network.
@@ -26,6 +27,10 @@ import {
  * So plainly retrying the same import can never work, and neither can any "try again" button built
  * on one — a different specifier is the only way back to the network, which is what the cache-bust
  * below is for.
+ *
+ * (Asked again on 30 Dec 2026: Chrome 159, Firefox 162 and Safari's engine 27.2 all fetched the
+ * SAME address afresh once the file was back. The new address stays, since it costs nothing and an
+ * older browser may still need it; Safari, which gives no address to change, relies on this.)
  *
  * ⚠️ Only the failing chunk's own url gets the query. Its imports resolve normally and stay shared,
  * so recovering a page does not hand it a second private copy of the audio graph or the call.
@@ -70,8 +75,9 @@ export function isChunkError(err: unknown): boolean {
   const msg = err instanceof Error ? `${err.name} ${err.message}` : String(err ?? '')
   /* "unable to preload css" is the same failure wearing a different coat: a page with its own
      stylesheet chunk fails on the STYLESHEET before its javascript is ever requested, and says so
-     in wording that shares none of the vocabulary of a failed module. Measured on Snake. */
-  return /chunkload|dynamically imported module|module script failed|importing a module|unable to preload/i.test(
+     in wording that shares none of the vocabulary of a failed module. Measured on Snake.
+     "javascript mime type" is Safari's, for a host that answers a missing file with a page. */
+  return /chunkload|dynamically imported module|module script failed|importing a module|unable to preload|javascript mime type/i.test(
     msg,
   )
 }
@@ -160,13 +166,37 @@ async function diagnose(url: string): Promise<LoadFailure> {
      * vite preview all do it — so the request for a chunk deleted by a deploy comes back as a
      * page, cheerfully, with an ok status. Measured here: the deleted file returned 200 text/html.
      * Trusting the status alone would call every stale deploy 'broken' and offer a retry that
-     * cannot work, so what matters is whether the answer is JAVASCRIPT.
+     * cannot work, so what matters is whether the answer is the KIND of file that was asked for.
+     *
+     * ⚠️ A STYLESHEET IS NOT JAVASCRIPT, and one that was there all along used to be called gone.
+     * That was only a wrong sentence until 'gone' could load the page again by itself.
      */
     const type = res.headers.get('content-type') ?? ''
-    return /javascript|ecmascript/i.test(type) ? 'broken' : 'gone'
+    return (isCss(url) ? /css/i : /javascript|ecmascript/i).test(type) ? 'broken' : 'gone'
   } catch {
     return 'offline'
   }
+}
+
+/**
+ * The same question with no file to ask about: does the site still hand out this tab's build?
+ *
+ * ⚠️ FOR SAFARI, WHICH NAMES NO FILE. "Importing a module script failed." is all it says (read
+ * off Safari's engine, 30 Dec 2026), where Chrome and Firefox end the sentence with the address.
+ * So a deploy is told from a bad moment by the page itself: if the one the site serves now starts
+ * with a different script, this tab is old and only a new page will do. Otherwise the room is
+ * where it was and did not arrive, which is a connection's doing. A room that does arrive and
+ * breaks says so in an error of its own, and never comes this way.
+ */
+async function newBuild(): Promise<LoadFailure> {
+  const mine = thisBuild()
+  try {
+    const res = await fetch(location.pathname, { cache: 'no-store' })
+    if (mine && res.ok && !(await res.text()).includes(mine)) return 'gone'
+  } catch {
+    /* the page could not be fetched either, which is the same answer */
+  }
+  return 'offline'
 }
 
 /**
@@ -203,9 +233,23 @@ async function loadPage<M, T>(
   try {
     return await finish(await load())
   } catch (first) {
+    /* the page's own code threw, not a fetch — there is nothing to re-request */
+    if (!isChunkError(first)) throw first
     const asset = assetFrom(first)
-    /* nothing named means the page's own code threw, not a fetch — there is nothing to re-request */
-    if (!asset || !isChunkError(first)) throw first
+    if (!asset) {
+      /* ⚠️ this used to be taken for the case above, so on an iPhone a missing room was never
+         asked for again and was called "a problem" with the page. There is no address to change,
+         so it is asked for by the one it has: Safari's engine does fetch it afresh (measured). */
+      for (let attempt = 0; attempt < RETRIES; attempt++) {
+        await sleep(BACKOFF_MS * (attempt + 1))
+        try {
+          return await finish(await load())
+        } catch {
+          /* keep going, as below */
+        }
+      }
+      throw new PageLoadError(await newBuild(), first)
+    }
     if (isCss(asset)) pendingCss.add(asset)
 
     for (let attempt = 0; attempt < RETRIES; attempt++) {
