@@ -1,5 +1,6 @@
 import {
   useCallback,
+  useContext,
   useEffect,
   useId,
   useMemo,
@@ -27,6 +28,9 @@ import {
   type MemberChronicle,
   type MemberChronicleResult,
 } from '../chronicle/cloud'
+import { InCanvasWindow } from '../circuit/ui/canvasContext'
+import { keyIsFor, watchCanvasHands } from '../circuit/ui/canvasHands'
+import { dialogIsOpen } from '../ui/dialogContract'
 import { useTouchOnly } from '../ui/pointerKind'
 import { VisibilityPicker } from '../components/VisibilityPicker'
 import {
@@ -3211,8 +3215,10 @@ export function ProfileBlocksEditor({
   /**
    * ⚠️ AND ONLY WHEN THE EDITOR IS WHERE THE HANDS ARE. It listens on the window, and used to take
    * Ctrl+Z from anywhere — Paint's, the Circuit's, the Instrument's — undoing and saving a change to
-   * the profile that had already shown as saved. It answers now only when the key comes from inside
-   * it, or from nowhere in particular (the page body) just after a click or a focus inside it.
+   * the profile that had already shown as saved. As a page it answers now only when the key comes
+   * from inside it, or from nowhere in particular (the page body) just after a click or a focus
+   * inside it. In a canvas window the whole window is its place, title bar included, and
+   * canvasHands.ts says which window that is, by the same rule Paint and the Circuit ask.
    */
   const rootRef = useRef<HTMLDivElement | null>(null)
   /**
@@ -3239,22 +3245,26 @@ export function ProfileBlocksEditor({
       window.removeEventListener('focusin', mark, true)
     }
   }, [isMine])
+  /** the canvas window this editor is in; null as a page, where the box above decides */
+  const { paneId } = useContext(InCanvasWindow)
+  useEffect(() => (paneId === null ? undefined : watchCanvasHands()), [paneId])
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!(e.ctrlKey || e.metaKey) || e.key.toLowerCase() !== 'z' || e.defaultPrevented) return
       const el = e.target as HTMLElement | null
       const tag = el?.tagName
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || el?.isContentEditable) return
-      const inside = isMine(el)
       const fromNowhere = !el || el === document.body || el === document.documentElement
-      if (!inside && !(fromNowhere && ownsKeys.current)) return
+      const ours =
+        paneId === null ? isMine(el) || (fromNowhere && ownsKeys.current) : keyIsFor(e, paneId)
+      if (!ours || dialogIsOpen()) return
       e.preventDefault()
       if (e.shiftKey) stepForward()
       else stepBack()
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [stepBack, stepForward, isMine])
+  }, [stepBack, stepForward, isMine, paneId])
 
   /**
    * ⚠️ ESCAPE IS THE ONE THAT BELONGS ON THE WINDOW. Holding a look and holding a block are
@@ -3898,6 +3908,9 @@ export function ProfileBlocksEditor({
           <div
             className={'profile-inspector'}
             data-profile-editor={editorId}
+            /* ⚠️ out here it is in no window, so it says whose it is: without this a press in it
+               counted as a press on the bare canvas, for the keys and for dragging it about */
+            data-czid={paneId ?? undefined}
             role="dialog"
             /**
              * ⚠️ NOT `aria-modal`, AND NO SCRIM, because the page behind this is still live and

@@ -579,7 +579,7 @@ export function Movies({
           onClose={() => setConfirmDel(null)}
           footer={
             <>
-              <button className="btn" onClick={() => setConfirmDel(null)}>
+              <button className="btn btn-ghost" onClick={() => setConfirmDel(null)}>
                 Keep it
               </button>
               <button
