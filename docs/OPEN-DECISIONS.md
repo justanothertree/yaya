@@ -6342,7 +6342,7 @@ while it says "Sending…" is ignored, and a report that did not go says "Not se
 reason, the next time the box is opened if it had been closed. Closing it puts the keyboard's place
 back on the ⚙, or on whatever opened What's here; it was lost, and the next Tab jumped to the top of
 the page. The arrow keys and ? do nothing to the page behind it, and nor does any key pressed in the
-box. And a room that changes behind it, as a phone's Back does, no longer takes the place out of it.
+box, or after a press on its words. And a room that changes behind it, as a phone's Back does, no longer takes the place out of it.
 
 **"ResizeObserver loop completed with undelivered notifications".** A picture on a profile changed
 its own height while its width was being reported. The error came when the column changed width and

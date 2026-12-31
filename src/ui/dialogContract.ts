@@ -160,7 +160,10 @@ export function useDialogContract(
       }
       if (e.key !== 'Tab') return
       const active = document.activeElement as HTMLElement | null
-      const to = tabTarget(focusables(), active, e.shiftKey, !!el?.contains(active))
+      /* on the dialog itself, as after a press on its words, is not on anything in it: Shift+Tab
+         from there walked out to the page behind */
+      const inside = active !== el && !!el?.contains(active)
+      const to = tabTarget(focusables(), active, e.shiftKey, inside)
       if (to === false) {
         e.preventDefault()
         return

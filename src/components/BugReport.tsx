@@ -126,6 +126,9 @@ export function BugReport({ open, onClose }: { open: boolean; onClose: () => voi
         role="dialog"
         aria-modal="true"
         aria-label="Report a bug"
+        /* ⚠️ so a press on its words puts the focus on the box and not on the page behind, where
+           Ctrl+Z took back a stroke and D walked the creature in the playground */
+        tabIndex={-1}
         onKeyDown={onKey}
       >
         <h3 style={{ marginTop: 0 }}>Something broken?</h3>

@@ -146,6 +146,27 @@ describe('the keyboard and the bug report', () => {
     expect(heard.mock.results.map((r) => r.value)).toEqual(['Escape', 'Tab'])
   })
 
+  /* a browser gives the focus to the nearest thing round a press that can have it. With nothing here
+     to take it, a press on the heading left it on the page behind, and Ctrl+Z took back a stroke */
+  it('takes the focus itself when its words are pressed, and Tab goes on from there', () => {
+    open()
+    const box = screen.getByRole('dialog')
+    expect(screen.getByRole('heading').closest('[tabindex]')).toBe(box)
+    const first = words()
+    const last = screen
+      .getAllByRole('button')
+      .filter((b) => !b.hasAttribute('disabled'))
+      .pop()!
+    const from = (shiftKey: boolean) => {
+      box.focus()
+      expect(document.activeElement).toBe(box)
+      fireEvent.keyDown(box, { key: 'Tab', shiftKey })
+      return document.activeElement
+    }
+    expect(from(false)).toBe(first)
+    expect(from(true)).toBe(last)
+  })
+
   it('a held Enter makes new lines, and presses no button', () => {
     open()
     /* false = somebody prevented it */
