@@ -244,8 +244,8 @@ describe('a shot file with something wrong with it opens nothing', () => {
 
 /** ⚠️ small to send and a page that never answers again: neither is a question of size */
 describe('a shot that is too much work', () => {
-  const file = (strokes: Stroke[]) => {
-    const d = readDrawing(of(strokes))!
+  const file = (strokes: Stroke[], ratio = 1) => {
+    const d = readDrawing({ ...of(strokes), ratio })!
     const f = JSON.parse(written(of([line()]))) as File
     f.drawing = JSON.parse(JSON.stringify(packKept(d)))
     return JSON.stringify(f)
@@ -257,12 +257,12 @@ describe('a shot that is too much work', () => {
     expect(packShot(of(fills(301)))).toEqual({ why: 'This drawing is too heavy for a shot file.' })
   })
 
-  it('and so is a page of lines each drawn seventy-two times over', () => {
+  it('and so is a page of lines each at twelve-fold with five echoes', () => {
     const p = Array.from({ length: 200 }, (_, i) => (i % 9) / 10)
     const many = (n: number, k: number, e: number) =>
       file(Array.from({ length: n }, () => line({ t: 'brush', k, e, p })))
-    expect(why(many(80, 12, 5))).toBeNull()
-    expect(why(many(90, 12, 5))).toBe(HEAVY)
+    expect(why(many(150, 12, 5))).toBeNull()
+    expect(why(many(250, 12, 5))).toBe(HEAVY)
     expect(why(many(600, 12, 5))).toBe(HEAVY)
     /* the same lines once each are only too big, which is a different thing to be told */
     expect(why(many(600, 0, 0))).toBe(TOO_BIG)
@@ -286,15 +286,52 @@ describe('a shot that is too much work', () => {
     expect(why(file(comets.slice(0, 12).map((s) => ({ ...s, k: 0, e: 0 }))))).toBeNull()
   })
 
-  /* ⚠️ sixty points and three seconds: counted in pieces alone this was a twelfth of the limit */
-  it('and so is one short Comet from edge to edge, mirrored and echoed', () => {
+  /* ⚠️ a hundred and twenty points: counted in pieces alone these were a twentieth of the limit */
+  it('and so are two short Comets from edge to edge, mirrored and echoed', () => {
     const p = Array.from({ length: 60 }, (_, i) => [i % 2 ? 0.95 : 0.05, (i % 37) / 37]).flat()
-    const one = (t: Stroke['t'], k: number, e: number) => why(file([line({ t, k, e, p })]))
-    expect(one('comet', 12, 5)).toBe(HEAVY)
-    expect(one('comet', 0, 0)).toBeNull()
+    const two = (t: Stroke['t'], k: number, e: number) =>
+      why(file([line({ t, k, e, p }), line({ t, k, e, p })]))
+    expect(two('comet', 12, 5)).toBe(HEAVY)
+    expect(two('comet', 0, 0)).toBeNull()
     /* the others cost what their points cost, wherever the points are */
     for (const [t] of TOOLS)
-      if (t !== 'comet' && t !== 'fill' && t !== 'text') expect(one(t, 12, 5), t).toBeNull()
+      if (t !== 'comet' && t !== 'fill' && t !== 'text') expect(two(t, 12, 5), t).toBeNull()
+  })
+
+  /**
+   * ⚠️ TWO POINTS EACH, so by its pieces a page of these was a twelfth of the limit. What an echo's
+   * trail costs is the canvas it covers, laid once and stamped for each copy.
+   */
+  it('and so is a page of trails from corner to corner, however few points they have', () => {
+    const many = (n: number, e: number, p: number[], t: Stroke['t'] = 'crayon') =>
+      why(file(Array.from({ length: n }, () => line({ t, w: 0.09, e, p }))))
+    const across = [0.05, 0.05, 0.95, 0.95]
+    expect(many(700, 5, across)).toBeNull()
+    expect(many(1400, 5, across)).toBe(HEAVY)
+    /* no trouble with no echo, nor on short marks, nor with a tool whose copies are drawn, not stamped */
+    expect(many(4000, 0, across)).toBeNull()
+    expect(many(4000, 5, across, 'brush')).toBeNull()
+    expect(many(3000, 5, [0.5, 0.5, 0.505, 0.5])).toBeNull()
+  })
+
+  it('counted on a page of its own shape, where a wide one has room for more', () => {
+    const p = [0.3, 0.3, 0.7, 0.7]
+    const dabs = Array.from({ length: 2000 }, () => line({ t: 'crayon', w: 0.25, e: 5, p }))
+    expect(why(file(dabs))).toBe(HEAVY)
+    expect(why(file(dabs, 4))).toBeNull()
+  })
+
+  it('but three hundred echoed strokes with a big brush are a drawing like any other', () => {
+    const p = Array.from({ length: 100 }, (_, i) => [
+      0.05 + i / 110,
+      Math.round(500 + 400 * Math.sin(i / 9)) / 1000,
+    ]).flat()
+    for (const t of ['brush', 'crayon', 'nib', 'spray', 'fur', 'drip'] as const)
+      for (const c of ['#445566', 'rainbow'])
+        expect(
+          why(file(Array.from({ length: 300 }, () => line({ t, c, w: 0.1, e: 5, p })))),
+          `${t} in ${c}`,
+        ).toBeNull()
   })
 
   it('and what a point costs is what its tool really draws', () => {

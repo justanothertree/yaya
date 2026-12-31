@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
+  keepFirst,
+  nothingMade,
   STARTERS,
   STRIP_KEY,
   rememberStrip,
@@ -472,6 +474,39 @@ describe('remembering that the strip was hidden', () => {
   it('a store that refuses the write loses the memory, not the press', () => {
     expect(() => rememberStrip(broken, false)).not.toThrow()
     expect(() => rememberStrip(null, false)).not.toThrow()
+  })
+})
+
+describe('an empty page', () => {
+  const page = (over: Partial<Parameters<typeof nothingMade>[0]> = {}) =>
+    nothingMade({ strokes: 0, paper: null, reel: 1, holds: {}, guides: [], posed: false, ...over })
+
+  it('is one frame with nothing chosen for it', () => {
+    expect(page()).toBe(true)
+  })
+
+  it.each([
+    ['a stroke', { strokes: 1 }],
+    ['a paper colour', { paper: '#111111' }],
+    ['a second frame', { reel: 2 }],
+    ['a held first frame', { holds: { '0': 3 } }],
+    ['a guide layer', { guides: [0] }],
+    ['a pose', { posed: true }],
+  ])('is not one with %s', (_, over) => {
+    expect(page(over)).toBe(false)
+  })
+
+  it('is still one when all that is left is the hold of a frame that went', () => {
+    expect(page({ holds: { '1': 3 } })).toBe(true)
+  })
+})
+
+describe('what a pick keeps of the frames', () => {
+  it('is what the first one was given, and nothing of one that went', () => {
+    expect(keepFirst({ '0': 3, '1': 5 })).toEqual({ '0': 3 })
+    expect(keepFirst({ '0': 'down', '2': 'hit' })).toEqual({ '0': 'down' })
+    expect(keepFirst({ '1': 5 })).toEqual({})
+    expect(keepFirst({})).toEqual({})
   })
 })
 

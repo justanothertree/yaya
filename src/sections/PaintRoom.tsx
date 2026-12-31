@@ -26,7 +26,7 @@ import { useAsk } from '../ui/ask'
 import { PaintPicks } from '../draw/PaintPicks'
 import { coloursIn, loadRecent, pushRecent, saveRecent } from '../draw/swatches'
 import { pickedColour } from '../draw/pickedColour'
-import { dropperKey } from '../draw/dropperKey'
+import { dropperKey, takesLetters } from '../draw/dropperKey'
 import { layerMark, layerSelf } from '../draw/layerMark'
 import { loadLastKit, saveLastKit } from '../draw/paintKit'
 import {
@@ -56,6 +56,7 @@ import {
   reelTicks,
 } from '../draw/strokes'
 import { InCanvasWindow } from '../circuit/ui/canvasContext'
+import { keyIsFor, watchCanvasHands } from '../circuit/ui/canvasHands'
 import {
   gallery,
   gallerySaved,
@@ -70,7 +71,14 @@ import { notKept, notKeptLine, subscribeNotKept } from '../library/notKept'
 import { ArtThumb } from '../draw/ArtThumb'
 import { SaveArt } from '../draw/SaveArt'
 import { StarterStrip } from '../draw/StarterStrip'
-import { starterNote, starterOn, starterSteps, type Starter } from '../draw/starters'
+import {
+  keepFirst,
+  nothingMade,
+  starterNote,
+  starterOn,
+  starterSteps,
+  type Starter,
+} from '../draw/starters'
 import { MorphStudio } from '../draw/MorphStudio'
 import { copyFits, frameLine } from '../draw/frameBar'
 import { HOLD_MOST, holdOf, onFrame, stampReel, type Reel } from '../draw/frames'
@@ -327,19 +335,6 @@ const GUIDE_SHOWS = 0.45
 const NOT_TOGETHER = 'Not while drawing together. Stop sharing first.'
 
 /**
- * Which canvas window is this node in? null for one that is in no window at all — the bare
- * canvas, the bar above it, the site nav.
- *
- * A canvas window is the `[data-czid]` box CircuitCanvas draws round a room, title bar and resize
- * handles included, and the id on it is the same pane id InCanvasWindow hands the room inside
- * (CircuitCanvas.panes.test.tsx holds the two together). So the nearest one above a node says
- * whose window a press or a key came from — the question the Circuit's own Ctrl+Z listener asks
- * with `whose()`.
- */
-const paneOf = (n: EventTarget | null) =>
-  n instanceof Element ? (n.closest('[data-czid]')?.getAttribute('data-czid') ?? null) : null
-
-/**
  * @param viewer App's own `viewer`, which says where a drawing you keep goes — see paintNote.
  *   REQUIRED, not defaulted: a default visitor is exactly the old bug, a member told the visitor's
  *   line, and a mount that forgot the prop would bring it back with nothing failing. And the whole
@@ -423,9 +418,9 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
    */
   /**
    * ⚠️ AND WHAT CLEAR TAKES BESIDES THE PICTURE, on the one step that takes it. Clear also empties
-   * the picture's name, its frame rate and its hit shapes, and with the minion guide open the
-   * layers' "acts like", the poses and the spell choices — none of which a step held, so undoing a
-   * Clear gave back a creature with its drawing and without its rig. That was survivable while
+   * the picture's name, its frame rate, its hit shapes and the names of its frames, and with the
+   * minion guide open the layers' "acts like" and the spell choices — none of which a step held, so
+   * undoing a Clear gave back a creature with its drawing and without its rig. That was survivable while
    * Clear closed the guide; it stays open now, and "Start fresh" in the guide's own question is a
    * Clear one press from Undo (live playtest on build 177d306, 22 Dec 2026). Only Clear's step
    * carries it: every other step leaves `rig` out and is restored exactly as before.
@@ -844,15 +839,17 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
     setLayerNames([])
     setHidden([])
     /* and what was said about layers and frames that are gone: a guide mark left on layer 2 would
-       take the next thing drawn there out of the picture */
+       take the next thing drawn there out of the picture, and a frame's name left behind would make
+       a pose of whatever is drawn on that frame next, as its hold would hold it */
     setGuides([])
     setHolds({})
+    setPoses({})
     setReelEnd(0)
     const blank = freshIds()
     setIds(blank)
     /* now rather than at the next render — see `landed`: what a friend says next is about this page */
-    const bare = { strokes: [], names: [], hidden: [], layer: 0, guides: [], holds: {}, ids: blank }
-    stackRef.current = { ...stackRef.current, ...bare }
+    const bare = { strokes: [], names: [], hidden: [], layer: 0, guides: [], ids: blank }
+    stackRef.current = { ...stackRef.current, ...bare, holds: {}, poses: {} }
     setLayer(0)
     /* an empty page has no proportions to protect — see freeAr — and is nothing's edit */
     setFreeAr(null)
@@ -868,10 +865,9 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
      * 177d306, 22 Dec 2026). Layer 0 because the lines above have just made that the only layer.
      *
      * ⚠️ AND WHAT IT WAS HOLDING ABOUT THE OLD CREATURE GOES WITH THE PARTS. "Acts like" and the
-     * spell choice are keyed by layer NUMBER and a pose by frame, so left behind they would land on
-     * whatever the next creature draws in the same slots; the field it was walking in and the
-     * swing it was being shown belong to a creature that is gone. Undo puts the three maps back
-     * with the drawing (see Rig).
+     * spell choice are keyed by layer NUMBER, so left behind they would land on whatever the next
+     * creature draws in the same slots; the field it was walking in and the swing it was being shown
+     * belong to a creature that is gone. Undo puts both maps back with the drawing (see Rig).
      *
      * ⚠️ THE QUESTION COUNTS AS THE GUIDE. Clearing while "Keep drawing / Start fresh" is up has
      * answered it, and Start fresh is this function — so both land on step 1 here.
@@ -887,12 +883,12 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
      * Nothing is sent to the room about the reel — a Clear that came off the wire must not go back
      * out, and after a Clear there is no frame left for anybody to be shown.
      *
-     * With the guide closed nothing in this block runs, so Clear is what it was. That includes
-     * leaving acts, poses and spells where they are, which is the owner's call and not this change.
+     * With the guide closed nothing in this block runs, so acts and spells stay where they are,
+     * which is the owner's call and not this change. The poses are not in here: they are names for
+     * frames, and go with the frames whichever it is.
      */
     if (rig.guide.step || rig.guide.ask) {
       setActs({})
-      setPoses({})
       setSpells({})
       setShownSwing(null)
       setTrying(false)
@@ -2637,12 +2633,27 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
    * ── Starter doodles (draw/starters.ts, draw/StarterStrip.tsx) ──────────────────────────────
    *
    * ⚠️ ONLY ON AN EMPTY PAGE, so a starter never lands on top of somebody's drawing and nothing
-   * here ever has to ask "replace this?". Not while a draft is being offered back (that question
-   * owns the paper), not while words are being typed onto it, and not while drawing together: a
-   * stroke that was never given a name does not travel (see tellRoom), so a starter would be on
-   * one screen and missing from everybody else's.
+   * here ever has to ask "replace this?". A blank frame of a reel is not one, and neither is a page
+   * with a paper colour or a guide layer: see nothingMade. Not while a draft is being offered back
+   * (that question owns the paper), not while words are being typed onto it, and not while drawing
+   * together: a stroke that was never given a name does not travel (see tellRoom), so a starter
+   * would be on one screen and missing from everybody else's.
+   *
+   * ⚠️ FRAME 1'S HOLD AND ITS NAME COUNT ONLY WITH FRAMES OPEN, which is the only time either is on the
+   * screen to say why there are no doodles. With Frames closed they are offered, and a pick keeps both.
    */
-  const blank = !strokes.length && !offer && !typing && !party.on
+  const blank =
+    nothingMade({
+      strokes: strokes.length,
+      paper: bg,
+      reel,
+      holds: frame !== null ? holds : {},
+      guides,
+      posed: frame !== null && !!poses['0'],
+    }) &&
+    !offer &&
+    !typing &&
+    !party.on
   /**
    * What a pick changes besides the picture, which Undo has to give back as well.
    *
@@ -2650,8 +2661,12 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
    * The page looked empty and was not as it had been: the next line still went on the starter's
    * layer, over empty ones nobody had made; the guide a minion opened was still open, so a Crystal
    * Tree picked next — Undo and pick again is the only way to look through the six — arrived as a
-   * creature's body; and Clear, pick, Undo, Undo gave a minion back without its "acts like", its
-   * poses and its spells, which the pick had emptied.
+   * creature's body; and Clear, pick, Undo, Undo gave a minion back without its "acts like" and its
+   * spells, which the pick had emptied.
+   *
+   * ⚠️ THE FRAMES' HOLDS AND NAMES ARE NOT IN HERE, because every step has the reel stamped on it (see
+   * stampReel) and Undo and Redo put both back from that. Kept here as well, the names were a second
+   * copy, and the one that was put back last.
    *
    * ⚠️ KEPT BESIDE THE HISTORY, NOT IN IT, and found by the stroke list itself. Undo and Redo hand
    * back the very array the step was made from, so "this list has just turned into that one" means
@@ -2667,7 +2682,6 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
     name: string
     hits: Record<string, string>
     acts: Record<string, string>
-    poses: Record<string, string>
     spells: Record<string, string>
     guide: PetStep | null
   }
@@ -2679,7 +2693,6 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
     setDocName(a.name)
     setHits(a.hits)
     setActs(a.acts)
-    setPoses(a.poses)
     setSpells(a.spells)
   }, [])
   const strokesWere = useRef(strokes)
@@ -2715,8 +2728,13 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
    * strokes have landed, so pressing one button and leaving asks nothing and leaves no draft to
    * be offered back; the first mark drawn on it makes it unsaved in the ordinary way.
    *
-   * ⚠️ THE PAPER'S COLOUR AND SHAPE ARE LEFT AS THEY ARE. They are choices somebody made about
-   * this page before picking, and starterOn fits the doodle to the page rather than the reverse.
+   * ⚠️ THE PAGE'S SHAPE IS LEFT AS IT IS. It is a choice somebody made about this page before
+   * picking, and starterOn fits the doodle to the page rather than the reverse.
+   *
+   * ⚠️ AND WHAT FRAME 1 WAS GIVEN IS KEPT, its hold and its name, because with Frames closed the
+   * doodles are offered over both. A hold or a name past frame 1 goes: it is left over from a blank
+   * frame that has gone — see keepFirst. Frames and guide layers are not touched here at all, because
+   * the doodles are not offered on a page that has any.
    */
   const loadStarter = (s: Starter) => {
     const on = starterOn(s, drawingRef.current.ratio, !!petStep)
@@ -2728,7 +2746,6 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
       name: docName,
       hits,
       acts,
-      poses,
       spells,
       guide: petStep,
     }
@@ -2740,7 +2757,6 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
       /* leftovers of whatever was on the page before it was emptied */
       hits: {},
       acts: {},
-      poses: {},
       spells: {},
       /* straight at its parts step: the body is already drawn, so the preview is moving and
          Walk it around works */
@@ -2753,13 +2769,9 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
     strokesWere.current = on.strokes
     setSel([])
     setLayerNames(on.layerNames)
-    /* as openArt does: a guide mark left on the empty page would take the doodle's own layer out of
-       the picture, and its frames and their holds belong to a reel that is not there */
-    setGuides([])
-    setHolds({})
-    setReelEnd(0)
+    setHolds(keepFirst(holds))
+    setPoses(keepFirst(poses))
     setIds(freshIds())
-    if (frame !== null) setFrame(0)
     setAround(after)
     setStrokes(on.strokes)
     setCleanAsk((n) => n + 1)
@@ -4618,92 +4630,42 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
    * its own that is right: Paint is the only room there. In a canvas window it is one room of
    * several, and it took every key it heard — Ctrl+Z pressed in the Log beside it took back a
    * workout there AND a stroke here, and Backspace next door rubbed out whatever was selected on
-   * the paper. The Circuit already stands aside for a key that is Paint's (see the Ctrl+Z
-   * listener in Circuit.tsx); this is Paint asking the same question back, which the client
-   * audit of 22 Dec 2026 wrote down as what was left (OPEN-DECISIONS, "Ctrl+Z belongs to the
-   * Circuit only where the hands are").
+   * the paper.
    *
-   * So a key is Paint's when it comes from inside Paint's own window, or from nowhere in
-   * particular — the page body, where a key arrives from when nothing is focused, as after a
-   * press on the paper — while this is the window the hands were last in. Anything else is
-   * somebody else's and is left exactly as it was pressed, with no preventDefault, because the
-   * Circuit and the profile editor both read that as "already answered" and would stand down
-   * for a key Paint never used.
+   * Whose a key is comes from canvasHands.ts, which is the Instrument's rule and the one the
+   * Circuit and the profile editor ask too: the window last pressed or focused in, and only then
+   * the one the key comes from. ⚠️ PAINT ASKED THOSE THE OTHER WAY ROUND until 30 Dec 2026, so a
+   * note drawn in the Instrument with a brush button here still focused undid a stroke as well as
+   * the note, and a key from a piano key with the hands on this window's title bar did nothing.
    *
-   * ⚠️ A PRESS THAT LANDS IN NO WINDOW DOES NOT SEND THE HANDS NEXT DOOR, IT ONLY MAKES PAINT
-   * LESS SURE — which is `aside`. This was written first as the profile editor's rule (ownsKeys
-   * in ProfileBlocks): any press or focus that is not in here takes the keys away. On the canvas
-   * that made Ctrl+Z go dead after the commonest thing anybody does there — drag the bare canvas
-   * to look at another part of it — until the next press inside this window; and the handiest
-   * thing to press is the paper, which paints a dot for the undo to take in place of the stroke.
-   * So the hands stay, and what changes is that Paint then stands down for a key somebody has
-   * already answered.
+   * ⚠️ DRAGGING THE BARE CANVAS DOES NOT TAKE THE KEYS AWAY. It is the commonest thing anybody does
+   * there, and a Ctrl+Z that went dead after it would only come back with a press in here, where
+   * the handiest thing to press is the paper, which paints a dot for the undo to take in place of
+   * the stroke.
    *
-   * ⚠️ THAT LAST HALF IS NOT POLITENESS, IT IS WHAT STOPS TWO ROOMS UNDOING AT ONCE. On its own
-   * page the Circuit answers a key from nowhere when the last press was in no window, unless it
-   * has been answered already (Circuit.tsx). So after such a press both rooms think the key may
-   * be theirs, each defers to the one that ran first, and exactly one takes it. Remembering
-   * without deferring would bring back the double undo this whole effect is here to stop.
-   *
-   * ⚠️ AND A KEY FROM INSIDE ANOTHER WINDOW IS NEVER PAINT'S, HOWEVER RECENT THE PRESS IN HERE,
-   * for the same reason from the other side: the Circuit takes a key from inside a window of its
-   * own whatever anybody else did with it, so answering that one as well is both rooms again.
-   * Nor is one from a focused control that is in no window — the bar's Tile, a link in the nav.
-   * That is somewhere in particular, and only the body is nowhere. (NOT MEASURED: a finger that
-   * draws here without taking the focus off a button next door would leave the key arriving
-   * from that button. If it does, the cure has to change the Circuit's rule along with this
-   * one, for the reason just given.)
-   *
-   * ⚠️ CAPTURE, AND ITS OWN EFFECT. Capture because a window's resize handles stop their press
-   * from travelling (onResizeStart in CircuitCanvas), and a press Paint never heard about would
-   * leave it believing the hands were still here. Its own effect only so that two window
-   * listeners are not taken off and put back on every render, as the key listener below is —
-   * the remembering is the ref's, and would survive either way.
-   *
-   * ⚠️ OFF THE CANVAS NONE OF THIS IS ASKED — no window, no pane, and `pane` is null.
+   * One answer for every key listener the room owns: the Try field and the morph studio are handed
+   * this rather than each keeping an opinion of its own. ⚠️ NOT THE MAP MAKER'S SPACE, which asks
+   * nobody. It takes nothing from another window — no preventDefault — and changes nothing until
+   * something is dragged on the map itself.
    */
   const pane = inWindow ? paneId : null
-  /** `here`: this window. `away`: another room's. `aside`: here, then somewhere that is no window */
-  const hands = useRef<'here' | 'aside' | 'away'>('away')
-  useEffect(() => {
-    if (pane === null) return
-    const mark = (e: Event) => {
-      const at = paneOf(e.target)
-      if (at !== null) hands.current = at === pane ? 'here' : 'away'
-      else if (hands.current === 'here') hands.current = 'aside'
-    }
-    window.addEventListener('pointerdown', mark, true)
-    window.addEventListener('focusin', mark, true)
-    return () => {
-      window.removeEventListener('pointerdown', mark, true)
-      window.removeEventListener('focusin', mark, true)
-    }
-  }, [pane])
-  /**
-   * Is this key Paint's to act on? One answer for every key listener the room owns: the one
-   * below, the Try field's and the morph studio's, which are handed this rather than each
-   * keeping an opinion of its own.
-   *
-   * ⚠️ NOT THE MAP MAKER'S SPACE, which asks nobody. It takes nothing from another window — no
-   * preventDefault — and changes nothing until something is dragged on the map itself.
-   */
-  const ownsKey = useCallback(
-    (e: KeyboardEvent) => {
-      if (pane === null) return true
-      const t = e.target
-      if (paneOf(t) === pane) return true
-      const fromNowhere = !t || t === document.body || t === document.documentElement
-      if (!fromNowhere || hands.current === 'away') return false
-      return hands.current === 'here' || !e.defaultPrevented
-    },
-    [pane],
-  )
+  useEffect(() => (pane === null ? undefined : watchCanvasHands()), [pane])
+  const ownsKey = useCallback((e: KeyboardEvent) => keyIsFor(e, pane), [pane])
 
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       /* ⚠️ THE MORPH STUDIO HAS THE ROOM, so the drawing's keys stand down with its board — Ctrl+Z
-         undoing a picture nobody can see is a change made behind somebody's back */
-      if (morphing) return
+         undoing a picture nobody can see is a change made behind somebody's back. So has the map
+         maker, which puts the paper and every tool away. Not the Try field: ↶ Undo is on screen
+         beside that one, and the key does what the button does */
+      if (morphing || making) {
+        /* ⚠️ AND THE BROWSER MAY NOT HAVE IT EITHER. Its own undo goes to the last field typed in, so
+           Ctrl+Z after a line on the map took away the map's name and left the line */
+        const z = (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z'
+        if (z && !takesLetters(e.target as HTMLInputElement | null) && ownsKey(e))
+          e.preventDefault()
+        return
+      }
       /* and so has a question, which stops these keys inside its own box; this is for a press that
          lands anywhere else while it is up */
       if (ask.open) return

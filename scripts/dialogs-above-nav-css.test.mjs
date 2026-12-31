@@ -35,6 +35,7 @@ describe('the windows that cover the page', () => {
     ['every shared dialog', () => layerInSource('src/circuit/ui/Modal.tsx')],
     ["What's here", () => layerInSource('src/components/WhatsHere.tsx')],
     ['a photo', () => layerInSource('src/pictures/PhotoViewer.tsx')],
+    ['Report a bug', () => layerInCss('.modal-back')],
   ])('%s is drawn over the nav', (_name, layer) => {
     expect(layer()).toBeGreaterThan(nav)
   })

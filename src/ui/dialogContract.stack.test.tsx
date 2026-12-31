@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { useRef, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { useDialogContract } from './dialogContract'
+import { dialogIsOpen, useDialogContract } from './dialogContract'
 
 /**
  * One dialog open over another, asked through the hook itself.
@@ -132,5 +132,37 @@ describe('one dialog open over another', () => {
     fireEvent.keyDown(screen.getByRole('button', { name: 'Edit' }), { key: 'Escape' })
     expect(closeDetail).toHaveBeenCalledTimes(1)
     expect(closeReport).not.toHaveBeenCalled()
+  })
+})
+
+describe('a dialog that stays mounted while it is closed, as the bug report does', () => {
+  const page = (open: boolean) => (
+    <>
+      <button>first</button>
+      <button>second</button>
+      <Dialog name="report" onClose={() => {}} open={open} />
+    </>
+  )
+
+  it('gives the focus back to what opened it this time, not what opened it the first time', () => {
+    const view = render(page(false))
+    for (const from of ['first', 'second']) {
+      const opener = screen.getByRole('button', { name: from })
+      opener.focus()
+      view.rerender(page(true))
+      expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Close report' }))
+      view.rerender(page(false))
+      expect(document.activeElement).toBe(opener)
+    }
+  })
+
+  /* a new room takes the focus, and not from under a dialog */
+  it('counts as one that is open only while it is', () => {
+    const view = render(page(false))
+    expect(dialogIsOpen()).toBe(false)
+    view.rerender(page(true))
+    expect(dialogIsOpen()).toBe(true)
+    view.rerender(page(false))
+    expect(dialogIsOpen()).toBe(false)
   })
 })

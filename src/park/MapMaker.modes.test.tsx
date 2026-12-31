@@ -208,6 +208,26 @@ describe('the no-walk zone on the field', () => {
 })
 
 /**
+ * ⚠️ THE COLOURS STEP ASIDE FOR RUB OUT AND THEIR ROW DOES NOT LEAVE. From 700px up it is above the
+ * map, so taking it out moved the map under the pointer at the press. What the class does is the
+ * stylesheet's (scripts/map-maker-css.test.mjs).
+ */
+describe('the colours while Rub out is held', () => {
+  it('stay on the page, idle, and come back with the next brush', async () => {
+    await onBoard(map())
+    go('🖌 Draw the ground')
+    const row = screen.getByRole('group', { name: 'What colour' })
+    const pick = (name: string) => fireEvent.click(screen.getByRole('button', { name }))
+    expect(row.classList.contains('is-idle')).toBe(false)
+    pick('Rub out')
+    expect(row.isConnected).toBe(true)
+    expect(row.classList.contains('is-idle')).toBe(true)
+    pick('Marker')
+    expect(row.classList.contains('is-idle')).toBe(false)
+  })
+})
+
+/**
  * ⚠️ IT IS ON THE PAGE BEFORE IT HAS ANYTHING TO SAY, and it used to be put in and taken out with
  * each message. On a phone the tool rows and the bar are under it, so a line that came and went
  * moved whatever had just been pressed; the stylesheet keeps one line of room for it there

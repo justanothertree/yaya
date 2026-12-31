@@ -4,6 +4,11 @@ import { motionReduced } from '../ui/motion'
 /**
  * Fade-in-on-scroll for anything tagged `.reveal`.
  *
+ * ⚠️ ON SCROLL, AND NOT ON ARRIVAL. A thing already on screen when it arrives is shown at once
+ * (`reveal-now`), because that is every room there is: the old room goes in the same moment the new
+ * one is added, so a fade up from nothing began with the bare page. In the dark theme that was a
+ * dark flash on every press of the nav.
+ *
  * The class is added imperatively rather than through React state because the elements belong to
  * a dozen unrelated sections. That's fine, but it makes this hook responsible for two things a
  * one-shot `querySelectorAll` gets wrong — both of which shipped as "the page is blank":
@@ -29,9 +34,12 @@ export function useReveal(selector = '.reveal', rerunToken?: unknown) {
     // elements we've already revealed, so a class rewrite can be told apart from an element
     // that's legitimately still waiting to scroll into view
     const revealed = new WeakSet<Element>()
-    const show = (el: Element) => {
+    /* ⚠️ `now` BRINGS BOTH CLASSES IN ONE GO. Asking where an element is has already made the
+       browser settle its style at opacity 0, so `reveal-in` alone is a fade from there. */
+    const show = (el: Element, now: boolean) => {
       revealed.add(el)
-      el.classList.add('reveal-in')
+      if (now) el.classList.add('reveal-in', 'reveal-now')
+      else el.classList.add('reveal-in')
     }
 
     const observer = showAll
@@ -40,7 +48,7 @@ export function useReveal(selector = '.reveal', rerunToken?: unknown) {
           (entries) => {
             for (const entry of entries) {
               if (entry.isIntersecting) {
-                show(entry.target)
+                show(entry.target, false)
                 observer?.unobserve(entry.target)
               }
             }
@@ -58,8 +66,10 @@ export function useReveal(selector = '.reveal', rerunToken?: unknown) {
     }
 
     const take = (el: HTMLElement) => {
-      if (el.classList.contains('reveal-in')) return
-      if (showAll || inView(el)) show(el)
+      /* shown before this pass began. Remembered all the same: a rewrite of its class after this
+         is ours to put right now, and the pass that showed it has stopped listening. */
+      if (el.classList.contains('reveal-in')) return void revealed.add(el)
+      if (showAll || inView(el)) show(el, true)
       else observer?.observe(el)
     }
 
@@ -72,7 +82,7 @@ export function useReveal(selector = '.reveal', rerunToken?: unknown) {
           const el = r.target as HTMLElement
           // Put it straight back. This runs as a microtask, before the next style recalc, so
           // the element never actually paints at opacity 0 and nothing flickers.
-          if (revealed.has(el) && !el.classList.contains('reveal-in')) el.classList.add('reveal-in')
+          if (revealed.has(el) && !el.classList.contains('reveal-in')) show(el, true)
           continue
         }
         for (const n of r.addedNodes) {
@@ -94,7 +104,7 @@ export function useReveal(selector = '.reveal', rerunToken?: unknown) {
     // arrived in between.
     const timer = window.setTimeout(() => {
       document.querySelectorAll<HTMLElement>(selector).forEach((el) => {
-        if (!el.classList.contains('reveal-in')) show(el)
+        if (!el.classList.contains('reveal-in')) show(el, false)
       })
     }, 1200)
 
