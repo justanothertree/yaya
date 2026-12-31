@@ -11,6 +11,7 @@ import { AddPicture } from '../../pictures/AddPicture'
 import { useSeenPicture } from '../../pictures/seen'
 import { useBigPicture } from '../../pictures/useBigPicture'
 import { setRatingPicture } from '../picture'
+import { ratingsChanged } from '../../profile/profileReads'
 import {
   MV_ICONS,
   REC,
@@ -186,7 +187,7 @@ function RateForm({
      */
     const id = ratingId(movie.id, personId)
     if (allEmpty) {
-      void circuitStore.deleteRating(id)
+      void circuitStore.deleteRating(id).then(ratingsChanged)
       onClose()
       return
     }
@@ -203,6 +204,8 @@ function RateForm({
          attachment needs no round trip — and sending one on every Save would mean a rating
          opened and closed rewrote a photograph it never looked at. */
       if (picture !== (existing?.picture ?? null)) await setRatingPicture(movie.id, picture)
+      /* once it is on the server, so a profile open beside this counts it — see profileReads */
+      ratingsChanged()
     })()
     onClose()
   }
@@ -218,7 +221,7 @@ function RateForm({
       onClose={onClose}
       footer={
         <>
-          <button className="btn" onClick={onClose}>
+          <button className="btn btn-ghost" onClick={onClose}>
             Cancel
           </button>
           <button

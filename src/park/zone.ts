@@ -1,4 +1,5 @@
 import { wallOf, type Wall } from './solid'
+import type { Spot } from './walk'
 
 /**
  * The parts of a map you cannot walk into, painted rather than placed.
@@ -87,8 +88,17 @@ export function readZone(v: unknown): Uint8Array | null {
   return any ? cells : null
 }
 
-/** Paint a round patch of cells, or rub one out. `r` is in world-x, the same unit `wide` is. */
-export function brushZone(cells: Uint8Array, x: number, y: number, r: number, on: boolean) {
+/**
+ * Paint everything the brush passes over between two places, or rub it out. `r` is in world-x, the
+ * same unit `wide` is.
+ *
+ * ⚠️ THE WHOLE WAY, NOT THE TWO ENDS. A pointer says where it is only when the browser asks it, and
+ * a quick hand is a hundred pixels on by then. A patch at each of those places is a row of dots with
+ * grass between them, and this is the paint that decides where a creature may walk: a wall drawn
+ * fast was a wall you could walk through. So a cell is painted when its middle is within the brush
+ * of the LINE, and the same drag paints the same cells however many times it was reported.
+ */
+export function strokeZone(cells: Uint8Array, a: Spot, b: Spot, r: number, on: boolean) {
   /**
    * ⚠️ THE SAME NUMBER OF CELLS EITHER WAY, which is the payoff for square cells. `r`
    * is a fraction of the world's WIDTH; the same distance downwards is r × the world's aspect
@@ -97,22 +107,32 @@ export function brushZone(cells: Uint8Array, x: number, y: number, r: number, on
    * to make it hard to reintroduce the bug where it was not.
    */
   const rc = r * ZONE.w
-  const rx = rc
-  const ry = rc
-  const cx = x * ZONE.w
-  const cy = y * ZONE.h
-  const x0 = Math.max(0, Math.floor(cx - rx))
-  const x1 = Math.min(ZONE.w - 1, Math.ceil(cx + rx))
-  const y0 = Math.max(0, Math.floor(cy - ry))
-  const y1 = Math.min(ZONE.h - 1, Math.ceil(cy + ry))
+  const ax = a.x * ZONE.w
+  const ay = a.y * ZONE.h
+  const bx = b.x * ZONE.w
+  const by = b.y * ZONE.h
+  const long = (bx - ax) ** 2 + (by - ay) ** 2
+  const x0 = Math.max(0, Math.floor(Math.min(ax, bx) - rc))
+  const x1 = Math.min(ZONE.w - 1, Math.ceil(Math.max(ax, bx) + rc))
+  const y0 = Math.max(0, Math.floor(Math.min(ay, by) - rc))
+  const y1 = Math.min(ZONE.h - 1, Math.ceil(Math.max(ay, by) + rc))
   for (let gy = y0; gy <= y1; gy++) {
     for (let gx = x0; gx <= x1; gx++) {
-      const dx = gx + 0.5 - cx
-      const dy = gy + 0.5 - cy
-      if (dx * dx + dy * dy <= rx * rx) cells[gy * ZONE.w + gx] = on ? 1 : 0
+      const px = gx + 0.5
+      const py = gy + 0.5
+      /* the nearest place on the line to this cell; a press that went nowhere has only the one */
+      const along = long ? ((px - ax) * (bx - ax) + (py - ay) * (by - ay)) / long : 0
+      const t = Math.max(0, Math.min(1, along))
+      const dx = px - (ax + t * (bx - ax))
+      const dy = py - (ay + t * (by - ay))
+      if (dx * dx + dy * dy <= rc * rc) cells[gy * ZONE.w + gx] = on ? 1 : 0
     }
   }
 }
+
+/** One round patch: the brush put down and not moved. */
+export const brushZone = (cells: Uint8Array, x: number, y: number, r: number, on: boolean) =>
+  strokeZone(cells, { x, y }, { x, y }, r, on)
 
 /**
  * The painted cells as the boxes the park already knows how to be stopped by.

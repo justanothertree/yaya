@@ -8883,6 +8883,9 @@ table.reconcile tfoot .reconcile-total td {
 .fx-style-label {
   font-size: 0.72rem;
   opacity: 0.75;
+  /* a drawing's, a map's and a pet's name is any word at all, and a long one lay over the tile beside
+     it and took its presses */
+  overflow-wrap: anywhere;
 }
 /* A chat author's name is a way to them — the same move as a row in the directory. Styled as
    text rather than a link so a conversation doesn't turn into a wall of blue: the affordance
@@ -13414,8 +13417,10 @@ a.cz-msg-author:focus-visible {
 }
 
 /* ⚠️ THE CARD DOES NOT LIFT UNDER THE MOUSE HERE. Every card rises 2px as the pointer arrives, and
-   in this one that moves the paper just as somebody goes to draw on it. The shadow stays. */
+   in this one that moves the paper just as somebody goes to draw on it. The shadow stays. The map
+   maker is a card inside it, with a map on it, so it is told the same. */
 @media (hover: hover) and (pointer: fine) {
+  .map-maker.card:hover,
   #paint.card:hover {
     transform: none;
   }
@@ -14723,6 +14728,16 @@ a.cz-msg-author:focus-visible {
 .profile-art canvas {
   display: block;
   max-width: 100%;
+}
+/* a park map on a page: the map maker's own grass behind it — see .map-field, which has the colours.
+   Most maps have no ground painted, and without this one is a handful of trees on a bare card. */
+.profile-art canvas.is-map {
+  border-radius: 8px;
+}
+/* a map's name is any 40 letters and a drawing's any 60, with no space needed: kept whole, a long one
+   made the card wider than the phone it was on */
+.profile-art-name {
+  overflow-wrap: anywhere;
 }
 
 /* a song's own block, with its shape drawn from the notes -----------------
@@ -18024,6 +18039,20 @@ button.inst-keylight:hover {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 0.6rem;
+  /* ⚠️ its rows are as tall as what is in them. In fullscreen the card is as tall as the screen, and
+     a grid's own habit is to share out what is left over: at 820x1180 the tabs were 77 to 128px tall,
+     and a different height in each, so the map moved with every press of one. */
+  align-content: start;
+}
+/* ⚠️ THE WHOLE LINE, IN EVERY LAYOUT, as .paint-morph has it. From 64rem up the wrap is a wrapping
+   row, and a card nobody had given a width was as wide as its longest sentence, which is a
+   different one in every tab: at 1440x900 the map was 1265px across in Draw, 1150 in Stamp, 920 in
+   No-walk zones and 784 in the other two, and in the narrow ones it moved up beside the Close
+   button. Pressing a tab changed the size of the map and where it was. */
+.paint-wrap > .map-maker {
+  flex: 1 1 100%;
+  width: 100%;
+  min-width: 0;
 }
 .map-bar,
 .map-row {
@@ -18031,6 +18060,11 @@ button.inst-keylight:hover {
   flex-wrap: wrap;
   gap: 0.5rem;
   align-items: center;
+}
+/* the colours, while Rub out is held. On a phone they are under the map and simply go; from 700px up
+   they are above it, and there the wide block below keeps their room */
+.map-row.is-idle {
+  display: none;
 }
 .map-name {
   flex: 1 1 10rem;
@@ -18059,6 +18093,17 @@ button.inst-keylight:hover {
   border-color: var(--accent, #22c55e);
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent, #22c55e) 35%, transparent);
 }
+/* the grass, under a map you are making and under the same map on somebody's page */
+.map-field,
+.profile-art canvas.is-map {
+  background:
+    radial-gradient(
+      circle at 30% 30%,
+      color-mix(in srgb, #4a7c3f 22%, transparent),
+      transparent 60%
+    ),
+    color-mix(in srgb, #3a5a32 14%, transparent);
+}
 /* ⚠️ THE WORLD'S OWN SHAPE, not the card's. Where you put a thing is where it is, so the field
    has to be the proportions of the park — three screenfuls by three — or every position would
    be read back through a stretch.
@@ -18073,16 +18118,16 @@ button.inst-keylight:hover {
   width: 100%;
   border: 1px solid var(--border);
   border-radius: 10px;
-  background:
-    radial-gradient(
-      circle at 30% 30%,
-      color-mix(in srgb, #4a7c3f 22%, transparent),
-      transparent 60%
-    ),
-    color-mix(in srgb, #3a5a32 14%, transparent);
   cursor: crosshair;
   overflow: hidden;
   touch-action: manipulation;
+  /* ⚠️ NOTHING ON IT IS TEXT YOU DRAG, AND LEFT SELECTABLE IT DREW ONE LINE AND THEN STOPPED. The
+     first drag with a mouse selected the canvases; the next one began on something selected, so the
+     browser took it for picking that up — dragstart, then pointercancel, two moves in. Every brush
+     stroke, line of stamps and no-walk wall after the first was cut off at its start. The piano
+     roll had the same thing: see .inst-roll-host. */
+  user-select: none;
+  -webkit-user-select: none;
 }
 .map-field.is-erasing {
   cursor: not-allowed;
@@ -18171,8 +18216,7 @@ button.inst-keylight:hover {
  * A message long enough to wrap still moves the rows, by one line.
  *
  * A first cut, laid out from those measurements and not yet looked at on a phone.
- * Nothing here applies from 700px up — where the one rule after this block puts the empty line
- * away, so the wide layout has the gap it always had and no new one.
+ * Nothing here applies from 700px up. The block after this one is for that.
  */
 @media (max-width: 699.98px) {
   .map-maker > .map-modes {
@@ -18209,7 +18253,40 @@ button.inst-keylight:hover {
     grid-column: span 3;
   }
 }
+/**
+ * ⚠️ AND WHERE THE TOOLS ARE ABOVE THE MAP, THE MAP LEAVES THEM ROOM. It took the whole width of the
+ * card and whatever height that came to, so on a laptop it was most of a window tall under a
+ * quarter of a window of tools, and its bottom was below the fold in every tab you draw in.
+ *
+ * 344px is what else has to be on the screen with it, measured at 1440x900, 1366x768 and 1280x800
+ * with the maker's top against the bar at the top of the site: that bar (61), the tools of the
+ * Stamp tab once there are two rows of pictures, which is the most of the five (275), and 8 to
+ * spare. In px, because the root size is fluid and a rem cannot cancel a measured layout — see
+ * --paint-h, which is this sum for the paper. Measured at the site's ordinary text size: a bigger one
+ * makes the tools taller and not this.
+ *
+ * ⚠️ IT NARROWS THE MAP AND NEVER SQUASHES IT: a max-height beats an aspect-ratio, and then every
+ * press would land somewhere else (see .park-field). The shape is the maker's to say, as --map-ar.
+ */
 @media (min-width: 700px) {
+  .map-maker > .map-field {
+    width: min(100%, calc(clamp(18rem, calc(100vh - 344px), 60rem) * var(--map-ar)));
+    justify-self: center;
+  }
+  /* ⚠️ and a full gallery scrolls in its own box, or every row of it is a row of map pushed off the
+     bottom. Two rows of stamps; the padding is room for the ring round the one you are holding. */
+  .map-maker > .map-palette {
+    max-height: 102px;
+    overflow-y: auto;
+    padding: 3px;
+    margin: -3px;
+  }
+  /* the colours keep their row while Rub out has no use for them — see MapMaker */
+  .map-row.is-idle {
+    display: flex;
+    visibility: hidden;
+  }
+  /* an empty line takes no room, so the wide layout has the gap it always had and no new one */
   .map-maker > [role='status']:empty {
     display: none;
   }
@@ -18302,6 +18379,10 @@ button.inst-keylight:hover {
 }
 .map-field.is-placing {
   cursor: cell;
+  /* ⚠️ `manipulation` LESS THE PINCH. One finger still scrolls the page past the map, but two are for
+     looking closer at the map, as they are in the other three tabs: left to the browser, they made
+     the whole page bigger instead. */
+  touch-action: pan-x pan-y;
 }
 /* a way out, and where it goes — on the field and in the park, the same shape both times */
 .map-door,
@@ -19251,7 +19332,8 @@ button.inst-keylight:hover {
 .paint-wrap.is-morphing .paint-shape-row {
   display: none;
 }
-/* the way out, on its own line and where the eye already is — just above the map */
+/* the way out, on its own line and where the eye already is — just above the map. The line is the
+   maker's doing: it takes a whole one, so there is nothing for this to sit beside. */
 .paint-map-close {
   justify-self: start;
 }
@@ -19275,11 +19357,17 @@ button.inst-keylight:hover {
    A plain column, too, rather than the wide screen's two-column grid, which would have put the
    studio in the first cell and left the rail's column empty beside it. (0,3,0) on purpose: the
    rules it overrules are `.paint-wrap:fullscreen` and `.paint-wrap.is-full`, some inside media
-   queries, and a lower specificity would lose to them silently. */
+   queries, and a lower specificity would lose to them silently.
+   ⚠️ AND THE MAP MAKER IS THE SAME CASE. Make a map is on the tools panel, which stays up in
+   fullscreen, and the maker it opened landed in the rail's own column: 377px across a 1440px screen,
+   with its last 173px below an edge nothing could scroll past. */
+.paint-wrap.is-mapping:fullscreen,
+.paint-wrap.is-mapping.is-full,
 .paint-wrap.is-morphing:fullscreen,
 .paint-wrap.is-morphing.is-full {
   display: flex;
-  flex-direction: column;
+  /* nowrap, said: the wide layout's wrap put the map maker in a second column, beside its own Close */
+  flex-flow: column nowrap;
   overflow-y: auto;
 }
 .paint-morph-head,

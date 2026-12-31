@@ -222,6 +222,12 @@ describe('the map maker on a phone', () => {
     expect(px(winning('.map-modes .btn', 'min-height', PHONE))).toBeGreaterThanOrEqual(40)
   })
 
+  /* the swatches have nothing to do while Rub out is held; on a phone they are UNDER the map */
+  it('takes the colours off the page while Rub out is held', () => {
+    expect(winning('.map-row.is-idle', 'display', (m) => m === '')).toBe('none')
+    expect(winning('.map-row.is-idle', 'display', PHONE)).toBeUndefined()
+  })
+
   it('and moves nothing from 700px up', () => {
     /* under either name a rule could go by: as the maker's child, or on its own */
     for (const sel of ['.map-modes', '.map-field', '.map-row', '.map-palette', '.map-hint']) {
@@ -229,6 +235,94 @@ describe('the map maker on a phone', () => {
       expect(winning(sel, 'order', ANYWHERE_ELSE), sel).toBeUndefined()
     }
     expect(winning('.map-modes', 'display', ANYWHERE_ELSE)).toBe('flex')
+  })
+})
+
+/**
+ * ⚠️ FROM 700px UP THE TOOLS ARE ABOVE THE MAP, so whatever a press does to them it does to the map.
+ * Measured in Chrome at 1440x900 on 30 Dec 2026: the map was 1150, 1265, 920, 784 and 784px wide in
+ * the five tabs, it moved up beside the Close button in three of them, and it ended below the fold
+ * in the two you draw in. These are the rules that made it 890px in all five and whole in the
+ * window. The look is a browser's to check; this is only that the rules are still there.
+ */
+describe('the map maker on a wide screen', () => {
+  const WIDE = (m) => /min-width:\s*700px/.test(m)
+  const FIELD = '.map-maker > .map-field'
+
+  it('is as wide as the room, and not as its longest sentence', () => {
+    /* asked outside any media query: the row it has to fill is 64rem and up, and the same is right
+       everywhere else */
+    const line = winning('.paint-wrap > .map-maker', 'flex', (m) => m === '')
+    expect(line).toMatch(/ 100%$/)
+    expect(winning('.paint-wrap > .map-maker', 'width', (m) => m === '')).toBe('100%')
+  })
+
+  it('has a map that leaves room in the window for the tools above it', () => {
+    const width = winning(FIELD, 'width', WIDE)
+    expect(width).toMatch(/^min\(100%,/)
+    /* from the window's height, with what stands above it taken off in px, and turned into a width by
+       the park's own shape rather than by a number typed here */
+    expect(width).toMatch(/100vh - \d+px/)
+    expect(vars(width)).toEqual(['--map-ar'])
+  })
+
+  it('by narrowing it, because a height of its own would beat its shape', () => {
+    for (const sel of [FIELD, '.map-field'])
+      for (const prop of ['height', 'max-height'])
+        expect(winning(sel, prop), `${sel} ${prop}`).toBeUndefined()
+  })
+
+  it('and leaves the map on a phone the width of its card', () => {
+    expect(winning(FIELD, 'width', (m) => !WIDE(m))).toBeUndefined()
+    expect(winning('.map-field', 'width')).toBe('100%')
+  })
+
+  it('keeps the colours their room while Rub out is held, and hides them from everybody', () => {
+    expect(winning('.map-row.is-idle', 'visibility', WIDE)).toBe('hidden')
+    expect(winning('.map-row.is-idle', 'display', WIDE)).toBe('flex')
+  })
+
+  it('scrolls a full gallery in a box of its own', () => {
+    expect(winning('.map-maker > .map-palette', 'max-height', WIDE)).toMatch(/^\d+px$/)
+    expect(winning('.map-maker > .map-palette', 'overflow-y', WIDE)).toBe('auto')
+    expect(winning('.map-maker > .map-palette', 'max-height', PHONE)).toBeUndefined()
+  })
+
+  /* ⚠️ the maker is as tall as the screen in fullscreen, and a grid stretches its rows to fill that:
+     at 820x1180 the tabs were 77 to 128px tall, a different height in each, and the map moved with
+     them */
+  it('has rows as tall as what is in them, whatever height the card is given', () => {
+    expect(winning('.map-maker', 'align-content', (m) => m === '')).toBe('start')
+  })
+
+  /* one child after another, or the wide layout's own wrap stands the maker beside its Close */
+  it('is one column that scrolls in fullscreen, as the morph studio is', () => {
+    for (const full of ['.paint-wrap.is-mapping:fullscreen', '.paint-wrap.is-mapping.is-full']) {
+      expect(winning(full, 'display'), full).toBe('flex')
+      expect(winning(full, 'flex-flow'), full).toBe('column nowrap')
+      expect(winning(full, 'overflow-y'), full).toBe('auto')
+    }
+  })
+})
+
+/**
+ * ⚠️ THE SECOND DRAG IS THE ONE THIS IS ABOUT. The first left the field selected, so the browser took
+ * the next press on it for picking that up and cancelled the pointer two moves in: measured in
+ * Chrome, one brush line of five reached its end. happy-dom selects nothing, so no component test
+ * can see it.
+ */
+describe('a drag on the map', () => {
+  /* ⚠️ two fingers are the map's in every tab: `none` where a drag draws, and where one finger may
+     still scroll the page past the map, everything but the pinch. With `manipulation` there, two
+     fingers in Doors made the whole page 1.7 times bigger. */
+  it('leaves two fingers to the map, and one to the page only in Doors and Where you start', () => {
+    expect(winning('.map-field.is-drawing', 'touch-action')).toBe('none')
+    expect(winning('.map-field.is-placing', 'touch-action')).toBe('pan-x pan-y')
+  })
+
+  it('selects nothing, in Safari as well', () => {
+    expect(winning('.map-field', 'user-select')).toBe('none')
+    expect(winning('.map-field', '-webkit-user-select')).toBe('none')
   })
 })
 
