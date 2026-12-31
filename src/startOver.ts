@@ -3,10 +3,11 @@ import { thisBuild } from './thisBuild'
 /**
  * Loading the page again by itself, once, when a piece of it is gone from the server.
  *
- * A deploy replaces every file on the host, and a browser may keep its copy of the page for ten
- * minutes, so an old page can ask for a room that is no longer there. Only a fresh page has the
- * new addresses. The very first script going missing is the small script in index.html's business,
- * because nothing in here has loaded then; this is for everything after it.
+ * A deploy leaves the files it replaces up for a day (scripts/keep-old-files.mjs). A page older than
+ * that, or one from before a deploy that could not read the live site and so kept none, can ask for
+ * a room that is no longer there, and only a fresh page has the new addresses. The very first
+ * script going missing is the small script in index.html's business, because nothing in here has
+ * loaded then; this is for everything after it.
  *
  * ⚠️ IT MUST NOT BE ABLE TO GO ROUND AND ROUND, and there are two locks, because each has a way to
  * fail that the other does not share:
