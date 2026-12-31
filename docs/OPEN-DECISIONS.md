@@ -6966,3 +6966,24 @@ Defaults taken, each easy to change:
 **Not checked:** a real iPhone, a real deploy, or anybody signed in or in a call. The call has a test
 that reads the rule, and was not driven. It also helps only from the deploy after the one that brings
 it, since the page somebody already has does not have these lines in it.
+
+---
+
+## 100. A saved file waits a minute for you (30 Dec 2026)
+
+On `fix/download-link-stays`. A picture, GIF or shot file saved from Paint was let go of after one
+second. An iPhone asks "Do you want to download…?" first and reads the file when you answer, so
+anybody slower than that got nothing. It is held for a minute now, and the link is on the page while
+it is pressed, which some browsers need.
+
+- **100a. The account's backup file goes the same way** — default taken. It had the same second, and it
+  is the one file nobody wants to find missing. Both use one helper now, `src/lib/saveFile.ts`.
+- **100b. Up to a minute of files is kept in memory.** Pressing Save ten times on a big GIF holds ten
+  of them until each one's minute is up. The other choice is a shorter hold, and a slower thumb gets
+  nothing.
+
+**The same second is in other rooms**, left for whoever owns them: Chronicle's copy
+(`src/chronicle/YourCopy.tsx`), the Instrument's MIDI file (`src/instrument/ExportSong.tsx`) and the
+Lab's toys (`src/gpu/*Demo.tsx`, `morphExport.ts`). Each can call `saveFile` instead.
+
+**Not checked:** a real iPhone. What is tested is a browser that reads the file half a minute later.
