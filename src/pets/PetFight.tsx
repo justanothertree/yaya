@@ -97,10 +97,13 @@ export function PetFight({
   pets,
   myName,
   authed,
+  asked = '',
 }: {
   pets: FightPet[]
   myName: string
   authed?: boolean
+  /** the link this ring was opened by, for when the address bar has moved on since — see GamesRoom */
+  asked?: string
 }) {
   const host = useRef<HTMLDivElement>(null)
   const [size, setSize] = useState({ w: 0, h: 0 })
@@ -110,7 +113,9 @@ export function PetFight({
   const [round, setRound] = useState(0)
 
   /** the bout code, once you have opened one or followed somebody's link */
-  const [code, setCode] = useState<string | null>(() => boutFromHash(window.location.hash))
+  const [code, setCode] = useState<string | null>(
+    () => boutFromHash(window.location.hash) ?? boutFromHash(asked),
+  )
   /** bumped when the other side turns up, leaves, or something goes wrong */
   const [wire, setWire] = useState(0)
   const bout = useRef<BoutState>(newBout())

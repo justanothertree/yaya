@@ -22,7 +22,8 @@ describe('the door after Keep the map', () => {
     }
   })
 
-  /* ⚠️ with no minion the park draws nothing at all, so a door to it would land on a blank page */
+  /* ⚠️ with no minion there is no gate, only the games room saying to make one first — so the door
+     says that itself rather than promising the park */
   it('leads to Minions instead, and says why, when there is nobody to walk in as', () => {
     const door = exploreNext('Meadow', 0)
     expect(door.label).toBe('🐾 Make a minion to explore it')

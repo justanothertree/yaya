@@ -1027,6 +1027,7 @@ export function ParkRoom({
   extras = [],
   myName,
   authed,
+  asked = '',
   onControlChange,
   room = PARK_ROOM,
 }: {
@@ -1047,6 +1048,8 @@ export function ParkRoom({
    */
   extras?: ParkPet[]
   myName: string
+  /** the link this room was opened by, for when the address bar has moved on since — see GamesRoom */
+  asked?: string
   /**
    * Which park this is.
    *
@@ -1227,8 +1230,8 @@ export function ParkRoom({
    * Friends' parks" was asking somebody to follow instructions rather than follow a link.
    *
    * ⚠️ ONCE, AND ONLY WHEN SIGNED IN. The fetch needs a session, and a signed-out visitor
-   * arriving on the link should see the room as it is rather than an error about a park — they
-   * can sign in and the link still works, because it is in the address bar.
+   * arriving on the link should see the room as it is rather than an error about a park. Signing
+   * in lands on Feed (OPEN-DECISIONS §30a), so after that they open the link again.
    */
   const visitPark = useCallback(async (host: string) => {
     setParksBusy(true)
@@ -1258,10 +1261,12 @@ export function ParkRoom({
     setParkSaid(null)
   }, [])
 
-  /* follow a #games?play=park&park=<host> link, once — see visitPark */
+  /* follow a #games?play=park&park=<host> link, once — see visitPark. ⚠️ Through a ref, so a link
+     pressed later cannot set this off under somebody who is walking. */
+  const link = useRef(asked)
   useEffect(() => {
     if (followed.current || !authed) return
-    const host = parkFromHash()
+    const host = parkFromHash(window.location.hash) ?? parkFromHash(link.current)
     if (!host) return
     followed.current = true
     void visitPark(host)

@@ -1,6 +1,7 @@
 import { Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { dropWriters } from './profile/writerRegistry'
 import { noteAccount } from './library/notKept'
+import { noteLibraryAccount, noteLibraryArrival } from './library/arrival'
 import {
   forgetLookIntent,
   keepLookIntent,
@@ -1030,7 +1031,10 @@ export default function App() {
   // Finance nav gating: show Investments only when Supabase is configured AND a user is signed in.
   useEffect(() => {
     // DEV member preview: skip all real-auth resolution — stay the forced signed-in member
-    if (previewMember) return
+    if (previewMember) {
+      noteLibraryArrival('here') // and no library is coming, so no room waits for one
+      return
+    }
     if (!hasFinanceSupabaseEnv()) {
       setIsFinanceAuthed(false)
       return
@@ -1147,7 +1151,10 @@ export default function App() {
     const startLibrarySync = () => {
       /* both callers set uidRef first; whose account this is decides whose outbox is sent */
       const uid = uidRef.current
-      if (startedSync || !uid) return
+      if (!uid) return
+      /* before the guard: a second account in one visit gets no sync, and is to be told so */
+      noteLibraryAccount(uid)
+      if (startedSync) return
       startedSync = true
       void import('./library/cloud')
         .then(async (m) => {
@@ -1163,6 +1170,7 @@ export default function App() {
            * the account's own sentence is kept here for whoever is looking for the reason.
            */
           const sync = await m.syncLibrary(uid)
+          noteLibraryArrival(sync.why ? 'failed' : 'here')
           if (sync.why) console.warn('[library] nothing synced: ' + sync.why)
           else if (sync.refused.length) {
             console.warn(
@@ -1184,6 +1192,7 @@ export default function App() {
         .catch(() => {
           /* the migration is not in yet, or the network is not there: the local stores are
              untouched either way, which is the state everything worked in before this existed */
+          noteLibraryArrival('failed')
         })
     }
 

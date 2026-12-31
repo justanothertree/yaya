@@ -2485,8 +2485,13 @@ h2 {
    * card and it is always this title — checked across Minions, Paint, Games, Ratings, People,
    * Instrument, Visualiser and Circuit, none of which has a second one for this to swallow. It
    * keeps its place in the heading order; it just stops being drawn.
+   *
+   * ⚠️ EXCEPT ONE THAT IS THE MESSAGE AND NOT THE TITLE, which says so with .is-message. "Couldn’t
+   * load your minions" is said nowhere else on the page (pets/NeedsMinion.tsx), and 760px is taller
+   * than most phones are with their browser's bars showing. In a :where, so the exception adds no
+   * weight and every other heading meets this rule exactly as it did.
    */
-  main section.card h2 {
+  main section.card h2:where(:not(.is-message)) {
     position: absolute;
     width: 1px;
     height: 1px;
