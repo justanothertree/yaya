@@ -330,11 +330,14 @@ function Group({
     .join(' · ')
 
   /* keep the panel on screen: it opens under its button's left edge, and Play sits near the
-     cog, so at a large text size it could run off the right of the window */
+     cog, so it would run off the right of the window.
+     ⚠️ THE PAGE'S WIDTH, NOT `innerWidth`, which counts the scroll bar this site always has. The
+     bar is wider than the 8px left here, so the panel's right edge was drawn under it.
+     (Its foot is index.css's: .nav-drop.) */
   useLayoutEffect(() => {
     const panel = panelRef.current
     if (!panel || left === null) return
-    const over = panel.getBoundingClientRect().right - (window.innerWidth - 8)
+    const over = panel.getBoundingClientRect().right - (document.documentElement.clientWidth - 8)
     panel.style.left = `${over > 0 ? left - over : left}px`
     if (focusFirst.current) {
       focusFirst.current = false

@@ -3069,6 +3069,12 @@ section[id] {
   display: flex;
   flex-direction: column;
   gap: 0.1rem;
+  /* ⚠️ THE BAR IT HANGS FROM IS FIXED, so a room past the foot of a short window could not be
+     scrolled to: the page moves and the panel does not. It scrolls inside itself instead. */
+  max-height: calc(100dvh - var(--nav-h, 60px) - 0.5rem);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scroll-padding-block: 0.4rem; /* so the ring round the last room is not cut in half */
   background: var(--bg);
   border: 1px solid var(--border);
   border-radius: var(--r-md, 10px);
@@ -3527,9 +3533,10 @@ section[id] {
  * set `opacity` and could not see the filter arrive, so it undoes `filter` beside it.
  * scripts/pressed-state.test.mjs asks that of every scoped `:disabled` opacity on a `.btn`.
  */
-/* the second is one that is busy and still holding the focus: see NameRow.tsx */
+/* the other two are busy and still holding the focus: see NameRow.tsx and BugReport.tsx */
 .btn:disabled,
-.inst-send-form .btn[aria-disabled='true'] {
+.inst-send-form .btn[aria-disabled='true'],
+.bug-card .btn[aria-disabled='true'] {
   opacity: 0.45;
   filter: saturate(0.35);
   cursor: not-allowed;
@@ -5136,6 +5143,11 @@ section[id] {
 .reveal.reveal-in {
   opacity: 1;
   transform: none;
+}
+/* on screen when it arrived, which is every room: there at once, with no fade up from the bare
+   page — see hooks/useReveal.ts */
+.reveal.reveal-now {
+  transition: none;
 }
 @media (prefers-reduced-motion: reduce) {
   .reveal {
@@ -15648,10 +15660,26 @@ a.cz-msg-author:focus-visible {
   font-size: 0.74rem;
 }
 
-/* the bug reporter — see components/BugReport.tsx */
+/* the bug reporter — see components/BugReport.tsx.
+   ⚠️ AT THE TOP, NOT THE MIDDLE, for the reason .ask-scrim is: a phone's keyboard takes the bottom
+   half as it opens. And over everything .ask-scrim is over. This class had no rule at all, so the
+   box was laid out in the page's own top left corner, and the canvas and the phone's chat page
+   were drawn over it. */
+.modal-back {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: max(4vh, env(safe-area-inset-top, 0px)) 1rem 1rem;
+  overflow-y: auto;
+  background: rgba(0, 0, 0, 0.6);
+}
 .bug-card {
-  max-width: 30rem;
-  width: min(30rem, calc(100vw - 2rem));
+  width: min(30rem, 100%);
+  /* .card's own ground is all but clear, and the page would be read straight through it */
+  background: var(--panel);
 }
 .bug-text {
   width: 100%;
@@ -15760,31 +15788,6 @@ a.cz-msg-author:focus-visible {
 .snap-pick .btn {
   padding: 1px 8px;
   font-size: 0.74rem;
-}
-
-/* the bug reporter — see components/BugReport.tsx */
-.bug-card {
-  max-width: 30rem;
-  width: min(30rem, calc(100vw - 2rem));
-}
-.bug-text {
-  width: 100%;
-  box-sizing: border-box;
-  background: var(--bg);
-  color: inherit;
-  border: 1px solid var(--line, rgba(255, 255, 255, 0.18));
-  border-radius: 0.5rem;
-  padding: 0.5rem;
-  font: inherit;
-  resize: vertical;
-}
-.bug-ctx {
-  font-size: 0.75rem;
-  line-height: 1.4;
-}
-.bug-err {
-  font-size: 0.8rem;
-  color: #ff8a8a;
 }
 
 /* Is the computer keyboard armed? — see InstrumentRoom's keysLive.

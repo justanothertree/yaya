@@ -237,6 +237,8 @@ export function SettingsMenu({
         className="nav-menu-row"
         role="menuitem"
         onClick={() => {
+          /* this row goes as the menu closes, so the box is given the ⚙ to hand the focus back to */
+          cogRef.current?.focus()
           setOpen(false)
           onReportBug()
         }}

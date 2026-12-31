@@ -127,6 +127,9 @@ export function useDialogContract(
    * page as it was.
    */
   const openerRef = useRef<HTMLElement | null | undefined>(undefined)
+  /* ⚠️ FORGOTTEN WHEN IT CLOSES, for the dialog that stays mounted (BugReport). It is opened from
+     more than one place, and the second opening gave the focus to whatever had opened the first. */
+  if (!enabled) openerRef.current = undefined
   if (openerRef.current === undefined && enabled) {
     openerRef.current =
       typeof document === 'undefined' ? null : (document.activeElement as HTMLElement | null)
@@ -157,7 +160,10 @@ export function useDialogContract(
       }
       if (e.key !== 'Tab') return
       const active = document.activeElement as HTMLElement | null
-      const to = tabTarget(focusables(), active, e.shiftKey, !!el?.contains(active))
+      /* on the dialog itself, as after a press on its words, is not on anything in it: Shift+Tab
+         from there walked out to the page behind */
+      const inside = active !== el && !!el?.contains(active)
+      const to = tabTarget(focusables(), active, e.shiftKey, inside)
       if (to === false) {
         e.preventDefault()
         return

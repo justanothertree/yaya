@@ -66,11 +66,13 @@ const CONTROLS = 'button, a[href], input:not([type=hidden]), select, textarea, [
  * version of this fix passed all three — `contentVisibilityAuto`, `opacityProperty`,
  * `visibilityProperty` — on the reasoning that more checks are stricter. They are, and two of
  * them are strict about something this app does on purpose: **every room is wrapped in
- * `.reveal`, whose computed `opacity` is 0 in the Browser pane**, because the entrance animation
- * never advances there. So `opacityProperty: true` answered false for every control on the site,
- * `shown()` admitted nothing, and the sweep reported a flawless **zero of everything** for three
- * rooms in a row. The most confident possible wrong answer, and the exact failure this file
- * exists to prevent — measured against a screenshot that plainly showed the controls.
+ * `.reveal`, whose computed `opacity` was 0 in the Browser pane**, because the entrance animation
+ * never advanced there. (A room on screen as it arrives has no entrance since 30 Dec 2026; one
+ * waiting below the fold is still at 0.) So `opacityProperty: true` answered false for every
+ * control on the site, `shown()` admitted nothing, and the sweep reported a flawless **zero of
+ * everything** for three rooms in a row. The most confident possible wrong answer, and the exact
+ * failure this file exists to prevent — measured against a screenshot that plainly showed the
+ * controls.
  *
  * Plain `checkVisibility()` is what is wanted and it was all along: it accounts for `display:
  * none` and `content-visibility: hidden` — which is the closed-fold case below — and nothing
