@@ -113,7 +113,7 @@ async function deal(input: RequestInfo | URL, init?: RequestInit): Promise<Respo
     if (!me) return say(403, { code: 'session_not_found', message: 'Session not found' })
     const user = { id: me.id, email: me.email, aud: 'authenticated' }
     if (method === 'GET') {
-      owedWhenAsked.push(localStorage.getItem(OWED))
+      owedWhenAsked.push(globalThis.localStorage?.getItem(OWED) ?? null)
       return say(200, user)
     }
     if (answer && answer !== 'nothing') return say(answer.status, answer.body)
@@ -402,6 +402,19 @@ describe('the ways round it that were found in review', () => {
     expect(real.getItem(KEY)).toBe(was)
   })
 
+  it('nor is a browser with nowhere to keep anything', async () => {
+    vi.stubGlobal('localStorage', undefined)
+    const p = await visit(linkFor(ANN))
+    await p.says(CHOOSE)
+    expect(p.screen.getByText(ANN.email)).toBeTruthy()
+    expect(p.screen.queryByText('the site')).toBeNull()
+    p.save('longenough1')
+    await p.says(SAVED)
+    expect(members.ann.password).toBe('longenough1')
+    p.press('Go to the site')
+    await p.site()
+  })
+
   it('a second Escape or Back does not close it', async () => {
     const p = await visit(linkFor(ANN))
     await p.says(CHOOSE)
@@ -549,7 +562,11 @@ describe('whose password it is', () => {
     expect(p.screen.queryByText(ANN.email)).toBeNull()
   })
 
-  it('nor when the link’s own sign-in is over and ending it here gets no answer', async () => {
+  it.each([
+    ['', () => {}],
+    [', where nothing is kept', () => void vi.stubGlobal('localStorage', undefined)],
+  ])('nor when the link’s is over and ending it here gets no answer%s', async (_, first) => {
+    first()
     const p = await visit(linkFor(ANN))
     await p.says(CHOOSE)
     hurry()
@@ -557,7 +574,7 @@ describe('whose password it is', () => {
     stuck = 'POST logout'
     p.save('longenough1')
     await p.says(RUN_OUT)
-    expect(localStorage.getItem(KEY)).toBeNull()
+    expect(globalThis.localStorage?.getItem(KEY) ?? null).toBeNull()
     expect(p.screen.queryByText(ANN.email)).toBeNull()
     expect(p.screen.getByRole('button', { name: 'Sign in' })).toBeTruthy()
   })
@@ -625,6 +642,122 @@ describe('an answer that comes late', () => {
       expect(localStorage.getItem(OWED)).toBeNull()
       held = null
     }
+  })
+
+  /** a sign-out that has been given up on, with its answer still to come */
+  async function stillIn() {
+    const p = await visit(linkFor(ANN))
+    await p.says(CHOOSE)
+    const wait = globalThis.setTimeout
+    hurry()
+    let answerNow = () => {}
+    held = new Promise((ok) => (answerNow = ok))
+    heldOnly = 'POST logout'
+    p.press('Not now, sign out')
+    expect(await p.alert()).toMatch(/^No answer, so you are still signed in/)
+    vi.stubGlobal('setTimeout', wait)
+    /* ⚠️ the stand-in has ended that sign-in already, and a real one may not have yet */
+    live.set(`s${made}`, ANN.id)
+    return { p, answerNow }
+  }
+  const signedOut = async (p: Awaited<ReturnType<typeof visit>>) => {
+    await p.site()
+    expect(p.covered()).toBe(false)
+    expect(window.location.hash).toBe('#signin')
+    expect(localStorage.getItem(KEY)).toBeNull()
+    expect(localStorage.getItem(OWED)).toBeNull()
+  }
+
+  it('and so it is when they have pressed it again, without waiting for that one too', async () => {
+    const { p, answerNow } = await stillIn()
+    stuck = 'POST logout'
+    p.press('Not now, sign out')
+    await p.waitFor(() => expect(asked.filter((a) => a.startsWith('POST logout'))).toHaveLength(2))
+    answerNow()
+    await signedOut(p)
+  })
+
+  it('and when the second press failed at once', async () => {
+    const { p, answerNow } = await stillIn()
+    down = true
+    p.press('Not now, sign out')
+    await p.waitFor(() => expect(asked.filter((a) => a.startsWith('POST logout'))).toHaveLength(2))
+    await p.waitFor(async () => expect(await p.alert()).toMatch(/^No answer, so you are still/))
+    answerNow()
+    await signedOut(p)
+  })
+
+  it('and when it is done in another tab instead', async () => {
+    const { p } = await stillIn()
+    p.elsewhere(() => {
+      localStorage.removeItem(KEY)
+      localStorage.removeItem(OWED)
+    })
+    await signedOut(p)
+  })
+
+  it('but a sign-in that ends with nobody having pressed it is a link run out', async () => {
+    const p = await visit(linkFor(ANN))
+    await p.says(CHOOSE)
+    p.elsewhere(() => localStorage.removeItem(KEY))
+    await p.says(RUN_OUT)
+    /* and so is one that somebody else had pressed it for */
+    const { p: q } = await stillIn()
+    const bo = sessionFor(BO)
+    q.elsewhere(() => {
+      owes(BO, sidOf(bo))
+      localStorage.setItem(KEY, JSON.stringify(bo))
+    })
+    await q.waitFor(() => expect(q.screen.getByText(BO.email)).toBeTruthy())
+    q.elsewhere(() => localStorage.removeItem(KEY))
+    await q.says(RUN_OUT)
+  })
+
+  it('but a password on its way is answered first, saved or not', async () => {
+    for (const ends of ['saved', 'refused', 'over'] as const) {
+      const { p, answerNow } = await stillIn()
+      let saveNow = () => {}
+      const logout = held!
+      held = new Promise((ok) => (saveNow = ok))
+      heldOnly = 'PUT user'
+      if (ends === 'refused')
+        answer = { status: 422, body: { code: 'weak_password', message: 'No.' } }
+      if (ends === 'over') live.clear()
+      p.save('longenough1')
+      await p.waitFor(() => expect(asked.some((a) => a.startsWith('PUT user'))).toBe(true))
+      answerNow()
+      await p.act(() => logout)
+      await p.waitFor(() => expect(localStorage.getItem(KEY)).toBeNull())
+      await p.act(() => new Promise((ok) => setTimeout(ok, 50)))
+      /* still waiting, and not at Sign in with nothing said about the password */
+      await p.says(CHOOSE)
+      expect(p.screen.getByText('One moment…')).toBeTruthy()
+      saveNow()
+      if (ends === 'refused') await signedOut(p)
+      else await p.says(ends === 'saved' ? SAVED : RUN_OUT)
+      if (ends === 'saved') expect(p.screen.getByText('Use it to sign in.')).toBeTruthy()
+      expect(localStorage.getItem(OWED)).toBeNull()
+      held = null
+      heldOnly = null
+      answer = null
+      asked = []
+    }
+  })
+
+  it('is a link that signed them in after this had given up on it', async () => {
+    const wait = globalThis.setTimeout
+    hurry()
+    let answerNow = () => {}
+    held = new Promise((ok) => (answerNow = ok))
+    /* asked who it is for, and then signed in with, and it is the second that is slow */
+    heldAfter = 1
+    const p = await visit(linkFor(ANN))
+    await p.says('Your link could not be checked')
+    vi.stubGlobal('setTimeout', wait)
+    answerNow()
+    await p.says(CHOOSE)
+    p.save('longenough1')
+    await p.says(SAVED)
   })
 
   it('a sign-out that is never answered gives the form back, and still asks', async () => {
@@ -947,6 +1080,19 @@ describe('when the server does not answer', () => {
     q.save('longenough1')
     await q.says(SAVED)
   })
+
+  it('and when another tab was refused one while this waited', async () => {
+    const p = await visit(linkFor(ANN))
+    await p.says(CHOOSE)
+    answer = 'nothing'
+    p.save('longenough1')
+    /* ⚠️ one mark for the two of them, and the refusal there takes it away */
+    owes(ANN, `s${made}`)
+    expect(await p.alert()).toMatch(/^No answer/)
+    answer = null
+    p.save('longenough1')
+    await p.says(SAVED)
+  }, 20_000)
 
   it('but one that was refused was not sent for all that', async () => {
     const p = await visit(linkFor(ANN))

@@ -132,7 +132,7 @@ export function ResetGate({ children }: { children: ReactNode }) {
     return { phase: ARRIVED ? 'spent' : 'site', who }
   })
   const go = useCallback((phase: Phase) => setAt({ phase, who: now() }), [now])
-  /** the same, for an answer that comes long after the press that asked */
+  /** the same, for news that comes long after it was drawn */
   const drawn = useRef<At>({ phase, who })
   useEffect(() => {
     drawn.current = { phase, who }
@@ -146,10 +146,12 @@ export function ResetGate({ children }: { children: ReactNode }) {
     if (phase === 'choose' && ARRIVED && !opened) setAddress('')
   }, [phase, opened])
 
-  /** set while this page is the one ending the session, so its own news is not news */
-  const ending = useRef(false)
-  /** a sign-out nobody had answered when this page gave up on it, and that may still be done */
-  const lateOut = useRef<Promise<void> | null>(null)
+  /** set while this page is signing out: what to call when nobody is signed in any more */
+  const ending = useRef<(() => void) | null>(null)
+  /** who pressed sign out here and was told there was no answer. It may still be done. */
+  const askedOut = useRef<Person | null>(null)
+  /** how many passwords are on their way */
+  const saving = useRef(0)
   /** they went on without waiting for the link, so it is not to sign anybody in any more */
   const left = useRef(false)
   /** ⚠️ and from here on it is being signed in with, so there is no going on without it */
@@ -185,19 +187,44 @@ export function ResetGate({ children }: { children: ReactNode }) {
   }, [check])
 
   /**
+   * Out of here, to the site or to Sign in. A tab with the site already open stays where it was, and
+   * so does one that was opened at a room and asked there.
+   */
+  const leave = useCallback(
+    (to: '' | '#signin') => {
+      left.current = true
+      /* the way out of a link that is not answering is no way out of a password that is owed */
+      if (owed(now())) return go('choose')
+      if (!opened && (to || ARRIVED)) setAddress(to)
+      go('site')
+    },
+    [go, now, opened],
+  )
+
+  /**
    * What has happened since this was drawn: a link opened in another tab, a password saved or a
    * sign-out there, a sign-in the server would not renew.
    */
   const look = useCallback(
     (signedOut = false) => {
-      if (ending.current) return
       const who = signedOut ? null : now()
-      /* that is the sign-out they asked for, and it says so itself */
-      if (!who && lateOut.current) return
+      if (ending.current) {
+        if (!who) ending.current()
+        return
+      }
+      /* the answer to a password on its way says more than this would */
+      if (!who && saving.current) return
+      const at = drawn.current
+      /* ⚠️ THE SIGN-OUT THEY PRESSED, answered late or done in another tab. Not a link that ran out */
+      if (!who && at.phase === 'choose' && sameWho(askedOut.current, at.who)) {
+        settle(at.who)
+        return leave('#signin')
+      }
       setAt((was) => {
         const to = (phase: Phase): At =>
           phase === was.phase && (who ? sameWho(who, was.who) : !was.who) ? was : { phase, who }
-        if (was.phase === 'checking' || was.phase === 'unanswered') return to(was.phase)
+        if (was.phase === 'checking') return to('checking')
+        /* and a link that was given up on, and signed them in after all */
         if (owed(who)) return to('choose')
         /* somebody has signed in since, and it is not their password this page saved */
         if (was.phase === 'saved' && who && who.uid !== was.who?.uid) return to('site')
@@ -207,16 +234,19 @@ export function ResetGate({ children }: { children: ReactNode }) {
         return to(!mark || mark.leaving || who ? 'site' : 'spent')
       })
     },
-    [now],
+    [leave, now],
   )
   useEffect(() => {
     if (!hasFinanceSupabaseEnv()) return
     const { data } = onAuthStateChange((event, session) => {
       if (session)
-        heard.current = {
-          ...(whoIn(session.access_token) ?? { uid: session.user.id, sid: null }),
-          email: session.user.email ?? null,
-        }
+        /* and nothing to remember for one that kept it, or this outlives a sign-out in another tab */
+        heard.current = peekPersistedSession()
+          ? null
+          : {
+              ...(whoIn(session.access_token) ?? { uid: session.user.id, sid: null }),
+              email: session.user.email ?? null,
+            }
       else if (event === 'SIGNED_OUT') heard.current = null
       look(event === 'SIGNED_OUT')
     })
@@ -230,18 +260,6 @@ export function ResetGate({ children }: { children: ReactNode }) {
       window.removeEventListener('pageshow', again)
     }
   }, [look])
-
-  /**
-   * Out of here, to the site or to Sign in. A tab with the site already open stays where it was, and
-   * so does one that was opened at a room and asked there.
-   */
-  const leave = (to: '' | '#signin') => {
-    left.current = true
-    /* the way out of a link that is not answering is no way out of a password that is owed */
-    if (owed(now())) return go('choose')
-    if (!opened && (to || ARRIVED)) setAddress(to)
-    go('site')
-  }
 
   /** the password on its way, which a second one or a sign-out gives up on */
   const sending = useRef<AbortController | null>(null)
@@ -266,7 +284,10 @@ export function ResetGate({ children }: { children: ReactNode }) {
     const done = () => {
       settle(who)
       setAt((was) =>
-        was.phase === 'choose' && sameWho(was.who, who) ? { phase: 'saved', who } : was,
+        was.phase === 'choose' && sameWho(was.who, who)
+          ? /* they may have been signed out while it was on its way */
+            { phase: 'saved', who: sameWho(now(), who) ? who : null }
+          : was,
       )
     }
     try {
@@ -284,6 +305,9 @@ export function ResetGate({ children }: { children: ReactNode }) {
         return null
       }
       if (wasNotAnswered(e)) {
+        /* written again, in case a refusal in another tab took it away */
+        const mark = owed(who)
+        if (mark) owe(mark, { ...mark, sent: true })
         /* and the answer may still come */
         void sent.then(
           (ok) => ok && !request.signal.aborted && done(),
@@ -315,41 +339,27 @@ export function ResetGate({ children }: { children: ReactNode }) {
       look()
       return false
     }
-    ending.current = true
-    lateOut.current = null
+    const gone = new Promise<void>((yes) => (ending.current = yes))
     /* ⚠️ SAID, AND NOT LET GO OF, UNTIL IT IS DONE. Let go of first, closing the tab in between was a
        way in: signed in, nothing owed, and never asked again. */
     if (who && owed(who)) owe(who, { ...owed(who), leaving: true })
     const out = signOut('local')
     try {
-      await answered(out)
+      await answered(Promise.race([out, gone]))
     } catch (e) {
-      /* there was nothing left to sign out of */
-      if (!isGone(e)) {
-        const mark = owed(who)
-        if (mark) owe(mark, mark.sent && { sent: true })
-        ending.current = false
-        /* and whatever happened in another tab while this waited */
-        look()
-        /* ⚠️ IT MAY STILL BE DONE, and then it is what they pressed and not a link that ran out */
-        lateOut.current = out
-        const over = (done: boolean) => {
-          if (lateOut.current !== out) return
-          lateOut.current = null
-          if (!done) return
-          settle(who)
-          const at = drawn.current
-          if (at.phase === 'choose' && sameWho(at.who, who)) leave('#signin')
-          else look()
-        }
-        void out.then(
-          () => over(true),
-          () => over(false),
-        )
-        throw e
-      }
+      const mark = owed(who)
+      if (mark) owe(mark, mark.sent && { sent: true })
+      ending.current = null
+      askedOut.current = who
+      void out.then(
+        () => settle(who),
+        () => {},
+      )
+      /* and whatever happened while this waited */
+      look()
+      throw e
     }
-    ending.current = false
+    ending.current = null
     settle(who)
     heard.current = null
     return true
@@ -368,7 +378,14 @@ export function ResetGate({ children }: { children: ReactNode }) {
                 who={who}
                 open={opened}
                 taken={taken}
-                onSave={save}
+                onSave={async (password) => {
+                  saving.current++
+                  const said = await save(password)
+                  saving.current--
+                  /* the news look() left until there was an answer */
+                  if (said && !now()) look()
+                  return said
+                }}
                 onRetry={() => void check()}
                 onSignOut={async () => {
                   if (await end()) leave('#signin')

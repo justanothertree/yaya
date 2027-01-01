@@ -7166,12 +7166,12 @@ Defaults taken, each easy to change:
   nothing. That was asked to stay the same, and could say why too. An expired reset link sent from the
   Supabase dashboard looks exactly the same as those, so it says nothing either.
 
-Three rounds of reviewers who had not written it tried to get past it. The first found two ways: closing
+Four rounds of reviewers who had not written it tried to get past it. The first found two ways: closing
 the tab just after "Not now, sign out", and opening a second link with the first one unfinished. Both
 left somebody signed in and never asked again. The second found that with two members' links unfinished
-in one browser the page could say one name and save the other's password. The third found small things
-on very slow connections. What came from this change is fixed, with a test each. Walked in Chrome,
-Firefox 162 and Safari's engine.
+in one browser the page could say one name and save the other's password. The third and fourth found
+small things on very slow connections. What came from this change is fixed, with a test each. Walked in
+Chrome, Firefox 162 and Safari's engine.
 
 **Left alone:**
 
