@@ -7329,3 +7329,111 @@ Chrome, Firefox 162 and Safari's engine.
   site's main buttons have no edge in Windows high contrast.
 
 **Not checked:** a real email, a real iPhone, or a real screen reader.
+
+---
+
+## 105. "Draw together" fetches the drawing a friend already has (1 Jan 2027)
+
+Three things were wrong when you joined somebody who was already drawing.
+
+- **Paint's own button did not ask for their drawing.** With a blank page you saw only the lines they
+  finished from then on. The call's "Share everything" switch did ask.
+- **With either switch, a friend who kept drawing got in their own way.** The first line they finished
+  while their drawing was on its way landed on your blank page. The page was not blank any more, so
+  the drawing was refused: one line, and nothing else. In two browser tabs, with one of them drawing
+  about seven lines a second, none of ten joins got the drawing.
+- **The drawing arrived without the names of its lines, or which layers were hidden.** So when they took
+  back, resized, turned or recoloured anything from before you came, your page did not change, and you
+  saw the layers they had switched off. That was so from the day it was built, 13 Sept 2026.
+
+**What it does now.** Turning drawing on asks, whichever switch did it: one rule, in `src/party/draw.ts`.
+Lines your friends finish while their drawing is on its way show at once, as before, and the drawing goes
+on underneath them when it lands. The same ten joins all ended with the whole drawing. Its lines arrive
+with their names, and hidden layers arrive hidden. If you, or a friend other than the one who
+answers, change something in that half second (a layer, the paper, a line taken back), the page asks
+again, because the drawing on its way may be from before it. It asks again too if part of the drawing is
+lost on the way. After three tries it takes the next drawing as it is, or keeps the lines it has if none
+comes whole. The drawing brings its frames' names and speed, and its moves. If your friend has only set a
+page up, with a paper, layers or a guide and no line on it yet, you get that, and the page goes on asking
+in case somebody has more.
+
+Defaults taken, each easy to change:
+
+- **105a. Only a page with nothing of yours on it asks**, as the call's switch always did. A line, a guide
+  sketch or a paper colour that was there when you pressed means you are bringing your own page, and
+  nothing replaces it. So does a line you draw while their drawing is on its way. Take that line back
+  within about ten seconds and the drawing still comes. Paper or layers you choose while you wait are not
+  a page of your own yet. A friend who comes later with a blank page gets your paper. One who comes with a
+  drawing brings you that, and it takes the place of what you had set up.
+- **105b. Their drawing arriving is not a step you can undo.** Undo just after joining used to empty your
+  page, and could tell your friend that their guide sketch was not a guide.
+- **105c. What you drew and cleared before you joined can still be undone back**, and lands on top of their
+  drawing, on both pages (up to twenty lines: see below). A guide sketch of yours comes back as a guide, on
+  a layer of its own if it has to, and never on one your friend has added since. The name, speed and moves
+  the old page had do not come back with it, because those belong to layers that are your friend's now. The
+  other choice is for joining to empty the Undo list.
+- **105d. Lines from an earlier time together count as yours.** Turn it off and on again with a friend's
+  lines still on your page, and nothing is asked for. Clear the page first to get theirs.
+- **105e. "Bring it back" goes away once there is nothing to bring.** After a reload the page offers your
+  unsaved drawing. If you join instead, and everything in it is on your friend's page, the question closes
+  and says so. The name you had given it is kept, and if you were making a minion its guide opens again.
+  One line, move or guide missing, and the question stays. So it does for a layer's name, a paper, a speed or
+  a hold that is not on your friend's page. The one exception is when Draw together was on as you left and
+  their page has another one in its place: that is taken for something they have picked since.
+- **105f. Make a minion asks about a friend's drawing** when it arrives, instead of taking it as the body
+  and naming their layer "body" on both pages. It asks after a reload too, if none of the lines are yours.
+- **105g. Your brush moves off a layer you cannot draw on.** If your friend had switched off the layer it
+  would be on, or marked it as a guide, it goes to the nearest one that is neither.
+
+**Left alone:**
+
+- **Only twenty lines a second are taken from any one person**, which keeps a broken page from flooding a
+  friend's. So an Undo that puts back more than twenty at once, which undoing a Clear can, reaches your
+  friend with only the first twenty. Two quick presses of Undo over ten lines or more do it too, and what
+  is left behind is on your friend's page. Sending a big Undo in parts would cure it. And an Undo of a Clear
+  sends the lines only: the layers' names and the paper it puts back are on your page and not on theirs.
+- A very large drawing, about 900 long lines, is too big to send, and nothing says so.
+- Opening a picture of your own, or bringing one back, while you are together changes your page only.
+- **Switching a layer off, or choosing a speed, is not setting a page up.** A friend who joins gets them with
+  the first line, paper or layer there is.
+- **If the connection drops for a moment just after you join**, what a friend with an empty page set up in
+  that moment does not reach you until one of you draws.
+- **If you have only set a page up, a friend who draws within about a second and a half of joining** keeps
+  their own white paper, because that line makes the page theirs.
+- **Which pose of a minion a frame is** is not sent when you choose it, only with a whole drawing. Choose it
+  while you are still waiting for a friend's drawing, and it is gone when that lands.
+- **A paper or a name you chose while your friend was in another room** was never said to them. If they have
+  chosen another, the question in 105e closes after a reload and yours is gone. Your lines never are.
+- **Frames you add while you wait by yourself.** If a friend then brings a shorter animation, you stay on
+  the frame you were on, which is past the end of it. If they were there to hear of it, you are both on it.
+- **A friend who turns theirs on about twenty seconds after you opened Make a minion** on a blank page can
+  still draw the line that is taken as your body, and their layer is then called "body" on both pages.
+- Only the person who has just turned it on asks. Turn it on with a blank page, and if a friend with a
+  drawing turns theirs on more than about ten seconds later, you get their next lines and not the drawing.
+- The two switches can still disagree: Paint's button turns off Paint alone, and the call still says it
+  shares everything. Jam together is the same.
+- **Dragging a line to a new place is not sent to anybody**, and never was. Nor are Paste, Cut and Delete on
+  lines you have chosen. Resizing, turning and recolouring are.
+- A drawing arrives on paper of your own shape. Between a computer and a phone that made it about a fifth
+  narrower. How long a frame stays up does not reach somebody who joins until something is drawn on it.
+- **Lines that came out of a saved drawing cannot be changed for each other.** They arrive, but if your
+  friend recolours or takes back one of them, yours stays as it was. It was so before. It needs the lines
+  given names when sharing starts, and wants its own piece of work.
+- **Undo puts the paper back to the colour it was when you drew the line**, on your page only, even if your
+  friend has changed it since. It did before.
+- **Your friend deletes the layer your lines are on, you undo one of them, and then they undo the delete.**
+  The two pages end up different. It was so before, and wants its own piece of work.
+- **A paper colour dragged on the pad can end a shade off** on your friend's page, because of the twenty a
+  second above. Picking a swatch does not.
+- **A very slow connection and a big drawing.** At 30 KB a second, 300 long lines and two people joining
+  within a second of each other, the second of them never got it in 3 of 50 made-up sessions. At 45 KB a
+  second both always did.
+- **Two people who change the page in the same instant can still end up different**, as they always could
+  (one clears while the other's line is in the air). Joining does not add to it. In made-up sessions at three
+  speeds of connection, 1,500 at each, joining a friend who was drawing, undoing, clearing and moving layers
+  came out the same every time. When the one joining also changed layers and paper while waiting, 21, 23 and
+  none of each 1,500 did not, nearly all of them in the name of a layer or the paper.
+- A friend whose tab is still on the old code can send a drawing that is half a second old. A line they
+  took back in that half second is on yours until you clear it. Reloading their tab cures it.
+
+**Not checked:** two real accounts on a real call, a phone, or any browser but Chrome.

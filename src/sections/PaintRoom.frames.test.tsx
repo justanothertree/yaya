@@ -463,7 +463,13 @@ describe('Guide layer', () => {
     vi.spyOn(drawParty, 'setPictureHandler').mockImplementation((fn) => {
       arrives = fn ?? arrives
     })
-    const theirs = { packed: packKept(WALK), ids: [], hidden: [] }
+    const theirs = {
+      packed: packKept(WALK),
+      ids: [],
+      hidden: [],
+      since: new Set<string>(),
+      framed: false,
+    }
 
     await open({ strokes: [line(SKETCH, undefined)], layerNames: ['sketch'] })
     await press('Guide layer')
