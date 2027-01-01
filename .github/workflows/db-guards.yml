@@ -6,8 +6,9 @@ name: db guards
 # id checks, then the map compare-and-swap checks and race, then the library body size checks, then
 # the database speed tidy-up checks, then the Chronicle branch checks, then the Snake name-in-any-case
 # checks, then the Circuit hex-colour checks, then the new review and new pool checks, then the
-# Chronicle branch writer checks and race, the privacy switch, the export and import, the move, the
-# stress checks and the rollback rehearsal, against a throwaway local database on every push.
+# Movies card checks, then the Chronicle branch writer checks and race, the privacy switch, the
+# export and import, the move, the stress checks and the rollback rehearsal, against a throwaway
+# local database on every push.
 #
 # ⚠️ NO PRODUCTION CREDENTIALS ARE USED OR WANTED HERE. The database this builds is created by
 # `supabase start`, lives for the length of the job and is thrown away. Giving Actions a
@@ -854,6 +855,103 @@ jobs:
             echo "::error title=The rollback is not a way back::see above"; exit 1
           fi
           echo "rolled back: both SELECT policies are today's again"
+
+      # ⏸ DRAFT, NOT APPLIED: the 🎬 Movies card on a member's page counts ratings again
+      # (docs/2026-12-30-movies-card-counts-ratings.DRAFT.sql, OPEN-DECISIONS §101). It counted the
+      # per-film map that 20261103182532 emptied on 3 Nov, so it has been 0 for everybody since.
+      # ⚠️ `db reset` builds from the 4 Nov dump and no migration since names get_member_profile, so
+      # TODAY's function is asked first: it must go red for the counts and for nothing else, so what
+      # it withholds is not what changes. Then the draft, green, and everything in the function but
+      # the one statement the same to the character. It runs AGAIN, which must refuse. Then wrong
+      # versions of it, each made inside the transaction the test rolls back, each red for its own
+      # check. Then the rollback, which must give the function back byte for byte.
+      - name: Run the Movies card checks
+        run: |
+          DB_URL="$(supabase status -o env | grep '^DB_URL=' | cut -d= -f2- | tr -d '"')"
+          if [ -z "$DB_URL" ]; then
+            DB_URL="postgresql://postgres:postgres@127.0.0.1:54322/postgres"
+          fi
+          D=docs/2026-12-30-movies-card-counts-ratings.DRAFT.sql
+          R=docs/2026-12-30-movies-card-counts-ratings.ROLLBACK.sql
+          T=supabase/tests/movies-card-counts-ratings.sql
+          FN="'public.get_member_profile(text)'::regprocedure"
+          def() { psql "$DB_URL" -v ON_ERROR_STOP=1 -At -c "select md5(pg_get_functiondef($FN))"; }
+          # the function's text without its count, and without the comment the draft puts over it
+          rest() {
+            psql "$DB_URL" -v ON_ERROR_STOP=1 -At -c "select prosrc from pg_proc where oid = $FN" |
+              sed -e '/^  \/\* ⚠️ THE ROWS, NOT /,/\*\/$/d' -e '/^  select case when v_can then count(/,/;$/d'
+          }
+          before="$(def)"
+          rest > /tmp/mc-rest-before.txt
+          echo "today's get_member_profile: $before"
+
+          # 1. today's function: red, for the six counts and nothing else
+          if psql "$DB_URL" -v ON_ERROR_STOP=1 -f "$T" > /tmp/mc.out 2>&1; then
+            echo "::error::the Movies card test passed today's function, so it cannot see the bug"; exit 1
+          fi
+          if ! grep -q 'THE MOVIES CARD FAILED' /tmp/mc.out; then
+            echo "::error::today's function went red, but not for that:"; cat /tmp/mc.out; exit 1
+          fi
+          grep -E 'THE MOVIES CARD FAILED|^  [A-F] ' /tmp/mc.out
+          counts="$(grep -cE '(FAILED: |^  )[A-D] .*expected [1-9]' /tmp/mc.out || true)"
+          named="$(grep -cE '(FAILED: |^  )[A-F] ' /tmp/mc.out || true)"
+          if [ "$counts" != "6" ] || [ "$named" != "6" ]; then
+            echo "::error::today's function should fail exactly the 6 counts that are not 0; $counts did, and $named checks in all"
+            cat /tmp/mc.out; exit 1
+          fi
+          echo "RED as it should be: today's function, for the 6 counts and nothing else"
+
+          # 2. the draft: green, nothing else in the function moved, and a second run refuses
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -q -1 -f "$D"
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -f "$T"
+          rest > /tmp/mc-rest-after.txt
+          if [ "$(wc -l < /tmp/mc-rest-before.txt)" -lt 100 ] || ! diff /tmp/mc-rest-before.txt /tmp/mc-rest-after.txt; then
+            echo "::error title=The draft changes more than the count::see the diff above"; exit 1
+          fi
+          echo "the draft's get_member_profile: $(def)"
+          if psql "$DB_URL" -v ON_ERROR_STOP=1 -q -1 -f "$D" > /tmp/md.out 2>&1; then
+            echo "::error::the draft ran a second time without refusing"; exit 1
+          fi
+          if ! grep -q 'get_member_profile already counts circuit_ratings' /tmp/md.out; then
+            echo "::error::the second run failed, but not by refusing:"; cat /tmp/md.out; exit 1
+          fi
+          echo "refused as it should be: the draft, run twice"
+
+          # 3. wrong versions of the draft
+          fn() { sed -n '/^create or replace function public.get_member_profile/,/^\$function\$;$/p;/^\$function\$;$/q' "$D"; }
+          for wrong in everybodys the-readers any-of-theirs any-of-the-readers every-kind scored-only no-gate anon no-path; do
+            case "$wrong" in
+              everybodys)         check=E; sql="$(fn | sed 's/^  where r\.user_id = v_target$/  where true/')" ;;
+              the-readers)        check=A; sql="$(fn | sed 's/^  where r\.user_id = v_target$/  where r.user_id = v_viewer/')" ;;
+              any-of-theirs)      check=B; sql="$(fn | sed 's/^                    where m\.group_id = cg\.id and m\.user_id = v_viewer)$/                    where m.group_id = cg.id)/')" ;;
+              any-of-the-readers) check=A; sql="$(fn | sed 's/^                    where m\.group_id = cg\.id and m\.user_id = v_target));$/                    where m.group_id = cg.id));/')" ;;
+              every-kind)         check=A; sql="$(fn | sed "/^    and mv\.kind = 'movie'$/d")" ;;
+              scored-only)        check=A; sql="$(fn | sed 's/^  where r\.user_id = v_target$/  where r.user_id = v_target and r.score is not null/')" ;;
+              no-gate)            check=D; sql="$(fn | sed 's/^  select case when v_can then count(\*)::int else 0 end into v_movies$/  select count(*)::int into v_movies/')" ;;
+              anon)               check=F; sql="$(fn) grant execute on function public.get_member_profile(text) to anon;" ;;
+              no-path)            check=F; sql="$(fn | sed "/^ set search_path to 'public'$/d")" ;;
+            esac
+            if [ -z "$(fn)" ] || [ "$sql" = "$(fn)" ]; then echo "::error::a perturbation changed nothing: $wrong"; exit 1; fi
+            if psql "$DB_URL" -v ON_ERROR_STOP=1 -c "begin" -c "$sql" -f "$T" > /tmp/mw.out 2>&1; then
+              echo "::error::the Movies card test passed a wrong version: $wrong"; exit 1
+            fi
+            if ! grep -qE "(THE MOVIES CARD FAILED: |^  )$check " /tmp/mw.out; then
+              echo "::error::the wrong version '$wrong' did not go red for check $check:"; cat /tmp/mw.out; exit 1
+            fi
+            echo "RED as it should be: $wrong"; grep -E 'THE MOVIES CARD FAILED|^  [A-F] ' /tmp/mw.out
+          done
+          if [ "$(def)" = "$before" ]; then
+            echo "::error::the draft is not in place after the wrong versions rolled back"; exit 1
+          fi
+
+          # 4. the rollback gives the function back, byte for byte
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -q -1 -f "$R"
+          after="$(def)"
+          if [ "$after" != "$before" ]; then
+            echo "before: $before"; echo "after:  $after"
+            echo "::error title=The rollback is not a way back::see above"; exit 1
+          fi
+          echo "rolled back: get_member_profile is today's again"
 
       # Part 4A, the branch writers (OPEN-DECISIONS §69), applied to production 22 Dec 2026 as
       # `chronicle_branch_writers`; this step applies the record. A fresh database is brought to
