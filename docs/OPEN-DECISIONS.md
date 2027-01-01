@@ -6540,7 +6540,8 @@ one.
   lines. The park half needs a thought about what happens to somebody who is walking.
 - **On the canvas with Paint already open, "Make a minion" only brings Paint to the front.** Its
   guide does not open, and saving leaves you in Paint, with the friend's scrap or park open in the
-  Games window. The Minions page's own link has always done the same.
+  Games window. The Minions page's own link has always done the same. **Fixed 1 Jan 2027 (section
+  103).**
 - **Keep the map, with no minion**, still offers "🐾 Make a minion to explore it" and goes to
   Minions. It could now go to the park, where the message would lead to a minion and then back to
   that map.
@@ -7332,6 +7333,66 @@ Chrome, Firefox 162 and Safari's engine.
   site's main buttons have no edge in Windows high contrast.
 
 **Not checked:** a real email, a real iPhone, or a real screen reader.
+
+---
+
+## 103. "Make a minion" works when Paint is already open (1 Jan 2027)
+
+Left over from section 91. It only ever went wrong on the canvas, where Paint and Games are windows
+side by side.
+
+**What was wrong.** With Paint already open, "🐾 Make a minion" in the Games window brought Paint to the
+front and did nothing else. The guide did not open, and saving left you in Paint. On the Minions page
+a second press did nothing at all, because the address bar already said where it was going. "🗺 Make a
+map" had the same fault, and so did "🗺 Draw one" in the park.
+
+**What it does now.** Every press starts, as it does when Paint is shut. Paint comes forward, out of
+the taskbar too, with the guide open, or with its question if there is a drawing on the page, or at
+the top of the map maker. Saving a minion goes back to where you pressed, with the friend's scrap or
+park still in the link. On the canvas, going Back after a save starts nothing.
+
+**Found on the way.** On the canvas, bringing the guide into view could scroll the canvas behind the
+windows, and no button scrolls that back. Only Paint's own window moves now. The buttons that come
+into view after a save ("Walk them into the park", "Explore it now") had the same fault, and have the
+same fix.
+
+Defaults taken, each easy to change:
+
+- **103a. With the guide already open, it stays on its step.** Only the place that saving goes back to
+  changes, to the newest press. The other choice is to ask about the drawing again.
+- **103b. Whatever covers the guide is put away**: the map maker, Morph, Walk it around, Download and
+  hidden tools. An unsaved map is kept on this device and offered the next time the map maker opens,
+  without its undo steps. Morph's sliders, and a GIF not yet saved, are lost, as they are with its own
+  "← Back to drawing". The other choice is to ask first.
+- **103c. Nothing says that the map was put away.** "✕ Close the map maker" says nothing either. The
+  other choice is one line in Paint.
+- **103d. Closing the guide does not end the errand.** A minion saved later in that same Paint window
+  still takes you back to the game, however much later. It was so before, but on the canvas Paint can
+  stay open for hours. The other choice is for closing the guide to end it.
+- **103e. "✓ Done — back to Minions" leaves the map maker open in Paint's window**, as it did. The
+  button then says "✕ Close the map maker". The other choice is to close it as you leave.
+- **103f. Done on a map always goes to Minions**, from "🗺 Draw one" in the park too, so a Games window
+  beside Paint leaves the park it was standing in. With Paint shut it did so already. The other choice
+  is for "Draw one" to go back to the park.
+
+**Left alone:**
+
+- **The two doors on the home page**, "Make a minion in Paint" and "Make a map in Paint". Home's windows
+  on the canvas leave that part of the page out, so these doors only ever open a Paint that is shut,
+  and that works. If that part ever gets a window of its own, they need `followHere` on the press, as
+  the other three links have it now.
+- **"✎ Edit the drawing" in Minions does nothing but bring Paint to the front** when Paint is already
+  open on the canvas. Paint reads which drawing to open only as it opens, so the minion's drawing does
+  not appear (tried in Chrome). It is the same kind of gap, and wants its own piece of work, because
+  Paint may have another drawing on the page.
+- At the size Paint's window opens at, the guide is below the paper, so bringing it into view moves the
+  paper up and mostly or wholly out of sight. Paint's own button does the same.
+- **Off the canvas, Back after a save still asks again**, over the minion just saved, as it did before.
+- Turning the canvas on or off, or closing Paint and opening it again, while the address still says
+  "make a minion" starts the guide again. It did before.
+
+**Not checked:** Firefox or Safari, a real phone or screen reader, and "Draw one" in a real park, which
+needs an account. It was walked in Chrome with Paint behind Games, off the screen and minimised.
 
 ---
 

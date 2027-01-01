@@ -5385,7 +5385,7 @@ ${parkLink(hostName)}`
          *
          * ⚠️ AND IT SAYS WHERE TO GO, because "you need a map" with no way to make one is half a
          * sentence. The same deep link the minions room uses, so this is one press rather than a
-         * route to remember.
+         * route to remember — and through followHere, as it is there.
          */}
         {walking && !walkingMap && bossable.length > 0 && (
           <span className="muted park-needs-map">
@@ -5394,7 +5394,11 @@ ${parkLink(hostName)}`
                 a thumb has to be able to hit it — measured at 53×16, under the 24px bar the
                 audit holds this site to. The link-in-a-sentence exclusion is about prose, and
                 this is a toolbar. */}
-            <a className="btn btn-ghost" href="#paint?make=map">
+            <a
+              className="btn btn-ghost"
+              href="#paint?make=map"
+              onClick={(e) => followHere('#paint?make=map', e)}
+            >
               🗺 Draw one
             </a>
           </span>
