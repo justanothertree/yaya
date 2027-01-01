@@ -1,7 +1,8 @@
--- The way back from docs/2026-12-30-movies-card-counts-ratings.DRAFT.sql: get_member_profile to the
--- text it had before it, exactly. db-guards.yml runs this after the draft and requires the function's
+-- The way back from docs/applied/2026-12-30-movies-card-counts-ratings.DRAFT.sql (applied 31 Dec 2026
+-- as `movies_card_counts_ratings`; this is not): get_member_profile to the text it had before it,
+-- exactly. db-guards.yml runs this after the migration and requires the function's
 -- `pg_get_functiondef` md5 to be what it was, so the way back is a tested one. It edits the live
--- text, and refuses if that is not the draft's.
+-- text, and refuses if that is not the migration's.
 --
 -- ⚠️ ROLLING BACK PUTS THE BUG BACK: the count is 0 for every member and the 🎬 Movies card goes from
 -- every member's page. Nothing is lost by it, because the draft writes no rows.

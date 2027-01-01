@@ -1,9 +1,10 @@
--- The 🎬 Movies card counts ratings (docs/2026-12-30-movies-card-counts-ratings.DRAFT.sql), asked of
--- get_member_profile as three seeded people looking at each other's pages and at their own.
+-- The 🎬 Movies card counts ratings (20270101044038_movies_card_counts_ratings.sql, and why in
+-- docs/applied/2026-12-30-movies-card-counts-ratings.DRAFT.sql), asked of get_member_profile as three
+-- seeded people looking at each other's pages and at their own.
 --
--- ⛔ NEEDS THE DRAFT LOADED FIRST. Without it this goes red, for the count that has been 0 for every
--- member since 3 Nov 2026; db-guards.yml asks it that question first, so a pass afterwards means
--- something. It runs only where a throwaway database has been built from the baseline and seed, and
+-- ⛔ NEEDS THE MIGRATION LOADED FIRST. Without it this goes red, for the count that was 0 for every
+-- member from 3 Nov to 31 Dec 2026; db-guards.yml asks it that question first, so a pass afterwards
+-- means something. It runs only where a throwaway database has been built from the baseline and seed, and
 -- it rolls back. NEVER against production: it writes.
 --
 -- WHAT IT ASKS:

@@ -36,6 +36,8 @@ export type Place = {
   at: Spot
   /** how wide, as a fraction of a screenful — the same unit Mark.size uses */
   size: number
+  /** half its drawn height when it has a picture, left off when it is round — see Mark.half */
+  half?: number
   kind: PlaceKind
   /**
    * How high you stand on it, in pet-heights. 0 is the grass.

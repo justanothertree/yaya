@@ -145,8 +145,7 @@ export function readMapPicture(v: unknown): MapDoc | null {
  * Draw it, `w` by `h` in the canvas's own pixels: the ground, then every stamp in the order it was
  * put down.
  *
- * ⚠️ EACH STAMP KEEPS ITS OWN SHAPE, as in the map maker — not the square the park draws it in
- * (docs/OPEN-DECISIONS.md, 53j).
+ * ⚠️ EACH STAMP KEEPS ITS OWN SHAPE, as in the map maker and the park.
  */
 export function paintMap(ctx: CanvasRenderingContext2D, doc: MapDoc, w: number, h: number) {
   if (doc.ground) paintDrawing(ctx, doc.ground, w, h)
