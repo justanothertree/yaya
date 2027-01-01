@@ -3336,7 +3336,8 @@ documents for a file of this name at the top of a site. **Left:** the old addres
 names no room is read as Home, and Home is where the résumé button and the projects now are.
 Taking `#projects` straight to the showcase would mean scrolling there on the way in, which is the
 shell's to do: an alias in `src/nav/places.ts` can only name a room, and Home is already the room
-it opens.
+it opens. (1 Jan 2027: `/resume` is a real path now, which opens Home. See
+`docs/2027-01-01-resume-path.md`.)
 
 **43z, Home in canvas mode.** Canvas is a switch in the menu on every page, and what it makes of
 Home is seven windows: Intro, About, Skills and one for each of the four projects. Two things in
