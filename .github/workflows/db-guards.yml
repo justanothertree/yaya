@@ -6,9 +6,9 @@ name: db guards
 # id checks, then the map compare-and-swap checks and race, then the library body size checks, then
 # the database speed tidy-up checks, then the Chronicle branch checks, then the Snake name-in-any-case
 # checks, then the Circuit hex-colour checks, then the new review and new pool checks, then the
-# Movies card checks, then the public and demo Movies checks, then the Chronicle branch writer checks and race, the privacy switch, the
-# export and import, the move, the stress checks and the rollback rehearsal, against a throwaway
-# local database on every push.
+# Movies card checks, then the public and demo Movies checks, then the Chronicle branch writer
+# checks and race, the privacy switch, the export and import, the move, the stress checks and the
+# rollback rehearsal, against a throwaway local database on every push.
 #
 # ⚠️ NO PRODUCTION CREDENTIALS ARE USED OR WANTED HERE. The database this builds is created by
 # `supabase start`, lives for the length of the job and is thrown away. Giving Actions a
@@ -954,7 +954,7 @@ jobs:
           echo "rolled back: get_member_profile is today's again"
 
       # ⏸ DRAFT, NOT APPLIED: the signed-out Movies card counts films, not every rating of every
-      # kind (docs/2027-01-01-public-and-demo-movies-are-films.DRAFT.sql, OPEN-DECISIONS §103).
+      # kind (docs/2027-01-01-public-and-demo-movies-are-films.DRAFT.sql, OPEN-DECISIONS §108).
       # The signed-in function is production's already; this is get_public_profile and
       # get_demo_profile. ⚠️ `db reset` builds from the 4 Nov dump, which holds those two as
       # production still does, so TODAY's functions are asked first: they must go red for the

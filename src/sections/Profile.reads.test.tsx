@@ -2343,9 +2343,25 @@ describe('the Movies card', () => {
     view.unmount()
     window.location.hash = '#profile?demo=1'
     answers.get_demo_profile = [ok({ ...CY, movies_rated: 1, blocks: [] })]
-    render(<Profile authed={false} />)
+    const shown = render(<Profile authed={false} />)
     await settle()
     expect(screen.getByText('movie rated')).toBeTruthy()
     expect(screen.queryByText('movies rated')).toBeNull()
+    shown.unmount()
+    answers.get_demo_profile = [ok({ ...CY, movies_rated: 105, blocks: [] })]
+    render(<Profile authed={false} />)
+    await settle()
+    expect(screen.getByText('movies rated')).toBeTruthy()
+    expect(screen.queryByText('movie rated')).toBeNull()
+  })
+
+  it('does not tell a member looking at the demo that its count is of circuits they share', async () => {
+    /* get_demo_profile counts for a stranger, whoever is asking */
+    window.location.hash = '#profile?demo=1'
+    answers.get_demo_profile = [ok({ ...CY, movies_rated: 105, blocks: [] })]
+    render(<Profile authed />)
+    await settle()
+    expect(screen.getByText('movies rated')).toBeTruthy()
+    expect(screen.queryByText(/in your shared circuits/)).toBeNull()
   })
 })

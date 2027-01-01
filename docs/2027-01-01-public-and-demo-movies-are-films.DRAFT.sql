@@ -1,17 +1,21 @@
 -- ⏸ DRAFT, NOT APPLIED. 1 Jan 2027. Applying it to production needs Evan's yes: it replaces the
 -- two functions a signed-out visitor's profile page reads. CI loads it into its throwaway database
 -- and asks it there (supabase/tests/public-and-demo-movies-are-films.sql, run by db-guards.yml),
--- with its rollback (docs/2027-01-01-public-and-demo-movies-are-films.ROLLBACK.sql).
+-- with its rollback (docs/2027-01-01-public-and-demo-movies-are-films.ROLLBACK.sql). The reasoning
+-- is OPEN-DECISIONS §108.
+--
+-- ⚠️ RUN IT WHOLE, IN ONE TRANSACTION (apply_migration, or psql -1). With half of it applied, both
+-- this file and the rollback would refuse.
 --
 -- The signed-in Movies card already counts films (`kind = 'movie'`) on circuits the viewer and the
 -- page owner both belong to: production migration 20270101044038, `movies_card_counts_ratings`.
--- That record is draft PR #640 and is not rewritten here. This draft is the leftover in
--- OPEN-DECISIONS §101d: `get_public_profile` and `get_demo_profile` still `count(*)` every
+-- That is recorded in OPEN-DECISIONS §101 and is not changed here. This draft is the leftover in
+-- §101d: `get_public_profile` and `get_demo_profile` still `count(*)` every
 -- `circuit_ratings` row for that user — every kind, every circuit.
 --
--- Measured on production, 1 Jan 2027: 536 ratings, 505 films, 31 of other kinds. The two published
--- pages are `evan` (105 ratings, 83 films) and `gemini` (1 rating, 1 film). A stranger reading
--- either page is shown the larger number beside the words "movies rated".
+-- Measured on production, 1 Jan 2027: 536 ratings, 505 films, 31 of other kinds. The one page a
+-- stranger can open is `evan`, which is also the demo: 105 ratings, 83 of them films. A stranger is
+-- shown the larger number beside the words "movies rated".
 --
 -- WHAT CHANGES: one subquery in each function. Everything else is today's text to the character
 -- (CI compares the two). The page already prints `movies_rated`, so the card's number changes with
@@ -47,7 +51,7 @@
 --    where p.pronamespace = 'public'::regnamespace
 --      and p.proname in ('get_public_profile', 'get_demo_profile')
 --    order by p.proname;
--- Expect 536 ratings, 31 not films. The two published pages:
+-- Expect 536 ratings, 31 not films. And the one published page, with 105 and 83:
 --   select count(*) as ratings, count(*) filter (where mv.kind <> 'movie') as not_movies
 --     from public.circuit_ratings r join public.circuit_movies mv on mv.id = r.movie_id;
 --   select p.username::text,
@@ -56,7 +60,7 @@
 --     from public.profiles p
 --     join public.circuit_ratings r on r.user_id = p.user_id
 --     join public.circuit_movies mv on mv.id = r.movie_id
---    where p.public_page
+--    where p.public_page and public.may_publish_a_page(p.user_id)
 --    group by p.username
 --    order by p.username;
 --
@@ -69,9 +73,10 @@
 -- UNDO: docs/2027-01-01-public-and-demo-movies-are-films.ROLLBACK.sql. It puts every-kind counts
 -- back.
 --
--- WHEN IT IS APPLIED, these stop being true: the comments in src/sections/Profile.tsx that say
--- a stranger's `movies_rated` counts every rating, and the matching comment in
--- Profile.reads.test.tsx.
+-- WHEN IT IS APPLIED, these stop being true, and are for the change that records it: in
+-- src/sections/Profile.tsx, the three comments that say a stranger's `movies_rated` is every rating
+-- (over StrangerNote, over `ratingsKnown`, and beside the card); and in Profile.reads.test.tsx, the
+-- two that say the same.
 
 do $guard$
 declare
