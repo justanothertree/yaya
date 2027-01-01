@@ -5,6 +5,9 @@ import { useCircuit } from '../store'
 import { peopleInGroup } from '../groupFilter'
 import { isImportedTotal, logPoints } from '../scoring'
 import { catColor } from '../catColors'
+import { personInk } from '../personInk'
+import { readableOn } from '../../theme/customTheme'
+import { usePersonInk } from '../usePersonInk'
 import { GoalBar } from './GoalBar'
 import { dayOfMonth, todayISO as isoToday, localISO } from '../dates'
 import {
@@ -125,7 +128,7 @@ function LogCard({
       )}
       <div style={{ flex: 1, minWidth: 0 }}>
         <div style={{ display: 'flex', alignItems: 'baseline', gap: '0.5rem', flexWrap: 'wrap' }}>
-          <strong style={{ color: p.color }}>
+          <strong style={{ color: personInk(p.color) }}>
             {onOpen ? (
               /* ⚠️ THE NAME IS THE CARD'S DOOR FOR A KEYBOARD. Opening this person's log was a
                  click on the card's <div> and nothing else: no tab stop, no key, and a title a
@@ -532,6 +535,7 @@ export function Feed({
   authed?: boolean
   viewGroup?: string
 } = {}) {
+  usePersonInk()
   const state = useCircuit()
   const social = useFeedSocial(authed)
   // people scoped to the viewed circuit (shared filter); keying the feed off this map
@@ -677,7 +681,12 @@ export function Feed({
         >
           {filterOpen ? '▾' : '▸'} Filter
           {!filterOpen && (
-            <span style={{ marginLeft: 4, color: filter ? peopleById[filter]?.color : undefined }}>
+            <span
+              style={{
+                marginLeft: 4,
+                color: filter ? personInk(peopleById[filter]?.color ?? '') : undefined,
+              }}
+            >
               : {filter ? (peopleById[filter]?.name ?? '—') : 'All'}
             </span>
           )}
@@ -702,7 +711,7 @@ export function Feed({
                   onClick={() => setFilter(p.id)}
                   style={{
                     borderColor: on ? 'transparent' : p.color,
-                    color: on ? '#fff' : p.color,
+                    color: on ? readableOn(p.color) : personInk(p.color),
                     background: on ? p.color : 'transparent',
                   }}
                 >
@@ -958,8 +967,9 @@ function MonthView({
                     style={{
                       fontSize: '0.64rem',
                       fontWeight: 800,
-                      opacity: 0.85,
-                      color: filter ? peopleById[pids[0]]?.color : 'inherit',
+                      /* 0.85 dropped a just-passing ink back under 4.5:1 on the light card */
+                      opacity: filter ? 1 : 0.85,
+                      color: filter ? personInk(peopleById[pids[0]]?.color ?? '') : 'inherit',
                     }}
                   >
                     {Math.round(total)}
@@ -1190,7 +1200,7 @@ function TableView({
                 style={{
                   padding: '6px 8px',
                   textAlign: 'center',
-                  color: p.color,
+                  color: personInk(p.color),
                   position: 'sticky',
                   top: 0,
                   background: 'var(--panel, #141a2a)',
@@ -1252,7 +1262,7 @@ function TableView({
                             padding: '1px 6px',
                             borderRadius: 6,
                             background: p.color + '22',
-                            color: p.color,
+                            color: personInk(p.color),
                             fontWeight: 700,
                             fontVariantNumeric: 'tabular-nums',
                           }}

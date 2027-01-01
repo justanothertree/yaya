@@ -7,6 +7,8 @@ import { dayOfMonth, localISO, todayISO, todayMonth } from '../dates'
 import { peopleInGroup } from '../groupFilter'
 import { CircuitPersonProfile } from './CircuitPersonProfile'
 import type { Person } from '../types'
+import { personInk } from '../personInk'
+import { usePersonInk } from '../usePersonInk'
 
 export function Board({
   onLogToday,
@@ -21,6 +23,7 @@ export function Board({
   /** the signed-out sandbox, where the bundled snapshot is all the data there will ever be */
   demo?: boolean
 } = {}) {
+  usePersonInk()
   const state = useCircuit()
   const [profile, setProfile] = useState<Person | null>(null)
   const visiblePeople = useMemo(
@@ -213,7 +216,12 @@ export function Board({
                   onClick={() => setProfile(r.p)}
                   title={`${r.p.name}'s stats`}
                   aria-label={`${r.p.name} — open stats`}
-                  style={{ width: '6rem', fontWeight: 700, color: r.p.color, cursor: 'pointer' }}
+                  style={{
+                    width: '6rem',
+                    fontWeight: 700,
+                    color: personInk(r.p.color),
+                    cursor: 'pointer',
+                  }}
                 >
                   {r.p.name}
                 </button>
@@ -309,7 +317,12 @@ export function Board({
                     span carries the number wherever the bar isn't. */}
                 <span
                   className="cz-num cz-board-total"
-                  style={{ flexShrink: 0, fontWeight: 800, fontSize: '0.95rem', color: r.p.color }}
+                  style={{
+                    flexShrink: 0,
+                    fontWeight: 800,
+                    fontSize: '0.95rem',
+                    color: personInk(r.p.color),
+                  }}
                   title={`${Math.round(r.total)} pts · goal ${r.goal}/day`}
                 >
                   {Math.round(r.total)}

@@ -6,6 +6,8 @@ import { peopleInGroup } from '../groupFilter'
 import { dayTotal, monthLabel, monthTotal } from '../scoring'
 import { addMonths, dayOfMonth, monthAxis, monthNumber, monthsHeld, todayMonth } from '../dates'
 import { catColor } from '../catColors'
+import { personInk } from '../personInk'
+import { usePersonInk } from '../usePersonInk'
 import type { Person } from '../types'
 
 type HoverDay = { day: number } | null
@@ -14,6 +16,7 @@ export function Charts({
   onDayClick,
   viewGroup = '',
 }: { onDayClick?: (personId: string, date: string) => void; viewGroup?: string } = {}) {
+  usePersonInk()
   const state = useCircuit()
   /**
    * ⚠️ Measures THIS CHART, not the browser window.
@@ -414,7 +417,13 @@ export function Charts({
                               flexShrink: 0,
                             }}
                           />
-                          <span style={{ color: s.p.color, fontWeight: 700, minWidth: '2.5rem' }}>
+                          <span
+                            style={{
+                              color: personInk(s.p.color),
+                              fontWeight: 700,
+                              minWidth: '2.5rem',
+                            }}
+                          >
                             {s.p.name}
                           </span>
                           <span style={{ fontVariantNumeric: 'tabular-nums', fontWeight: 600 }}>
@@ -444,7 +453,7 @@ export function Charts({
                 <span
                   style={{ width: 10, height: 10, borderRadius: '50%', background: s.p.color }}
                 />
-                <strong style={{ color: s.p.color }}>{s.p.name}</strong>
+                <strong style={{ color: personInk(s.p.color) }}>{s.p.name}</strong>
                 <span className="muted">{Math.round(s.total)}</span>
               </span>
             ))}
@@ -621,7 +630,9 @@ function Donut({
           {Math.round(total)}
         </text>
       </svg>
-      <div style={{ fontWeight: 700, color: person.color, fontSize: '0.85rem' }}>{person.name}</div>
+      <div style={{ fontWeight: 700, color: personInk(person.color), fontSize: '0.85rem' }}>
+        {person.name}
+      </div>
       <div
         style={{
           display: 'flex',

@@ -11,6 +11,7 @@ import { BoardLoad } from '../circuit/ui/BoardLoad'
 import { useScrollFade } from '../hooks/useScrollFade'
 import { previewMember, PREVIEW_GROUPS } from '../dev/previewMember'
 import { useViewGroup } from '../circuit/useViewGroup'
+import { usePersonInk } from '../circuit/usePersonInk'
 
 type RTab = 'reviews' | 'watchlist'
 const TAB_KEY = 'ratings_tab'
@@ -29,6 +30,7 @@ function initialTab(): RTab {
 }
 
 export function Ratings({ authed = false }: { authed?: boolean }) {
+  usePersonInk()
   const state = useCircuit()
   /**
    * Memoised so the fallback isn't a fresh [] on every render.
