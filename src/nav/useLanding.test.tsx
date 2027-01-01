@@ -1,9 +1,10 @@
 // @vitest-environment happy-dom
-import { act, cleanup, render } from '@testing-library/react'
-import { Activity, useEffect, useState } from 'react'
+import { act, cleanup, fireEvent, render } from '@testing-library/react'
+import { Activity, StrictMode, useEffect, useState } from 'react'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import app from '../App.tsx?raw'
-import { landingOf, sectionOf, type Section, type Viewer } from './places'
+import { whenFollowed } from './followHere'
+import { landingOf, sectionOf, signInFrom, type Section, type Viewer } from './places'
 import { useLanding } from './useLanding'
 import self from './useLanding.test.tsx?raw'
 
@@ -14,10 +15,11 @@ import self from './useLanding.test.tsx?raw'
  *
  * ⚠️ THE TWO LINES THAT DECIDE ARE App's OWN; THE REST IS A DOUBLE OF App, IN App's WORDS. App is
  * too large to render here, so `Room` holds `active` exactly as App does — `useState(landingOf(…))`
- * and then `useLanding` — and copies the two effects of App's that move the address: its hash sync,
- * which PUSHES a room that differs from the address and is declared below useLanding, and its
- * hashchange listener, which reads sectionOf. A double that skipped the push would let a landing
- * that pushed look as if it replaced.
+ * and then `useLanding` — and copies App's effects around it: its hash sync, which PUSHES a room
+ * that differs from the address and is declared below useLanding; its hashchange listener, which
+ * reads sectionOf; its ear for a followed link; and, last, the gate that asks to be landed once
+ * somebody has signed in. A double that skipped the push would let a landing that pushed look as if
+ * it replaced.
  *
  * ⚠️ HISTORY IS COUNTED, because "Back does not lead to Feed again" is a claim about entries:
  * a landing that pushes leaves the address somebody opened one Back behind the Feed it became.
@@ -35,7 +37,12 @@ const confirmed: Viewer = { ...member, isAdmin: true, canFinance: true }
 const visitor: Viewer = { ...member, authed: false }
 const suspended: Viewer = { ...member, suspended: true }
 
-type Seen = { rooms: Section[]; go: (s: Section) => void; land: () => void }
+type Seen = {
+  rooms: Section[]
+  go: (s: Section) => void
+  /** what App was told somebody followed, or was sent to: what brings a canvas window forward */
+  told: Section[]
+}
 
 function Room({ viewer, seen }: { viewer: Viewer; seen: Seen }) {
   /* ⚠️ the wiring test at the bottom reads the lines under the next comment out of this file and
@@ -54,28 +61,52 @@ function Room({ viewer, seen }: { viewer: Viewer; seen: Seen }) {
     window.addEventListener('hashchange', onHash)
     return () => window.removeEventListener('hashchange', onHash)
   }, [])
+  /* App's ear for a followed link, which sets the room as its goTo does */
+  useEffect(
+    () =>
+      whenFollowed((s) => {
+        setActive(s)
+        seen.told.push(s)
+      }),
+    [seen],
+  )
+  /* App's gate: the one "after signing in" there is */
+  useEffect(() => {
+    if (active === 'signin' && viewer.authed) land()
+  }, [active, viewer, land])
   seen.rooms.push(active)
   seen.go = setActive
-  seen.land = land
-  return null
+  return (
+    <>
+      {/* the strip's own Sign in, which sets the room AND is a link; and one in a room's text */}
+      <a href="#signin" onClick={() => setActive('signin')}>
+        the strip
+      </a>
+      <a href="#signin">a room</a>
+    </>
+  )
 }
 
-function open(hash: string, viewer: Viewer) {
+function open(hash: string, viewer: Viewer, strict = false) {
   /* a fresh address for each case, the way a new tab gets one */
   window.history.replaceState(null, '', hash === '' ? window.location.pathname : hash)
   const before = window.history.length
-  const seen: Seen = { rooms: [], go: () => {}, land: () => {} }
+  const seen: Seen = { rooms: [], go: () => {}, told: [] }
   let now = viewer
   /* always inside an Activity, which does nothing while visible, so that `again` can hide and
      show the room without the remount a changed tree would cost */
-  const tree = (mode: 'visible' | 'hidden') => (
-    <Activity mode={mode}>
-      <Room viewer={now} seen={seen} />
-    </Activity>
-  )
+  const tree = (mode: 'visible' | 'hidden') => {
+    const room = (
+      <Activity mode={mode}>
+        <Room viewer={now} seen={seen} />
+      </Activity>
+    )
+    return strict ? <StrictMode>{room}</StrictMode> : room
+  }
   const view = render(tree('visible'))
   return {
     seen,
+    press: (words: string) => fireEvent.click(view.getByText(words)),
     /** history entries this visit has added */
     added: () => window.history.length - before,
     /** the session answers, or changes */
@@ -235,7 +266,6 @@ describe('straight after signing in', () => {
     const v = open('#signin', visitor)
     expect(v.seen.rooms).toEqual(['signin'])
     v.becomes(member)
-    act(() => v.seen.land())
     expect(v.seen.rooms.at(-1)).toBe('feed')
     expect(window.location.hash).toBe('#feed')
     expect(v.added()).toBe(0)
@@ -244,8 +274,155 @@ describe('straight after signing in', () => {
   it('lands a suspended account on the portfolio, where a bare address takes it', () => {
     const v = open('#signin', visitor)
     v.becomes(suspended)
-    act(() => v.seen.land())
     expect(v.seen.rooms.at(-1)).toBe('home')
+  })
+})
+
+/**
+ * Signing in from a park or scrap link goes back to the link (OPEN-DECISIONS §98), whichever way
+ * they got to the sign-in page, and from anywhere else it is still Feed.
+ *
+ * ⚠️ EVERY STEP WAITS, because the link is picked up from a hashchange, and that arrives on a later
+ * task here as it does in a browser.
+ *
+ * ⚠️ AND "THE GAMES WINDOW IS BROUGHT FORWARD" IS ASKED OF WHAT App WAS TOLD, never of a hashchange:
+ * happy-dom sends one for a replaceState and no browser does, so a return that only replaced the
+ * address would look here as if everything had heard it.
+ */
+describe('signing in from a friend’s link', () => {
+  const PARK = '#games?play=park&park=Salt%20%26%20Pepper'
+  const SCRAP = '#games?play=fight&bout=bcdfgh'
+
+  const settle = () => act(() => new Promise<void>((r) => setTimeout(r, 20)))
+  /** the room, once everything the address set off has been heard */
+  const arrive = async (hash: string, viewer: Viewer, strict = false) => {
+    window.history.replaceState(null, '', '/')
+    await settle()
+    const v = open(hash, viewer, strict)
+    await settle()
+    return v
+  }
+  type Visit = Awaited<ReturnType<typeof arrive>>
+  const go = async (v: Visit, s: Section) => {
+    v.go(s)
+    await settle()
+  }
+  const press = async (v: Visit, words: string) => {
+    v.press(words)
+    await settle()
+  }
+  const signsIn = async (v: Visit) => {
+    v.becomes(member)
+    await settle()
+  }
+  const there = (v: Visit) => [v.seen.rooms.at(-1), window.location.hash]
+
+  /** the ways to the sign-in page, which move the address each in their own way */
+  const DOORS = {
+    'the strip’s Sign in, a link that also sets the room': (v: Visit) => press(v, 'the strip'),
+    'a plain link in a room': (v: Visit) => press(v, 'a room'),
+    'the ⚙, the phone’s bar and the arrow keys, which only set the room': (v: Visit) =>
+      go(v, 'signin'),
+  }
+
+  for (const [door, use] of Object.entries(DOORS))
+    it.each([PARK, SCRAP])(`goes back to it, by ${door}: %s`, async (link) => {
+      const v = await arrive(link, visitor)
+      await use(v)
+      expect(there(v)).toEqual(['signin', signInFrom(link)])
+      await signsIn(v)
+      expect(there(v)).toEqual(['games', link])
+      expect(v.seen.rooms).not.toContain('feed')
+    })
+
+  it('tells App where they went back to, once, and replaces the sign-in page', async () => {
+    const v = await arrive(PARK, visitor)
+    await press(v, 'the strip')
+    expect([v.seen.told, v.added()]).toEqual([[], 1])
+    await signsIn(v)
+    expect([v.seen.told, v.added()]).toEqual([['games'], 1])
+  })
+
+  it('keeps the link when Sign in is pressed again on the sign-in page', async () => {
+    const v = await arrive(PARK, visitor)
+    await press(v, 'the strip')
+    await press(v, 'the strip')
+    await press(v, 'a room')
+    expect(there(v)).toEqual(['signin', signInFrom(PARK)])
+    await signsIn(v)
+    expect(there(v)).toEqual(['games', PARK])
+  })
+
+  it('is one Back from the sign-in page, however often Sign in is pressed there', async () => {
+    const v = await arrive(PARK, visitor)
+    await press(v, 'the strip')
+    await press(v, 'the strip')
+    await press(v, 'a room')
+    act(() => window.history.back())
+    await settle()
+    expect(there(v)).toEqual(['games', PARK])
+  })
+
+  it('is Feed for somebody who went to another room first', async () => {
+    const v = await arrive(PARK, visitor)
+    await go(v, 'paint')
+    await press(v, 'the strip')
+    expect(there(v)).toEqual(['signin', '#signin'])
+    await signsIn(v)
+    expect(there(v)).toEqual(['feed', '#feed'])
+  })
+
+  /* the link is let go once it has been used: nothing about the first sign-in is left for the next */
+  it('is Feed the next time, from somewhere else', async () => {
+    const v = await arrive(PARK, visitor)
+    await press(v, 'the strip')
+    await signsIn(v)
+    v.becomes(visitor)
+    await go(v, 'chat')
+    await press(v, 'the strip')
+    await signsIn(v)
+    expect(there(v)).toEqual(['feed', '#feed'])
+  })
+
+  it('is the link again the next time, from the link again', async () => {
+    const v = await arrive(PARK, visitor)
+    for (let n = 0; n < 2; n++) {
+      v.becomes(visitor)
+      await press(v, 'the strip')
+      expect(there(v)).toEqual(['signin', signInFrom(PARK)])
+      await signsIn(v)
+      expect(there(v)).toEqual(['games', PARK])
+    }
+  })
+
+  /* a reload sends no hashchange, so what it has to go by is the address and nothing else */
+  it('outlives a reload of the sign-in page', async () => {
+    const v = await arrive(signInFrom(SCRAP), visitor)
+    expect(there(v)).toEqual(['signin', signInFrom(SCRAP)])
+    await signsIn(v)
+    expect(there(v)).toEqual(['games', SCRAP])
+  })
+
+  it.each([
+    ['as it is built', false],
+    ['as it runs in dev, where effects go twice', true],
+  ])('goes straight there for somebody already signed in, %s', async (_, strict) => {
+    const v = await arrive(signInFrom(SCRAP), member, strict)
+    expect(there(v)).toEqual(['games', SCRAP])
+  })
+
+  it.each([
+    'https://example.com/#games?play=park',
+    '//example.com',
+    'javascript:alert(1)',
+    'chat?room=x',
+    'signin',
+    'games?play=minions',
+  ])('follows no other `then`: %s', async (then) => {
+    const v = await arrive('#signin?' + new URLSearchParams({ then }), visitor)
+    await signsIn(v)
+    expect(there(v)).toEqual(['feed', '#feed'])
+    expect(v.seen.told).toEqual([])
   })
 })
 

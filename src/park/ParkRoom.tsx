@@ -177,6 +177,8 @@ import {
   type Boss,
 } from './boss'
 import { saysOf, temperOf, type Temper } from './temper'
+import { followHere } from '../nav/followHere'
+import { signInFrom } from '../nav/places'
 import { isTypingTarget } from '../nav/typing'
 import {
   frameRead,
@@ -1262,7 +1264,8 @@ export function ParkRoom({
    *
    * ⚠️ ONCE, AND ONLY WHEN SIGNED IN. The fetch needs a session, and a signed-out visitor
    * arriving on the link should see the room as it is rather than an error about a park. Signing
-   * in lands on Feed (OPEN-DECISIONS §30a), so after that they open the link again.
+   * in brings them back to the link (OPEN-DECISIONS §98), and it is followed then. A second link into a
+   * park already open is not (§91).
    */
   const visitPark = useCallback(
     async (host: string) => {
@@ -6753,7 +6756,10 @@ ${parkLink(hostName)}`
           {walkingMap
             ? 'Members only — the park needs an account, even on your own map. '
             : "Members only — in here your creature is drawn on everybody else's screen. "}
-          <a href="#signin">Sign in</a>.
+          <a href={signInFrom(asked)} onClick={(e) => followHere(signInFrom(asked), e)}>
+            Sign in
+          </a>
+          .
         </p>
       )}
       {/* ⚠️ only where there is something to send — see tooBig, and the Walk button */}
