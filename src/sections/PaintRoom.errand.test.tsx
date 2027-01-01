@@ -24,6 +24,8 @@ import { minionErrand, MINIONS_AT, sectionOf, type Section } from '../nav/places
  * ⚠️ App is stood in for by its two doors as Paint sees them — the hashchange and whenFollowed,
  * both handing a section to `active` — and its one rule about Paint: off the canvas the room is
  * drawn only while `active` is 'paint', on the canvas it stays open in its window.
+ *
+ * Paint opens with the errand here. One pressed while Paint is open is PaintRoom.errandOpen.test.tsx.
  */
 
 /* the map maker asks on mount whether anybody is signed in (park/mapsCloud.ts `signedIn`), and a
