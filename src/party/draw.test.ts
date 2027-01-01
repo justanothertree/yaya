@@ -1557,17 +1557,21 @@ describe('a page set up before anybody else is there', () => {
     expect(ann.page().bg).toBe('#abcdef')
   })
 
-  it('and a drawing of your own is all of it, whenever the call is joined', () => {
+  it.each([
+    ['drew', () => ann.draw(nth(1))],
+    ['opened', () => ann.openOwn(nth(1))],
+  ])('and a drawing you %s before is all of it, whenever the call is joined', (_what, make) => {
     bo.drawParty.setOn(true)
     pass(300)
     bo.paper('#abcdef')
-    ann.openOwn(nth(1))
+    make()
     ann.connecting(true)
     ann.drawParty.setOn(true)
     pass(1000)
     ann.connecting(false)
     pass(LONG)
     expect(bo.page()).toEqual(ann.page())
+    expect(bo.colours()).toEqual([nth(1)])
   })
 
   /* ⚠️ whoever was given it came after the other had set something up, and said nothing */
@@ -1662,6 +1666,33 @@ describe('a page set up before anybody else is there', () => {
     expect(cy.page().names).toEqual(['', 'wing'])
     expect(cy.page().bg).toBe('#112233')
     for (const p of [ann, bo, cy]) expect(p.colours()).toEqual(lines.map(nth))
+  })
+
+  /* ⚠️ nobody is told of a drawing that is opened. Whoever did that had come after the layer, so they kept
+     quiet about it, and so did the one they had sent it to */
+  it.each([
+    ['whoever opened it', false, null],
+    ['whoever opened it, who brought a paper', false, '#abcdef'],
+    ['a third person, when they have gone', true, null],
+  ])('but a drawing opened since does come, from %s', async (_who, third, paper) => {
+    const cy = await person('cy', 'Cy')
+    bo.drawParty.setOn(true)
+    pass(300)
+    bo.lay({ k: 'add', name: 'wing' })
+    pass(700)
+    if (paper) ann.paper(paper)
+    if (third) {
+      bo.call.joining = true
+      cy.drawParty.setOn(true)
+    }
+    ann.drawParty.setOn(true)
+    pass(100)
+    ann.openOwn(nth(1))
+    pass(third ? 2500 : LONG)
+    if (third) ann.leave()
+    bo.call.joining = false
+    pass(LONG)
+    expect(bo.colours()).toEqual([nth(1)])
   })
 
   /* ⚠️ a drawing goes over what was set up, and from a friend on the old code it is on no other page */

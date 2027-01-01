@@ -7398,10 +7398,12 @@ Defaults taken, each easy to change:
   is left behind is on your friend's page. Sending a big Undo in parts would cure it. And an Undo of a Clear
   sends the lines only: the layers' names and the paper it puts back are on your page and not on theirs.
 - A very large drawing, about 900 long lines, is too big to send, and nothing says so.
-- Opening a picture of your own, or bringing one back, while you are together changes your page only.
+- Opening a picture of your own, or bringing one back, while you are together changes your page only. A
+  friend who has just joined and has not drawn yet does get it.
 - **Switching a layer off, or choosing a speed, is not setting a page up.** A friend who joins gets them with
   your first line, paper or layer, if that comes within about ten seconds and before they draw. After that
-  they get only what is new.
+  they get only what is new. And if they draw first in that time, a speed you had chosen by yourself goes
+  back to 8 on both pages.
 - **Turning it on while the call is still connecting.** If you had named or added layers, and in that second
   or two a friend turns theirs on with a paper or layers of their own, or draws a line, you get their page and
   your layers are gone from both. Keeping yours then meant that a line they drew in that moment never reached
@@ -7409,15 +7411,17 @@ Defaults taken, each easy to change:
 - **If the connection drops for a moment just after you join**, what a friend with an empty page set up in
   that moment reaches you only if they draw within the next ten seconds or so, before you do.
 - **If you have only set a page up, a friend who draws within about a second and a half of joining** keeps
-  their own white paper, because that line makes the page theirs. You keep yours. A third person who joined
-  a moment before them ends with your friend's, even if they had yours by then.
+  their own white paper, because that line makes the page theirs. Once yours has been on for about twenty
+  seconds it is half a second. You keep yours either way. A third person who joined a moment before them can
+  end with your friend's, even if they had yours by then.
 - **Which pose of a minion a frame is** is not sent when you choose it, only with a whole drawing. Choose it
   while you are still waiting for a friend's drawing, and it is gone when that lands.
 - **A paper or a name you chose with Draw together off, or while your friend was in another room,** was never
   said to them. If either of you then changes anything with it on, you reload, and they have one of their own
   there, the question in 105e closes and yours is gone. Your lines never are.
 - **Frames you add while you wait by yourself.** If a friend then brings a shorter animation, you stay on
-  the frame you were on, which is past the end of it. If they were there to hear of it, you are both on it.
+  the frame you were on, which is past the end of it. If they were there to hear of it, you are both on it,
+  until they open another animation: that puts them on its first frame, and you go there with their next step.
 - **A friend who turns theirs on about twenty seconds after you opened Make a minion** on a blank page can
   still draw the line that is taken as your body, and their layer is then called "body" on both pages.
 - Only the person who has just turned it on asks. Turn it on with a blank page, and if a friend with a

@@ -155,9 +155,9 @@ let said = new Map<string, number>()
  * ⚠️ A FRIEND WHO COMES WITH A BLANK PAGE AFTER THAT NEVER HEARS OF IT. The first line they drew made
  * theirs a page with something to send, and it was sent to you: your paper and your layers were gone. So
  * an ask says how long ago it was, and somebody who came later than that has nothing for you. You have
- * every line they have drawn since they came. Unless they came with a drawing, or have been sent what was
- * there before: that is what you are waiting for, and a paper you picked meanwhile is no reason to go
- * without it.
+ * every line they have drawn since they came. Unless they came with a drawing, have opened one, or have
+ * been sent what was there before: that is what you are waiting for, and a paper you picked meanwhile is no
+ * reason to go without it.
  */
 let setUp = Infinity
 const settingUp = () => {
@@ -227,10 +227,10 @@ const AFTER_THEM_MS = 1000
  * It was sent twice because a friend stepped to another frame, and a line of your own in that second was
  * the end of it.
  *
- * ⚠️ BUT NOT ONE FROM BEFORE THE ASK, which its sender has heard, or was not there for and has a speed of
- * their own. Opening Frames says 8, and the animation a friend then came with was at 8 here, and on their
- * own page at the next frame you went to. Nor one they said themselves: what they send has the last of
- * those. ⚠️ And a friend on the old code does not say which ask it is, so that one goes by theirs.
+ * ⚠️ BUT NOT ONE FROM BEFORE THE ASK, which its sender has heard, or was not there for and has their own,
+ * if only the 8 that a page begins with. Opening Frames says 8, and the animation a friend then came with
+ * was at 8 here, and on their own page at the next frame you went to. Nor one they said themselves: what
+ * they send has the last of those. ⚠️ And a friend on the old code does not say which ask it is, so that one goes by theirs.
  */
 function speedFor(from: string, ask: number, heard: number | null): number | null {
   if (!sinceReel || heard === null) return null
@@ -733,10 +733,11 @@ export const drawParty = {
             const notIt = still || !mine.ids.length
             const from = Number.isFinite(began) ? began : -Infinity
             const bare = !mine.ids.length && !mine.bg
+            /* ⚠️ a line with no name came with a drawing that was opened, which nobody is ever told of */
+            const all = mine.ids.some((id) => !id) ? -Infinity : heardFrom
             const whose = asked.filter(
               ([, them]) =>
-                heardFrom <= them.up &&
-                (!notIt || (from < them.from && !(bare && them.q === null))),
+                all <= them.up && (!notIt || (from < them.from && !(bare && them.q === null))),
             )
             if (!whose.length) return
             let text: string
@@ -754,7 +755,7 @@ export const drawParty = {
             )
             const age = (at: number) => Math.min(performance.now() - at, AS_OLD_AS_CAN_BE)
             /* how long this page has had everything that was said, and how old it is */
-            const how = { h: age(heardFrom), ...(notIt ? { w: age(from) } : {}) }
+            const how = { h: age(all), ...(notIt ? { w: age(from) } : {}) }
             for (let i = 0; i < of; i++) {
               sendParty('art', {
                 pic: text.slice(i * CHUNK, (i + 1) * CHUNK),
