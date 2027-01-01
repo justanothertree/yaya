@@ -4,6 +4,7 @@ import { useCircuit } from '../store'
 import { moviesInGroup } from '../groupFilter'
 import { ratersIn, scoreColor, useMoviesWithRatings } from './movieMeta'
 import type { Person } from '../types'
+import { personInk } from '../personInk'
 
 const mean = (a: number[]) => (a.length ? a.reduce((x, y) => x + y, 0) / a.length : 0)
 
@@ -171,7 +172,7 @@ export function MovieStats({ viewGroup = '' }: { viewGroup?: string } = {}) {
             label="Most divisive"
             title={stats.divisive.title}
             value={`${Math.round(stats.divisive.spread)} pt spread`}
-            color="#f46b6b"
+            color={personInk('#f46b6b')}
           />
         )}
         {stats.consensus && (
@@ -179,7 +180,7 @@ export function MovieStats({ viewGroup = '' }: { viewGroup?: string } = {}) {
             label="Strongest consensus"
             title={stats.consensus.title}
             value={`${Math.round(stats.consensus.spread)} pt spread`}
-            color="#22cc78"
+            color={personInk('#22cc78')}
           />
         )}
         {stats.mostGenerous && (
@@ -187,7 +188,7 @@ export function MovieStats({ viewGroup = '' }: { viewGroup?: string } = {}) {
             label="Most generous"
             title={stats.mostGenerous.p.name}
             value={`+${stats.mostGenerous.generosity.toFixed(1)} vs room`}
-            color={stats.mostGenerous.p.color}
+            color={personInk(stats.mostGenerous.p.color)}
           />
         )}
         {stats.harshest && (
@@ -195,7 +196,7 @@ export function MovieStats({ viewGroup = '' }: { viewGroup?: string } = {}) {
             label="Harshest critic"
             title={stats.harshest.p.name}
             value={`${stats.harshest.generosity.toFixed(1)} vs room`}
-            color={stats.harshest.p.color}
+            color={personInk(stats.harshest.p.color)}
           />
         )}
         {stats.prolific && (
@@ -203,7 +204,7 @@ export function MovieStats({ viewGroup = '' }: { viewGroup?: string } = {}) {
             label="Most prolific"
             title={stats.prolific.p.name}
             value={`${stats.prolific.n} rated`}
-            color={stats.prolific.p.color}
+            color={personInk(stats.prolific.p.color)}
           />
         )}
         {stats.twins && (
@@ -211,7 +212,7 @@ export function MovieStats({ viewGroup = '' }: { viewGroup?: string } = {}) {
             label="Taste twins"
             title={`${stats.twins.a.name} + ${stats.twins.b.name}`}
             value={`${stats.twins.avgDiff.toFixed(1)} apart · ${stats.twins.shared} shared`}
-            color="#22cc78"
+            color={personInk('#22cc78')}
           />
         )}
         {stats.foes && (
@@ -219,7 +220,7 @@ export function MovieStats({ viewGroup = '' }: { viewGroup?: string } = {}) {
             label="Taste foes"
             title={`${stats.foes.a.name} vs ${stats.foes.b.name}`}
             value={`${stats.foes.avgDiff.toFixed(1)} apart · ${stats.foes.shared} shared`}
-            color="#f46b6b"
+            color={personInk('#f46b6b')}
           />
         )}
       </div>
@@ -232,7 +233,12 @@ export function MovieStats({ viewGroup = '' }: { viewGroup?: string } = {}) {
           .map((r) => (
             <div key={r.p.id} style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
               <span
-                style={{ width: '4rem', fontWeight: 700, color: r.p.color, fontSize: '0.84rem' }}
+                style={{
+                  width: '4rem',
+                  fontWeight: 700,
+                  color: personInk(r.p.color),
+                  fontSize: '0.84rem',
+                }}
               >
                 {r.p.name}
               </span>

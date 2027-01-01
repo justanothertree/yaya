@@ -18,6 +18,7 @@ import { useSeenPicture } from '../../pictures/seen'
 import { useBigPicture } from '../../pictures/useBigPicture'
 import { MovieRate } from './MovieRate'
 import { MoviePersonProfile } from './MoviePersonProfile'
+import { personInk } from '../personInk'
 import { kindOf, kindsPresent } from '../reviewKinds'
 import { circuitStore } from '../store'
 import type { Movie, Person } from '../types'
@@ -331,7 +332,7 @@ export function MovieDetail({ movie, onClose }: { movie: Movie; onClose: () => v
                       onClick={() => setPersonProfile(p)}
                       style={{
                         fontWeight: 700,
-                        color: p.color,
+                        color: personInk(p.color),
                         cursor: 'pointer',
                         fontSize: '0.9rem',
                       }}
