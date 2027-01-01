@@ -4423,9 +4423,9 @@ A hit lasts 0.38 seconds, up to 12 stamps rock at once, and each one sheds 6 bit
 at most. Big stamps move by less than their size would suggest, so a huge one ripples and a small one
 bounces. All of these are single numbers and easy to change.
 
-What a blow has to reach is the circle that fits inside a stamp's square, not the square itself. At
-the size the map maker starts with you would not notice. Beside a very big solid stamp, near a
-corner, a short swing gets no reaction. The alternative is to use the whole square.
+~~What a blow has to reach is the circle that fits inside a stamp's square, not the square itself.~~
+**Changed 1 Jan 2027, §104.** It is the whole picture, corners and all, so a short swing beside a very
+big solid stamp gets its reaction.
 
 ### 53h. A long blow can shake a stamp more than once — default taken
 
@@ -4438,7 +4438,10 @@ shaken about three times. The alternative is once for each blow, however long it
 Stamps sway in the park and not while you are placing them, because a moving thing is harder to line
 up. So a map looks slightly different when you make it and when you walk it.
 
-### 53j. The shape of a stamp in the park, left alone — default taken
+### 53j. ~~The shape of a stamp in the park, left alone~~ — ✅ DONE 1 Jan 2027, §104
+
+It was true: on a screen, a tree two and a half times as tall as it is wide was drawn square. The park
+draws each stamp in its own shape now, and its wall is as tall as its picture. What this said before:
 
 Found by reading the code, and not confirmed on a screen: the park seems to draw every stamp in a
 square, while the map maker keeps the picture's real shape. A tall tree would look squashed in the
@@ -6590,8 +6593,8 @@ Defaults taken, each easy to change:
   off. The map's own name is shown under it, as a drawing's is.
 - **92c. Stamps stand still.** One with frames shows the first frame that has something on it. Playing
   them would cost most of a block's room and a clock on somebody else's page.
-- **92d. Stamps keep their own shape**, as in the map maker. The park draws them in a square (53j,
-  still open). A stamped minion or boss shows where it was put.
+- **92d. Stamps keep their own shape**, as in the map maker, and as in the park since 1 Jan 2027 (§104).
+  A stamped minion or boss shows where it was put.
 - **92e. It is a copy, like a drawing.** Changing the map later does not change the page until you take
   it off and put it back.
 - **92f. This browser's copy is used when the account has a map of the same name**, even if the
@@ -7329,3 +7332,88 @@ Chrome, Firefox 162 and Safari's engine.
   site's main buttons have no edge in Windows high contrast.
 
 **Not checked:** a real email, a real iPhone, or a real screen reader.
+
+---
+
+## 104. Stamps in the park keep the shape they were drawn in (1 Jan 2027)
+
+**What was wrong.** The map maker shows a stamped picture in its own shape. The park squeezed every one
+into a square, so a tall tree was squashed and a long fence was blown up three times too tall. The wall
+of a solid stamp was a third shape again: five eighths as tall as it was wide, whatever the picture. On a
+tall tree you could walk in through the side near the top. On a fence you were stopped by the big square,
+well inside the edge you could see. This is 53j, seen on a screen now.
+
+**What it does now.** One height is worked out for each stamp, from its picture, and everything reads
+it:
+
+- the picture in the park is the shape it is in the map maker;
+- a solid stamp stops you at the edge of its picture, on all four sides;
+- a stamp you can stand on holds you up on its picture, and not in the air above a low wide one;
+- "You are at" follows the picture, and names a solid one when you are within half a creature of it (the
+  nearest, when houses stand in a row), even when it stands on a lawn that was put down first;
+- a swing or a cast rocks a stamp when it reaches the picture, so leaning on a tall tree near its top and
+  swinging gets an answer. It still decides nothing in a fight;
+- the map maker's "something hangs over the edge" asks about the picture's own height.
+
+The park everybody shares has no stamped pictures and is as it was. Old maps made of named layers keep their
+shapes, names and standing places, but their walls can no longer be rolled through (see below).
+
+**What changes for maps people already made.** Nothing is saved differently and no map is rewritten, but a
+map can play differently the next time it is opened:
+
+- Solid pictures narrower than 1.6 to 1 are taller walls than they were: a square one by more than half
+  again, and one two and a half times as tall as it is wide by four times. Wider ones are shorter walls.
+- A hedge laid downwards in stamps may have had gaps you could slip through between them. Where the
+  pictures meet, there is no gap now. A way through that somebody left on purpose and only knew by walking
+  it can be shut. The dashed outline in the map maker already showed the wall as it is now.
+- **A starting place that is now inside a wall** still works. You begin at the nearest open ground, as you
+  already did for a start inside a painted wall.
+- **A door drawn on a solid picture opens when you walk into the picture**, level with the door, on any
+  side it is near. The wall now keeps you out at the picture's edge, so without this a door on the front
+  of a house stopped working. Near is two creatures, or a third of the picture's height from its foot or
+  its top if that is more, because a drawn door is higher up a bigger house. Pictures that touch count as
+  one, so a door in the middle of a hedge two stamps thick opens from the front of it. You have to be
+  touching the picture or inside the door's own ring: further off, walking past does nothing. Three sorts of
+  door that used to work do not now. One is deeper in than that. One is on a house whose foot is in the last
+  30 pixels at the bottom of the map, where there is nowhere to stand below it. And one in a scattered hedge
+  can be behind a small gap, too wide to count as touching: of 7,200 hedges tried, 16 lost their door that
+  way, and about 2,500 gained one that had never opened.
+- **Of two doors in reach, the nearest opens.** It was the one put down first.
+- **A fast roll is stopped by every wall**, down to the smallest fence the map maker makes. It used to be
+  asked about the walls only where each frame of it ended, so a low fence could be rolled through. The
+  walk, the lunge and a boss are held to the same.
+- A door under a painted no-walk zone stays as it was: shut, unless its own ring reaches out of the paint.
+
+Defaults taken, each easy to change:
+
+- **104a. A solid picture blocks all of it**, the top of a tree as well as its trunk. That is what the
+  outline in the map maker shows. The other choice is that only the foot blocks and you can walk behind
+  the top, which also needs the park to draw trees in front of people. It does not today.
+- **104b. The part you can stand on is two thirds of the picture, both ways**, in an oval. It was two
+  thirds of a circle as wide as the picture.
+- **104c. How deep in a picture a door can be and still open** is two creatures from a side, and a third of
+  the height from the foot or the top. The map maker does not say when one is out of reach. It could.
+- **104d. The shadow under a stamp you can stand on stays flat and at its foot**, however tall the picture
+  is. By its height alone, the one under a tall tree was as round as a ball.
+- **104e. "At" a solid stamp is half a creature from its edge.** Nobody can stand on one, so it has to be
+  from beside it.
+
+Measured in Chrome, at computer and phone size, on one map with a tall, a square and a wide picture, solid
+and raised. Each shape in the park matched the map maker. A creature walked into all four sides of each
+solid one stopped within 14 pixels of the line that was drawn, about a sixth of its own height, and never
+inside it.
+
+**Left alone:**
+
+- "Take things off" in the map maker still feels for a stamp by its width, so a press near the top of a
+  tall tree misses it.
+- **A very long thin picture looks different while you place it.** A kept picture is held to five times as
+  long one way as the other. One drawn thinner than that is shown in its own shape in the map maker until the
+  map is kept, or as a square if it is thinner than twenty to one (a single level line from a fine pen). In
+  the park it is five to one. That was so before.
+- People are always drawn over stamps, so a tall tree never hides somebody behind it.
+- Minions and bosses stamped on a map are drawn as they were. The walls they meet are the new ones.
+
+**Not checked:** Firefox, Safari, a real phone, or anybody's real kept map. A friend whose tab was opened
+before this went live sees the old shapes and walls until they reload, so one of you can seem to stand in
+a wall for the other.
