@@ -276,7 +276,9 @@ this trap, sprung on purpose.
 - for a restore, the Postgres 17 client;
 - the passphrase-protected key.
 
-Note that `age -p`'s passphrase prompt may need `winpty age …` in Git Bash's default terminal.
+On Windows, age asks for a passphrase through the Windows console, so the question may not appear in
+Git Bash's own window. Run `age` in Command Prompt, and for a script that calls it, such as `open`
+below, start `bash` from Command Prompt.
 
 **Work outside the repository**, in a directory only you can read, and delete it afterwards. A
 decrypted bundle is every member's rows. `open` refuses a directory inside a checkout, and
@@ -292,7 +294,8 @@ rm -rf "$WORK"
 ```
 
 To check that a key opens an artifact without a checkout at all:
-`age -d -i yaya-backup.key.age yaya-db.tar.age | tar -t`.
+`age -d -i yaya-backup.key.age yaya-db.tar.age | tar -tf -`. It lists five file names and writes
+nothing.
 
 **Into a real Supabase project.** It must be a new, empty one: every step refuses a target with
 tables.
@@ -300,10 +303,12 @@ tables.
 1. Under Database → Extensions, enable these (the first two into schema `extensions`):
    - citext and pgcrypto;
    - pg_cron, pg_net and http.
-2. Create the roles the grants name:
+2. Create the roles the grants name. This one as `backup-role.sql` would, because that file leaves a
+   role that already exists as it is, and step 6 needs it able to log in. It has no password yet, so
+   nobody can:
 
    ```sql
-   create role yaya_backup nologin;
+   create role yaya_backup with login bypassrls;
    ```
 
    `preflight` lists any that are missing, by name.
@@ -366,19 +371,26 @@ password. That way they keep their id, and with it everything they made. Two thi
   and everybody comes back as an email account. An account with no email gets neither, and has no
   way back by itself.
 
-## Turning it on — the walkthrough, 28 Nov
+## Turning it on — the walkthrough (updated 1 Jan 2027)
 
-All of these are yours, and none has been done.
+Steps 1 to 4 and 6 to 8 are yours, and none of them has been done. Step 5 has.
 
 1. **A key pair, made offline**, never in CI. The plaintext key should never touch a disk. Check
-   that `age-keygen --version` says `v1.4.0` or later first.
+   that `age-keygen --version` says `v1.4.0` or later first. On Windows, use **Command Prompt**:
 
-   ```bash
-   age-keygen | age -p > yaya-backup.key.age   # prints "Public key: age1pq1…"; asks for a passphrase
+   ```bat
+   age-keygen | age -p -o yaya-backup.key.age
+   age -d yaya-backup.key.age | age-keygen -y > yaya-backup.pub.txt
    ```
 
+   - The first line asks for a passphrase and saves the private key under it. The second asks for it
+     again and writes the public key to a file, which **proves the saved key opens**. If the second
+     line fails, don't use the key.
+   - ⚠️ **Keep the `-o`, and don't use PowerShell.** Its `>` rewrites the file as text, and then the
+     private key never opens, while every weekly run stays green: CI only needs the public half.
+     Git Bash's window may not show the question at all.
    - The public key starts with `age1pq1` and is 1,959 characters on one line. Paste it whole,
-     with no line breaks. To get it again later: `age -d yaya-backup.key.age | age-keygen -y`.
+     with no line breaks. It isn't a secret.
    - `yaya-backup.key.age` is the private key under a passphrase.
      `age -d -i yaya-backup.key.age …` asks for the passphrase.
    - Keep **two copies**, in two places that don't sync to the cloud, with the passphrase in your
@@ -401,7 +413,12 @@ All of these are yours, and none has been done.
 
    - **Its last query must show every column true.** A GRANT that can't be given only warns, so
      this proof is the only reliable sign it worked.
-   - Delete that query from the editor's history afterwards, since it holds the password.
+   - Letters and digits are enough, if there are many; a single quote would break the SQL.
+   - Delete that query from the editor's history afterwards, since it holds the password. The
+     project's own Postgres log may keep a copy for as long as logs are kept, for anybody with access
+     to the project.
+   - After changing the password later, wait a minute before running the backup: the pooler takes a
+     moment to notice, and repeated failures can shut you out for a couple of minutes.
    - The role can log in, sees every row, can administer nothing, and may write nothing.
    - It reads each account's id and email through `backup.auth_users()`, a function only it may
      call.
@@ -410,35 +427,36 @@ All of these are yours, and none has been done.
 
 3. **The environment.** Settings → Environments → `db-backup`. It may already exist, because
    GitHub creates one the first time a run names it, with no rules. Either way:
-   - **Deployment branches: selected branches → `main` only.** This, not the workflow's `if:`, is
-     what keeps the secrets off other branches.
+   - **Deployment branches: Selected branches and tags → Add deployment branch or tag rule → Ref type
+     Branch → `main`.** Do this before adding any secret. This, not the workflow's `if:`, is what
+     keeps the secrets off other branches, and nothing else warns you when it is missing.
    - Check it:
      - `gh api repos/justanothertree/yaya/environments/db-backup/deployment-branch-policies --jq '.branch_policies[].name'`
        must print exactly `main`;
      - `gh secret list` (the repository's own) must show no `DB_BACKUP_*`.
 4. **Five environment secrets**, in the environment and not the repository:
 
-   | secret                    | value                                                                                                                                                             |
-   | ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-   | `DB_BACKUP_PGHOST`        | the **Session pooler** host, from the project's Connect panel (`aws-0-<region>.pooler.supabase.com`). The direct host is IPv6-only, and GitHub's runners are not. |
-   | `DB_BACKUP_PGUSER`        | `yaya_backup.<project-ref>`. Not the `postgres.<ref>` the Connect panel shows: the gate refuses that one                                                          |
-   | `DB_BACKUP_PGPASSWORD`    | the role's password                                                                                                                                               |
-   | `DB_BACKUP_AGE_RECIPIENT` | the `age1pq1…` public key from step 1                                                                                                                             |
-   | `DB_BACKUP_CA_CERT`       | the contents of the CA certificate from Database Settings → SSL Configuration                                                                                     |
+   | secret                    | value                                                                                                                                                                                                                                                          |
+   | ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+   | `DB_BACKUP_PGHOST`        | the **Session pooler** host, copied from the project's Connect panel (`aws-<number>-<region>.pooler.supabase.com`; the number can't be guessed). Only the host: no `postgresql://` and no `:5432`. The direct host is IPv6-only, and GitHub's runners are not. |
+   | `DB_BACKUP_PGUSER`        | `yaya_backup.<project-ref>`. Not the `postgres.<ref>` the Connect panel shows: the gate refuses that one                                                                                                                                                       |
+   | `DB_BACKUP_PGPASSWORD`    | the role's password                                                                                                                                                                                                                                            |
+   | `DB_BACKUP_AGE_RECIPIENT` | the `age1pq1…` public key from step 1                                                                                                                                                                                                                          |
+   | `DB_BACKUP_CA_CERT`       | the contents of the CA certificate from Database Settings → SSL Configuration                                                                                                                                                                                  |
 
 5. **Merge PR #439.** Done on 27 Dec 2026; the workflow is on `main`.
 6. **Run it by hand:** Actions → **db backup** → Run workflow → `main`. Check for:
    - a green run;
    - the line `the restore matches the source in all … items`;
-   - an artifact named `yaya-db-<run id>-1`, not only a green tick.
-7. **Open it yourself**, as in **Restoring by hand**, at least as far as `open`. That is the one
-   proof that your key reads what CI sealed.
+   - an artifact named `yaya-db-<run id>-1`, without `-unverified`, not only a green tick.
+7. **Open it yourself**, at least with the one-line check in **Restoring by hand**. That is the one
+   proof that your key reads what CI sealed: a public key from some other pair is green all the way.
 8. **Failure emails.** A scheduled run's failure email goes to whoever last changed the `cron:`
    line, so make sure Actions notifications are on for your account. Remember the two silent
    stops above.
 
-The first scheduled run was due Sun 3 Jan 2027, 4:23 AM EST. Without the five secrets it ends
-green and backs nothing up.
+The first scheduled run is Sun 3 Jan 2027, 4:23 AM EST. Without the five secrets it ends green and
+backs nothing up.
 
 ## Cost
 

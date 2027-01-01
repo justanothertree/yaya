@@ -9,6 +9,8 @@
 # This binary sees every member's rows in plaintext, so its checksum is pinned here beside the
 # version. To upgrade, change both together, taking the checksum from the release's asset digest
 # (gh api repos/FiloSottile/age/releases/tags/<tag>) and comparing it with a download of your own.
+# Both come from the same release: for a check that does not, verify the asset's .proof the way
+# age's SIGSUM.md describes.
 set -euo pipefail
 
 VERSION=v1.4.0

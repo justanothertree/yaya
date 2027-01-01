@@ -4825,8 +4825,9 @@ members.
 
 ## 50. The weekly database backup, brought up to date (24 Dec 2026)
 
-On `chore/db-backup-weekly`, draft #439. It was 618 commits behind main and is merged up to it
-now. Nothing in it was changed then. It is still off, and still a draft.
+On `chore/db-backup-weekly`, #439. It was 618 commits behind main and was merged up to it here.
+**It merged on 27 Dec 2026, and it is still off:** #649 (1 Jan 2027) let it take the kind of key age
+makes now, and the key, the database role, the environment and its secrets are still to be made.
 
 One thing was added on 27 Dec, before merging it: a restored account with an email now comes back
 confirmed, with its email identity and its dates, so its owner can get in once they have set a new

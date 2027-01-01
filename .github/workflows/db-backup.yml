@@ -20,7 +20,7 @@ name: db backup
 # to anything — green, with a notice. ADDING THEM IS THE APPROVAL. Adding only some of them is
 # a red run, every week, until it is finished.
 #
-# What this does NOT replace: Supabase's own backups. This is a second copy in a second place.
+# Supabase keeps no backups on the Free plan, so once this is on, it is the only copy there is.
 # What it does not carry is listed in the doc:
 #   docs/2026-11-21-database-backup-and-restore.md
 
