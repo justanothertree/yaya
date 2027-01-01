@@ -7369,3 +7369,11 @@ Render's proxy that hung up after 20 seconds, after 3, and never.
 
 **Not checked:** what Render does to a socket nobody refused. So the 20 seconds alone does not prove that
 the relay closed it. The run on one machine does, and so does a test now.
+
+---
+
+## 107. Paint perspective shifting: an idea, nothing built (1 Jan 2027)
+
+Paint perspective shifting (Evan, 1 Jan 2027): use Paint's in-between drawing motion to shift viewpoint,
+e.g. walking round a corner or riding a train, with keyframes from two angles and parallax so near layers
+move faster than far ones. Idea only; a concept mockup comes first.
