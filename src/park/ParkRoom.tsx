@@ -5,7 +5,7 @@ import { InviteFriends } from '../components/InviteFriends'
 import { CouldNotLoad } from '../ui/CouldNotLoad'
 import type { Read } from '../lib/read'
 import { PetView } from '../pets/PetView'
-import { livesOf, placesOf, type Door, type MapDoc, stampFrame } from './mapDoc'
+import { livesOf, placesOf, ratioOf, type Door, type MapDoc, stampFrame } from './mapDoc'
 import {
   browseParks,
   closePark,
@@ -49,7 +49,7 @@ import { NOTICE, hunted, stepWatch, wary } from './notice'
 import type { Stance } from '../pets/rig'
 import { PART_BASE, inPlay, partsAllowed } from '../pets/budget'
 import { groundAt } from './ground'
-import { canSee, carried, clearOf, slideAround } from './solid'
+import { canSee, carried, clearOf, doorAt, slideAround } from './solid'
 import { mapOf } from './mapOf'
 import {
   markAt,
@@ -58,6 +58,7 @@ import {
   subscribeWorld,
   worldMarks,
   worldPlanes,
+  worldSolids,
   worldWalls,
 } from './world'
 import {
@@ -114,6 +115,7 @@ import {
   stepDown,
   stepStrike,
   footSpan,
+  downBy,
   outBy,
   pressedTo,
   octantOf,
@@ -408,6 +410,9 @@ const SPAR_LOW_EVERY = 3
 /** The field is 16:10, and a screen-height is its height — see SwipePatch. */
 const FIELD_ASPECT = 16 / 10
 
+/** how far in from the edge of any house its door can be and still open by leaning on it: two creatures */
+const DOOR_NEAR: Spot = { x: outBy(2), y: downBy(2) }
+
 /**
  * Open ground for a creature that is being PUT somewhere, rather than walking there.
  *
@@ -515,10 +520,9 @@ function mapCalled<M extends { name: string; drawn: boolean }>(
 
 /** A drawing, rasterised once, ready to be blitted wherever it was stamped. */
 const bake = (art: Drawing, frame?: number): HTMLCanvasElement => {
-  const ar = art.ratio > 0.05 && art.ratio < 20 ? art.ratio : 1
   const c = document.createElement('canvas')
   c.width = SPRITE
-  c.height = Math.max(1, Math.round(SPRITE / ar))
+  c.height = Math.max(1, Math.round(SPRITE / ratioOf(art)))
   const ctx = c.getContext('2d')
   /* ⚠️ undefined is NOT frame 0 — paintDrawing shows everything for a flat drawing and frame 0
      for an animation, which is exactly the two behaviours wanted, so it is passed through. */
@@ -713,7 +717,8 @@ function Scenery({
       if (!m.art) continue
       const p = onScreen(m.at, cam)
       const mw = ((m.size * 2) / FIELD_ASPECT) * w
-      const mh = m.size * 2 * h
+      /* ⚠️ as tall as its own picture, as in the map maker — and as its wall, see placesOf */
+      const mh = (m.half ?? m.size) * 2 * h
       const px = p.x * w
       const py = p.y * h
       /* ⚠️ culled against its own box rather than a fixed margin, so a big stamp is kept
@@ -752,7 +757,10 @@ function Scenery({
         ctx.globalAlpha = Math.min(0.42, 0.16 + up * 0.2)
         ctx.fillStyle = '#000'
         ctx.beginPath()
-        ctx.ellipse(px, py + mh * 0.34, mw * 0.36, mh * 0.12, 0, 0, Math.PI * 2)
+        /* flat, and at its foot, however tall the picture is: by its height alone, the one under a
+           tall tree was as round as a ball, and its middle a sixth of the way up the trunk */
+        const flat = Math.min(mw, mh)
+        ctx.ellipse(px, py + mh / 2 - flat * 0.16, mw * 0.36, flat * 0.12, 0, 0, Math.PI * 2)
         ctx.fill()
         ctx.restore()
       }
@@ -764,8 +772,7 @@ function Scenery({
       const held = still || up > 0
       const idle = !held && strip.length === 1
       if (idle) could++
-      /* ⚠️ from the height it is DRAWN, not from m.size, so the lean follows the picture if
-         the box a stamp is drawn in ever changes shape */
+      /* ⚠️ from the height it is DRAWN, not from m.size, which is only its width */
       const st = standOf(
         mh / (PARK_TALL * h),
         jolts.get(m),
@@ -3140,11 +3147,12 @@ export function ParkRoom({
       /**
        * ⚠️ A DOOR IS A PLACE YOU STAND, NOT A THING YOU PRESS. It is checked after the walk
        * resolves, against where you actually ENDED UP — checking the wanted position would
-       * take you through a door you were stopped short of by a wall.
+       * take you through a door you were stopped short of by a wall. One drawn ON a solid thing is
+       * opened by leaning on that thing, level with the door — see doorAt.
        */
       const here = doorsRef.current
       if (here.length) {
-        const on = here.find((d: Door) => Math.hypot(d.at.x - past.x, d.at.y - past.y) < d.wide / 2)
+        const on = doorAt(past, here, worldSolids(), DOOR_NEAR)
         if (!on) doorArmed.current = true
         else if (doorArmed.current) {
           doorArmed.current = false
@@ -4647,7 +4655,7 @@ export function ParkRoom({
            * which are the same distance across as down, and one screen-height is `h` of this
            * canvas's own pixels whichever way it is laid — the 16:10 is already in `w`.
            *
-           * ⚠️ AND DROPPED BY WHERE THE BIT IS, NOT WHERE ITS STAMP IS. The biggest stamp is two
+           * ⚠️ AND DROPPED BY WHERE THE BIT IS, NOT WHERE ITS STAMP IS. A big stamp can be many
            * screens tall, so the middle of the rug you are standing on can be well off the
            * screen while what you just knocked off it is at your feet.
            */
@@ -5385,7 +5393,7 @@ ${parkLink(hostName)}`
          *
          * ⚠️ AND IT SAYS WHERE TO GO, because "you need a map" with no way to make one is half a
          * sentence. The same deep link the minions room uses, so this is one press rather than a
-         * route to remember.
+         * route to remember — and through followHere, as it is there.
          */}
         {walking && !walkingMap && bossable.length > 0 && (
           <span className="muted park-needs-map">
@@ -5394,7 +5402,11 @@ ${parkLink(hostName)}`
                 a thumb has to be able to hit it — measured at 53×16, under the 24px bar the
                 audit holds this site to. The link-in-a-sentence exclusion is about prose, and
                 this is a toolbar. */}
-            <a className="btn btn-ghost" href="#paint?make=map">
+            <a
+              className="btn btn-ghost"
+              href="#paint?make=map"
+              onClick={(e) => followHere('#paint?make=map', e)}
+            >
               🗺 Draw one
             </a>
           </span>

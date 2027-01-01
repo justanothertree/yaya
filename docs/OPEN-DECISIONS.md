@@ -4423,9 +4423,9 @@ A hit lasts 0.38 seconds, up to 12 stamps rock at once, and each one sheds 6 bit
 at most. Big stamps move by less than their size would suggest, so a huge one ripples and a small one
 bounces. All of these are single numbers and easy to change.
 
-What a blow has to reach is the circle that fits inside a stamp's square, not the square itself. At
-the size the map maker starts with you would not notice. Beside a very big solid stamp, near a
-corner, a short swing gets no reaction. The alternative is to use the whole square.
+~~What a blow has to reach is the circle that fits inside a stamp's square, not the square itself.~~
+**Changed 1 Jan 2027, §104.** It is the whole picture, corners and all, so a short swing beside a very
+big solid stamp gets its reaction.
 
 ### 53h. A long blow can shake a stamp more than once — default taken
 
@@ -4438,7 +4438,10 @@ shaken about three times. The alternative is once for each blow, however long it
 Stamps sway in the park and not while you are placing them, because a moving thing is harder to line
 up. So a map looks slightly different when you make it and when you walk it.
 
-### 53j. The shape of a stamp in the park, left alone — default taken
+### 53j. ~~The shape of a stamp in the park, left alone~~ — ✅ DONE 1 Jan 2027, §104
+
+It was true: on a screen, a tree two and a half times as tall as it is wide was drawn square. The park
+draws each stamp in its own shape now, and its wall is as tall as its picture. What this said before:
 
 Found by reading the code, and not confirmed on a screen: the park seems to draw every stamp in a
 square, while the map maker keeps the picture's real shape. A tall tree would look squashed in the
@@ -6540,7 +6543,8 @@ one.
   lines. The park half needs a thought about what happens to somebody who is walking.
 - **On the canvas with Paint already open, "Make a minion" only brings Paint to the front.** Its
   guide does not open, and saving leaves you in Paint, with the friend's scrap or park open in the
-  Games window. The Minions page's own link has always done the same.
+  Games window. The Minions page's own link has always done the same. **Fixed 1 Jan 2027 (section
+  103).**
 - **Keep the map, with no minion**, still offers "🐾 Make a minion to explore it" and goes to
   Minions. It could now go to the park, where the message would lead to a minion and then back to
   that map.
@@ -6590,8 +6594,8 @@ Defaults taken, each easy to change:
   off. The map's own name is shown under it, as a drawing's is.
 - **92c. Stamps stand still.** One with frames shows the first frame that has something on it. Playing
   them would cost most of a block's room and a clock on somebody else's page.
-- **92d. Stamps keep their own shape**, as in the map maker. The park draws them in a square (53j,
-  still open). A stamped minion or boss shows where it was put.
+- **92d. Stamps keep their own shape**, as in the map maker, and as in the park since 1 Jan 2027 (§104).
+  A stamped minion or boss shows where it was put.
 - **92e. It is a copy, like a drawing.** Changing the map later does not change the page until you take
   it off and put it back.
 - **92f. This browser's copy is used when the account has a map of the same name**, even if the
@@ -7334,6 +7338,323 @@ Chrome, Firefox 162 and Safari's engine.
   site's main buttons have no edge in Windows high contrast.
 
 **Not checked:** a real email, a real iPhone, or a real screen reader.
+
+---
+
+## 103. "Make a minion" works when Paint is already open (1 Jan 2027)
+
+Left over from section 91. It only ever went wrong on the canvas, where Paint and Games are windows
+side by side.
+
+**What was wrong.** With Paint already open, "🐾 Make a minion" in the Games window brought Paint to the
+front and did nothing else. The guide did not open, and saving left you in Paint. On the Minions page
+a second press did nothing at all, because the address bar already said where it was going. "🗺 Make a
+map" had the same fault, and so did "🗺 Draw one" in the park.
+
+**What it does now.** Every press starts, as it does when Paint is shut. Paint comes forward, out of
+the taskbar too, with the guide open, or with its question if there is a drawing on the page, or at
+the top of the map maker. Saving a minion goes back to where you pressed, with the friend's scrap or
+park still in the link. On the canvas, going Back after a save starts nothing.
+
+**Found on the way.** On the canvas, bringing the guide into view could scroll the canvas behind the
+windows, and no button scrolls that back. Only Paint's own window moves now. The buttons that come
+into view after a save ("Walk them into the park", "Explore it now") had the same fault, and have the
+same fix.
+
+Defaults taken, each easy to change:
+
+- **103a. With the guide already open, it stays on its step.** Only the place that saving goes back to
+  changes, to the newest press. The other choice is to ask about the drawing again.
+- **103b. Whatever covers the guide is put away**: the map maker, Morph, Walk it around, Download and
+  hidden tools. An unsaved map is kept on this device and offered the next time the map maker opens,
+  without its undo steps. Morph's sliders, and a GIF not yet saved, are lost, as they are with its own
+  "← Back to drawing". The other choice is to ask first.
+- **103c. Nothing says that the map was put away.** "✕ Close the map maker" says nothing either. The
+  other choice is one line in Paint.
+- **103d. Closing the guide does not end the errand.** A minion saved later in that same Paint window
+  still takes you back to the game, however much later. It was so before, but on the canvas Paint can
+  stay open for hours. The other choice is for closing the guide to end it.
+- **103e. "✓ Done — back to Minions" leaves the map maker open in Paint's window**, as it did. The
+  button then says "✕ Close the map maker". The other choice is to close it as you leave.
+- **103f. Done on a map always goes to Minions**, from "🗺 Draw one" in the park too, so a Games window
+  beside Paint leaves the park it was standing in. With Paint shut it did so already. The other choice
+  is for "Draw one" to go back to the park.
+
+**Left alone:**
+
+- **The two doors on the home page**, "Make a minion in Paint" and "Make a map in Paint". Home's windows
+  on the canvas leave that part of the page out, so these doors only ever open a Paint that is shut,
+  and that works. If that part ever gets a window of its own, they need `followHere` on the press, as
+  the other three links have it now.
+- **"✎ Edit the drawing" in Minions does nothing but bring Paint to the front** when Paint is already
+  open on the canvas. Paint reads which drawing to open only as it opens, so the minion's drawing does
+  not appear (tried in Chrome). It is the same kind of gap, and wants its own piece of work, because
+  Paint may have another drawing on the page.
+- At the size Paint's window opens at, the guide is below the paper, so bringing it into view moves the
+  paper up and mostly or wholly out of sight. Paint's own button does the same.
+- **Off the canvas, Back after a save still asks again**, over the minion just saved, as it did before.
+- Turning the canvas on or off, or closing Paint and opening it again, while the address still says
+  "make a minion" starts the guide again. It did before.
+
+**Not checked:** Firefox or Safari, a real phone or screen reader, and "Draw one" in a real park, which
+needs an account. It was walked in Chrome with Paint behind Games, off the screen and minimised.
+
+---
+
+## 104. Stamps in the park keep the shape they were drawn in (1 Jan 2027)
+
+**What was wrong.** The map maker shows a stamped picture in its own shape. The park squeezed every one
+into a square, so a tall tree was squashed and a long fence was blown up three times too tall. The wall
+of a solid stamp was a third shape again: five eighths as tall as it was wide, whatever the picture. On a
+tall tree you could walk in through the side near the top. On a fence you were stopped by the big square,
+well inside the edge you could see. This is 53j, seen on a screen now.
+
+**What it does now.** One height is worked out for each stamp, from its picture, and everything reads
+it:
+
+- the picture in the park is the shape it is in the map maker;
+- a solid stamp stops you at the edge of its picture, on all four sides;
+- a stamp you can stand on holds you up on its picture, and not in the air above a low wide one;
+- "You are at" follows the picture, and names a solid one when you are within half a creature of it (the
+  nearest, when houses stand in a row), even when it stands on a lawn that was put down first;
+- a swing or a cast rocks a stamp when it reaches the picture, so leaning on a tall tree near its top and
+  swinging gets an answer. It still decides nothing in a fight;
+- the map maker's "something hangs over the edge" asks about the picture's own height.
+
+The park everybody shares has no stamped pictures and is as it was. Old maps made of named layers keep their
+shapes, names and standing places, but their walls can no longer be rolled through (see below).
+
+**What changes for maps people already made.** Nothing is saved differently and no map is rewritten, but a
+map can play differently the next time it is opened:
+
+- Solid pictures narrower than 1.6 to 1 are taller walls than they were: a square one by more than half
+  again, and one two and a half times as tall as it is wide by four times. Wider ones are shorter walls.
+- A hedge laid downwards in stamps may have had gaps you could slip through between them. Where the
+  pictures meet, there is no gap now. A way through that somebody left on purpose and only knew by walking
+  it can be shut. The dashed outline in the map maker already showed the wall as it is now.
+- **A starting place that is now inside a wall** still works. You begin at the nearest open ground, as you
+  already did for a start inside a painted wall.
+- **A door drawn on a solid picture opens when you walk into the picture**, level with the door, on any
+  side it is near. The wall now keeps you out at the picture's edge, so without this a door on the front
+  of a house stopped working. Near is two creatures, or a third of the picture's height from its foot or
+  its top if that is more, because a drawn door is higher up a bigger house. Pictures that touch count as
+  one, so a door in the middle of a hedge two stamps thick opens from the front of it. You have to be
+  touching the picture or inside the door's own ring: further off, walking past does nothing. Three sorts of
+  door that used to work do not now. One is deeper in than that. One is on a house whose foot is in the last
+  30 pixels at the bottom of the map, where there is nowhere to stand below it. And one in a scattered hedge
+  can be behind a small gap, too wide to count as touching: of 7,200 hedges tried, 16 lost their door that
+  way, and about 2,500 gained one that had never opened.
+- **Of two doors in reach, the nearest opens.** It was the one put down first.
+- **A fast roll is stopped by every wall**, down to the smallest fence the map maker makes. It used to be
+  asked about the walls only where each frame of it ended, so a low fence could be rolled through. The
+  walk, the lunge and a boss are held to the same.
+- A door under a painted no-walk zone stays as it was: shut, unless its own ring reaches out of the paint.
+
+Defaults taken, each easy to change:
+
+- **104a. A solid picture blocks all of it**, the top of a tree as well as its trunk. That is what the
+  outline in the map maker shows. The other choice is that only the foot blocks and you can walk behind
+  the top, which also needs the park to draw trees in front of people. It does not today.
+- **104b. The part you can stand on is two thirds of the picture, both ways**, in an oval. It was two
+  thirds of a circle as wide as the picture.
+- **104c. How deep in a picture a door can be and still open** is two creatures from a side, and a third of
+  the height from the foot or the top. The map maker does not say when one is out of reach. It could.
+- **104d. The shadow under a stamp you can stand on stays flat and at its foot**, however tall the picture
+  is. By its height alone, the one under a tall tree was as round as a ball.
+- **104e. "At" a solid stamp is half a creature from its edge.** Nobody can stand on one, so it has to be
+  from beside it.
+
+Measured in Chrome, at computer and phone size, on one map with a tall, a square and a wide picture, solid
+and raised. Each shape in the park matched the map maker. A creature walked into all four sides of each
+solid one stopped within 14 pixels of the line that was drawn, about a sixth of its own height, and never
+inside it.
+
+**Left alone:**
+
+- "Take things off" in the map maker still feels for a stamp by its width, so a press near the top of a
+  tall tree misses it.
+- **A very long thin picture looks different while you place it.** A kept picture is held to five times as
+  long one way as the other. One drawn thinner than that is shown in its own shape in the map maker until the
+  map is kept, or as a square if it is thinner than twenty to one (a single level line from a fine pen). In
+  the park it is five to one. That was so before.
+- People are always drawn over stamps, so a tall tree never hides somebody behind it.
+- Minions and bosses stamped on a map are drawn as they were. The walls they meet are the new ones.
+
+**Not checked:** Firefox, Safari, a real phone, or anybody's real kept map. A friend whose tab was opened
+before this went live sees the old shapes and walls until they reload, so one of you can seem to stand in
+a wall for the other.
+
+---
+
+## 105. "Draw together" fetches the drawing a friend already has (1 Jan 2027)
+
+Three things were wrong when you joined somebody who was already drawing.
+
+- **Paint's own button did not ask for their drawing.** With a blank page you saw only the lines they
+  finished from then on. The call's "Share everything" switch did ask.
+- **With either switch, a friend who kept drawing got in their own way.** The first line they finished
+  while their drawing was on its way landed on your blank page. The page was not blank any more, so
+  the drawing was refused: one line, and nothing else. In two browser tabs, with one of them drawing
+  about seven lines a second, none of ten joins got the drawing.
+- **The drawing arrived without the names of its lines, or which layers were hidden.** So when they took
+  back, resized, turned or recoloured anything from before you came, your page did not change, and you
+  saw the layers they had switched off. That was so from the day it was built, 13 Sept 2026.
+
+**What it does now.** Turning drawing on asks, whichever switch did it: one rule, in `src/party/draw.ts`.
+Lines your friends finish while their drawing is on its way show at once, as before, and the drawing goes
+on underneath them when it lands. The same ten joins all ended with the whole drawing. Its lines arrive
+with their names, and hidden layers arrive hidden. If you, or a friend other than the one who
+answers, change something in that half second (a layer, the paper, a line taken back), the page asks
+again, because the drawing on its way may be from before it. It asks again too if part of the drawing is
+lost on the way. After three tries it takes the next drawing as it is, or keeps the lines it has if none
+comes whole. The drawing brings its frames' names and speed, and its moves. If your friend has only set a
+page up, with a paper, layers or a guide and no line on it yet, you get that, and the page goes on asking
+in case somebody has more.
+
+✅ **ANSWERED BY EVAN, 1 Jan 2027: every default stands, 105a to 105g.**
+
+Defaults taken, each easy to change:
+
+- **105a. Only a page with nothing of yours on it asks**, as the call's switch always did. A line, a guide
+  sketch or a paper colour that was there when you pressed means you are bringing your own page, and
+  nothing replaces it. So does a line you draw while their drawing is on its way. Take that line back
+  within about ten seconds and the drawing still comes. Paper or layers you choose while you wait are not
+  a page of your own yet. A friend who comes later with a blank page gets your paper. One who comes with a
+  drawing brings you that, and it takes the place of what you had set up. One who comes with only a paper
+  of their own keeps it, and you keep yours, until one of you picks another.
+- **105b. Their drawing arriving is not a step you can undo.** Undo just after joining used to empty your
+  page, and could tell your friend that their guide sketch was not a guide.
+- **105c. What you drew and cleared before you joined can still be undone back**, and lands on top of their
+  drawing, on both pages (up to twenty lines: see below). A guide sketch of yours comes back as a guide, on
+  a layer of its own if it has to, and never on one your friend has added since. The name, speed and moves
+  the old page had do not come back with it, because those belong to layers that are your friend's now. The
+  other choice is for joining to empty the Undo list.
+- **105d. Lines from an earlier time together count as yours.** Turn it off and on again with a friend's
+  lines still on your page, and nothing is asked for. Clear the page first to get theirs.
+- **105e. "Bring it back" goes away once there is nothing to bring.** After a reload the page offers your
+  unsaved drawing. If you join instead, and everything in it is on your friend's page, the question closes
+  and says so. The name you had given it is kept, and if you were making a minion its guide opens again.
+  One line, move or guide missing, and the question stays. So it does for a layer's name, a paper, a speed or
+  a hold that is not on your friend's page. The one exception is when Draw together was on the last time your
+  page changed and theirs has another one in its place: that is taken for something they have picked since.
+  Nothing in its place could be something they took away or something that never reached them, and it is the
+  second that would lose your work. So if they took a hold off, put the speed back to 8 or removed an
+  empty layer, the question stays although the pages are the same. Bring it back then takes their newer
+  lines off your page.
+- **105f. Make a minion asks about a friend's drawing** when it arrives, instead of taking it as the body
+  and naming their layer "body" on both pages. It asks after a reload too, if none of the lines are yours.
+- **105g. Your brush moves off a layer you cannot draw on.** If your friend had switched off the layer it
+  would be on, or marked it as a guide, it goes to the nearest one that is neither.
+
+**Left alone, and staying deferred (Evan, 1 Jan 2027).** The first follow-up is sending a big Undo in
+parts, which is the first case here.
+
+- **Only twenty lines a second are taken from any one person**, which keeps a broken page from flooding a
+  friend's. So an Undo that puts back more than twenty at once, which undoing a Clear can, reaches your
+  friend with only the first twenty. Two quick presses of Undo over ten lines or more do it too, and what
+  is left behind is on your friend's page. Sending a big Undo in parts would cure it. And an Undo of a Clear
+  sends the lines only: the layers' names and the paper it puts back are on your page and not on theirs.
+- A very large drawing, about 900 long lines, is too big to send, and nothing says so.
+- Opening a picture of your own, or bringing one back, while you are together changes your page only. A
+  friend who has just joined and has not drawn yet does get it.
+- **Switching a layer off, or choosing a speed, is not setting a page up.** A friend who joins gets them with
+  your first line, paper or layer, if that comes within about ten seconds and before they draw. After that
+  they get only what is new. And if they draw first in that time, a speed you had chosen by yourself goes
+  back to 8 on both pages.
+- **Turning it on while the call is still connecting.** If you had named or added layers, and in that second
+  or two a friend turns theirs on with a paper or layers of their own, or draws a line, you get their page and
+  your layers are gone from both. Keeping yours then meant that a line they drew in that moment never reached
+  you.
+- **If the connection drops for a moment just after you join**, what a friend with an empty page set up in
+  that moment reaches you only if they draw within the next ten seconds or so, before you do.
+- **If you have only set a page up, a friend who draws within about a second and a half of joining** keeps
+  their own white paper, because that line makes the page theirs. Once yours has been on for about twenty
+  seconds it is half a second. You keep yours either way. A third person who joined a moment before them can
+  end with your friend's, even if they had yours by then.
+- **Which pose of a minion a frame is** is not sent when you choose it, only with a whole drawing. Choose it
+  while you are still waiting for a friend's drawing, and it is gone when that lands.
+- **A paper or a name you chose with Draw together off, or while your friend was in another room,** was never
+  said to them. If either of you then changes anything with it on, you reload, and they have one of their own
+  there, the question in 105e closes and yours is gone. Your lines never are.
+- **Frames you add while you wait by yourself.** If a friend then brings a shorter animation, you stay on
+  the frame you were on, which is past the end of it. If they were there to hear of it, you are both on it,
+  until they open another animation: that puts them on its first frame, and you go there with their next step.
+- **A friend who turns theirs on about twenty seconds after you opened Make a minion** on a blank page can
+  still draw the line that is taken as your body, and their layer is then called "body" on both pages.
+- Only the person who has just turned it on asks. Turn it on with a blank page, and if a friend with a
+  drawing turns theirs on more than about ten seconds later, you get their next lines and not the drawing.
+- The two switches can still disagree: Paint's button turns off Paint alone, and the call still says it
+  shares everything. Jam together is the same.
+- **Dragging a line to a new place is not sent to anybody**, and never was. Nor are Paste, Cut and Delete on
+  lines you have chosen. Resizing, turning and recolouring are.
+- A drawing arrives on paper of your own shape. Between a computer and a phone that made it about a fifth
+  narrower. How long a frame stays up does not reach somebody who joins until something is drawn on it.
+- **Lines that came out of a saved drawing cannot be changed for each other.** They arrive, but if your
+  friend recolours or takes back one of them, yours stays as it was. It was so before. It needs the lines
+  given names when sharing starts, and wants its own piece of work.
+- **Undo puts the paper back to the colour it was when you drew the line**, on your page only, even if your
+  friend has changed it since. It did before.
+- **Your friend deletes the layer your lines are on, you undo one of them, and then they undo the delete.**
+  The two pages end up different. It was so before, and wants its own piece of work.
+- **A paper colour dragged on the pad can end a shade off** on your friend's page, because of the twenty a
+  second above. Picking a swatch does not.
+- **A very slow connection and a big drawing.** At 30 KB a second, 300 long lines and two people joining
+  within a second of each other, the second of them never got it in 3 of 50 made-up sessions. At 45 KB a
+  second both always did.
+- **Two people who change the page in the same instant can still end up different**, as they always could
+  (one clears while the other's line is in the air). Joining does not add to it. In made-up sessions at three
+  speeds of connection, 1,500 at each, joining a friend who was drawing, undoing, clearing and moving layers
+  came out the same every time. When the one joining also changed layers and paper while waiting, 21, 23 and
+  none of each 1,500 did not, nearly all of them in the name of a layer or the paper.
+- A friend whose tab is still on the old code can send a drawing that is half a second old. A line they
+  took back in that half second is on yours until you clear it. Reloading their tab cures it.
+
+**Not checked:** two real accounts on a real call, a phone, or any browser but Chrome.
+
+---
+
+## 106. The relay check after a deploy no longer warns about Render's own way of hanging up (1 Jan 2027)
+
+`scripts/relay-smoke.mjs` is the check run by hand once the relay has deployed. One step knocks on a Lab
+table with no sign-in, and waits for the door to refuse it and close. Nothing in `server/` changed, so the
+relay itself is the same build.
+
+**What it said.** "no close frame (Render)", then a warning that none came within 5 seconds, then "ok,
+with 1 warning", on every healthy run. Render's proxy keeps the relay's close to itself and hangs up
+about 20 seconds after the door has spoken. The check stopped listening after 5.
+
+**What it says now.** It gives the wait first, about 32 seconds through Render, and listens for the end.
+A healthy run reads "then the socket ended 20.0 s later with no close frame, which is how Render's proxy
+ends a refused one", and then plain "ok". The top of the script shows a whole run. Against a relay with
+no proxy in front it is as strict as before: the relay's own close, within 5 seconds, or it fails.
+
+Defaults taken, each easy to change:
+
+- **106a. 15 to 25 seconds counts as Render's usual 20.** Any other time passes with a warning that gives
+  the time. Two readings are behind the 20, both 20.0 seconds: 27 Nov 2026 and 1 Jan 2027. A healthy run
+  that warns means this is too narrow.
+- **106b. Still open after 35 seconds passes, with a warning.** The door's own sentence has already shown
+  that the new code is running. The other choice is to fail, because a relay that forgot to close would
+  look the same.
+- **106c. The run through Render takes about 33 seconds, up from 18.** The other choice is not to listen
+  for the end there at all, which is about 13 seconds and sees less.
+- **106d. An end before the door has spoken still fails, and now says when.** In the first minute after a
+  deploy that can be the old relay being switched off, and the check is worth running again.
+
+**Checked** on the live relay on 1 Jan 2027: the sentence at 12.0 seconds, the end 20.0 seconds later, and
+"ok" with no warning. Also against the real relay on one machine, and through a small stand-in for
+Render's proxy that hung up after 20 seconds, after 3, and never.
+
+**Not checked:** what Render does to a socket nobody refused. So the 20 seconds alone does not prove that
+the relay closed it. The run on one machine does, and so does a test now.
+
+---
+
+## 107. Paint perspective shifting: an idea, nothing built (1 Jan 2027)
+
+Paint perspective shifting (Evan, 1 Jan 2027): use Paint's in-between drawing motion to shift viewpoint,
+e.g. walking round a corner or riding a train, with keyframes from two angles and parallax so near layers
+move faster than far ones. Idea only; a concept mockup comes first.
 
 ---
 

@@ -5,6 +5,7 @@ import { PetView } from '../pets/PetView'
 import { pets as myPets, subscribePets } from '../pets/pets'
 import { gallery, subscribeGallery } from '../draw/gallery'
 import { readHandle } from '../game/handle'
+import { followHere } from '../nav/followHere'
 import { gamesEntrance, LANDED_AT, type GameId } from '../nav/places'
 
 /**
@@ -289,11 +290,22 @@ export function GamesRoom({
           ) : null}
           {/* ⚠️ A LINK, NOT A BUTTON, because it leaves the room — and it carries WHICH tool it
               wants, so it opens the thing rather than the page the thing is on. Going to Paint and
-              being told to press something is the journey this room exists to shorten. */}
-          <a className="btn" href="#paint?make=minion">
+              being told to press something is the journey this room exists to shorten.
+
+              ⚠️ THROUGH followHere, because on the canvas Paint may be open already, and it starts
+              an errand only from a press it is told of (OPEN-DECISIONS §103). */}
+          <a
+            className="btn"
+            href="#paint?make=minion"
+            onClick={(e) => followHere('#paint?make=minion', e)}
+          >
             🐾 Make a minion
           </a>
-          <a className="btn" href="#paint?make=map">
+          <a
+            className="btn"
+            href="#paint?make=map"
+            onClick={(e) => followHere('#paint?make=map', e)}
+          >
             🗺 Make a map
           </a>
         </div>
