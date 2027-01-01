@@ -1,4 +1,4 @@
-import { createClient, type SupabaseClient } from '@supabase/supabase-js'
+import { createClient, type Session, type SupabaseClient } from '@supabase/supabase-js'
 import { ARRIVED } from '../auth/reset'
 import { getFinanceEnv, hasFinanceSupabaseEnv } from './env'
 
@@ -135,10 +135,9 @@ export function wasNotAnswered(error: unknown): boolean {
 let passing = 0
 
 /**
- * One that keeps nothing and tells no other tab: for asking about a sign-in before taking it, and
- * for a save whose answer must not be able to change who is signed in. `signal` gives it up.
+ * One that keeps nothing and tells no other tab, for asking about a sign-in before taking it.
  */
-export function makePassingClient(signal?: AbortSignal): SupabaseClient {
+export function makePassingClient(): SupabaseClient {
   const { supabaseUrl, supabaseAnonKey } = getFinanceEnv()
   return createClient(supabaseUrl, supabaseAnonKey, {
     auth: {
@@ -147,6 +146,34 @@ export function makePassingClient(signal?: AbortSignal): SupabaseClient {
       detectSessionInUrl: false,
       /* a name each, or the library warns that two of them share one */
       storageKey: `passing-${++passing}`,
+    },
+  })
+}
+
+/**
+ * One that acts for a sign-in and can never change it: for a save whose answer must not be able to
+ * say who is signed in here. `signal` gives the save up. Dispose of it when it is done with.
+ *
+ * ⚠️ IT IS TOLD THE SIGN-IN HAS AN HOUR LEFT, WHATEVER THE CLOCK SAYS, so that it never renews it. Each
+ * renewal uses the last one up, and one made here is known to nobody else. With the clock an hour
+ * fast every sign-in looks out of date: two were renewed here, and the site's own was then refused.
+ */
+export function makeActingClient(held: Session | null, signal: AbortSignal): SupabaseClient {
+  const { supabaseUrl, supabaseAnonKey } = getFinanceEnv()
+  const storageKey = `passing-${++passing}`
+  const kept =
+    held && JSON.stringify({ ...held, expires_at: Math.floor(Date.now() / 1000) + 60 * 60 })
+  return createClient(supabaseUrl, supabaseAnonKey, {
+    auth: {
+      persistSession: true,
+      storage: {
+        getItem: (key) => (key === storageKey ? kept : null),
+        setItem: () => {},
+        removeItem: () => {},
+      },
+      autoRefreshToken: false,
+      detectSessionInUrl: false,
+      storageKey,
     },
     global: { fetch: (input, init) => fetch(input, { ...init, signal }) },
   })

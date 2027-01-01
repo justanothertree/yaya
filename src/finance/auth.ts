@@ -1,10 +1,12 @@
 import type { Session, Subscription, User } from '@supabase/supabase-js'
 import { VAPID_PUBLIC_KEY } from '../notify/vapid'
+import { answered } from '../auth/answered'
 import { sameWho, whoIn, type ResetLink, type Who } from '../auth/resetLink'
 import {
   getSupabaseClient,
   getSupabaseClientOrNull,
   isSessionDefinitelyDead,
+  makeActingClient,
   makePassingClient,
   wasNotAnswered,
 } from './client'
@@ -176,15 +178,14 @@ export async function saveOwedPassword(
   if (error) throw error
   const held = data.session
   if (held && !sameWho(whoIn(held.access_token), who)) return false
-  const { auth } = makePassingClient(signal)
-  const taken = await auth.setSession({
-    access_token: held?.access_token ?? '',
-    refresh_token: held?.refresh_token ?? '',
-  })
-  if (taken.error) throw taken.error
-  const saved = await auth.updateUser({ password })
-  if (saved.error) throw saved.error
-  return true
+  const { auth } = makeActingClient(held, signal)
+  try {
+    const saved = await auth.updateUser({ password })
+    if (saved.error) throw saved.error
+    return true
+  } finally {
+    void auth.dispose()
+  }
 }
 
 /** what the link came to, kept because asking may have used the link up */
@@ -214,7 +215,7 @@ export async function openResetLink(
       good = data.session
     }
     if (!before()) return 'unanswered'
-    const { data, error } = await getSupabaseClient().auth.setSession(good)
+    const { data, error } = await answered(getSupabaseClient().auth.setSession(good))
     if (data.session) return 'in'
     return wasNotAnswered(error) ? 'unanswered' : 'spent'
   } catch {

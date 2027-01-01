@@ -7166,17 +7166,19 @@ Defaults taken, each easy to change:
   nothing. That was asked to stay the same, and could say why too. An expired reset link sent from the
   Supabase dashboard looks exactly the same as those, so it says nothing either.
 
-Two rounds of reviewers who had not written it tried to get past it. The first found two ways: closing
+Three rounds of reviewers who had not written it tried to get past it. The first found two ways: closing
 the tab just after "Not now, sign out", and opening a second link with the first one unfinished. Both
 left somebody signed in and never asked again. The second found that with two members' links unfinished
-in one browser the page could say one name and save the other's password. All three are closed, with a
-test each, and so is everything else they found that came from this change. Walked in Chrome, Firefox
-162 and Safari's engine.
+in one browser the page could say one name and save the other's password. The third found small things
+on very slow connections. What came from this change is fixed, with a test each. Walked in Chrome,
+Firefox 162 and Safari's engine.
 
 **Left alone:**
 
-- An old password sent twice, the first time with no answer, is called saved. The browser cannot tell
+- The old password, sent after a try that was not answered, is called saved. The browser cannot tell
   that from a new one that was saved and never answered, and it is their password either way.
+- There before: a sign-out the server answers late ends whatever sign-in the browser holds by then, so a
+  link opened in another tab in those few seconds has to be sent again.
 - There before: a magic link opened by somebody already signed in ends on Home and not Feed, and the
   site's main buttons have no edge in Windows high contrast.
 

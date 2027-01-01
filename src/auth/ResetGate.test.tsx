@@ -45,6 +45,8 @@ let stuck: string | null
 let stuckAfter: number
 /** what every call waits for before its answer arrives. ⚠️ It is done by then, as a real one is */
 let held: Promise<void> | null
+/** how many of those are answered at once, first */
+let heldAfter: number
 /** and only the calls that start like this, when it is set */
 let heldOnly: string | null
 /** the calls the page stopped waiting for */
@@ -53,9 +55,11 @@ let made = 0
 /** what was written down as owed each time the server was asked who a link is for */
 let owedWhenAsked: (string | null)[]
 
+/** the server's own clock, for when the browser's is wrong */
+const serverNow = Date.now.bind(Date)
 function sessionFor(who: typeof ANN, left = 3600, sid = `s${++made}`) {
   live.set(sid, who.id)
-  const exp = Math.floor(Date.now() / 1000) + left
+  const exp = Math.floor(serverNow() / 1000) + left
   const turn = (turns.get(sid) ?? 0) + 1
   turns.set(sid, turn)
   return {
@@ -77,7 +81,7 @@ const SPENT = '?reset=1#error=access_denied&error_code=otp_expired&error_descrip
 async function server(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
   const name = `${init?.method ?? 'GET'} ${new URL(String(input)).pathname.replace('/auth/v1/', '')}`
   const said = await deal(input, init)
-  if (!held || (heldOnly && !name.startsWith(heldOnly))) return said
+  if (!held || (heldOnly && !name.startsWith(heldOnly)) || heldAfter-- > 0) return said
   const gone = new Promise<never>((_, no) =>
     init?.signal?.addEventListener('abort', () => {
       givenUp.push(name)
@@ -224,6 +228,7 @@ beforeEach(() => {
   stuck = null
   stuckAfter = 0
   held = null
+  heldAfter = 0
   heldOnly = null
   givenUp = []
   owedWhenAsked = []
@@ -270,6 +275,17 @@ describe('a reset link that works', () => {
     const q = await visit('')
     await q.site()
     expect(q.covered()).toBe(false)
+  })
+
+  it('leaves the sign-in this browser holds exactly as it was', async () => {
+    /* half an hour old, and the save acts as if it were new */
+    const p = await visit(linkFor(ANN, 'recovery', '?reset=1', 1800))
+    await p.says(CHOOSE)
+    const was = localStorage.getItem(KEY)
+    expect(was).toContain(ANN.email)
+    p.save('longenough1')
+    await p.says(SAVED)
+    expect(localStorage.getItem(KEY)).toBe(was)
   })
 
   it('still asks after a reload, whatever room the address names', async () => {
@@ -487,6 +503,42 @@ describe('whose password it is', () => {
     expect(localStorage.getItem(OWED)).toBeNull()
   })
 
+  it('and once it is signing in there is no going on without it, until it has given up', async () => {
+    const wait = globalThis.setTimeout
+    const long: (() => void)[] = []
+    vi.stubGlobal('setTimeout', (f: () => void, ms?: number, ...a: []) =>
+      ms === 20_000 ? long.push(f) : wait(f, ms === 5000 ? 50 : ms, ...a),
+    )
+    let answerNow = () => {}
+    held = new Promise((ok) => (answerNow = ok))
+    heldOnly = 'GET user'
+    /* asked about, and then signed in with, which is the one that is slow */
+    heldAfter = 1
+    const p = await visit(linkFor(ANN))
+    await p.screen.findByText('This is taking longer than it should.')
+    expect(p.screen.queryByRole('button')).toBeNull()
+    /* ⚠️ but nobody is left there */
+    p.act(() => long.forEach((f) => f()))
+    await p.says('Your link could not be checked')
+    p.press('Sign in')
+    await p.site()
+    /* and when it is answered after all, it is asked for like any other */
+    answerNow()
+    await p.says(CHOOSE)
+  })
+
+  it('a page that says it is saved is not about whoever signs in next', async () => {
+    const p = await visit(linkFor(ANN))
+    await p.says(CHOOSE)
+    p.save('longenough1')
+    await p.says(SAVED)
+    await p.act(() => p.auth.signOut('local'))
+    await p.waitFor(() => expect(p.screen.getByText('Use it to sign in.')).toBeTruthy())
+    await p.act(() => p.auth.signInWithPassword(BO.email, BO.password))
+    await p.site()
+    expect(p.covered()).toBe(false)
+  })
+
   it('nobody is called signed in when their sign-in turns out to be over', async () => {
     localStorage.setItem(KEY, JSON.stringify(sessionFor(ANN, -60)))
     live.clear()
@@ -542,6 +594,37 @@ describe('an answer that comes late', () => {
     await p.act(() => new Promise((ok) => setTimeout(ok, 50)))
     expect(localStorage.getItem(KEY)).toBeNull()
     expect(window.location.hash).toBe('#signin')
+  })
+
+  it('is the sign-out they asked for, and not a link that has run out', async () => {
+    for (const then of ['nothing', 'saved'] as const) {
+      const p = await visit(linkFor(ANN))
+      await p.says(CHOOSE)
+      const wait = globalThis.setTimeout
+      /* ⚠️ the site listens too, and the library waits for everybody before it says it is done */
+      p.auth.onAuthStateChange(() => new Promise((ok) => wait(ok, 50)) as never)
+      hurry()
+      let answerNow = () => {}
+      held = new Promise((ok) => (answerNow = ok))
+      heldOnly = 'POST logout'
+      p.press('Not now, sign out')
+      expect(await p.alert()).toMatch(/^No answer, so you are still signed in/)
+      vi.stubGlobal('setTimeout', wait)
+      if (then === 'saved') {
+        /* ⚠️ the stand-in has ended that sign-in already, and a real one may not have yet */
+        live.set(`s${made}`, ANN.id)
+        p.save('longenough1')
+        await p.says(SAVED)
+      }
+      answerNow()
+      if (then === 'nothing') {
+        await p.site()
+        expect(window.location.hash).toBe('#signin')
+      } else await p.waitFor(() => expect(p.screen.getByText('Use it to sign in.')).toBeTruthy())
+      expect(localStorage.getItem(KEY)).toBeNull()
+      expect(localStorage.getItem(OWED)).toBeNull()
+      held = null
+    }
   })
 
   it('a sign-out that is never answered gives the form back, and still asks', async () => {
@@ -614,6 +697,20 @@ describe('nobody is left stuck or signed out by it', () => {
     expect(Object.keys(localStorage).sort()).toEqual([OWED, KEY].sort())
   })
 
+  it('a clock that is an hour fast does not cost anybody their sign-in', async () => {
+    const real = serverNow
+    vi.spyOn(Date, 'now').mockImplementation(() => real() + 65 * 60_000)
+    const p = await visit(linkFor(ANN))
+    await p.says(CHOOSE)
+    p.save('longenough1')
+    await p.says(SAVED)
+    /* ⚠️ what the site holds is the newest there is. A renewal made where the site cannot see it
+       leaves it with one the server has done with, and it is signed out at the next one. */
+    const held = JSON.parse(localStorage.getItem(KEY)!) as { refresh_token: string }
+    expect(held.refresh_token).toBe(`r-s${made}-${turns.get(`s${made}`)}`)
+    vi.mocked(Date.now).mockRestore()
+  })
+
   it('a save that is never answered gives the form back', async () => {
     const p = await visit(linkFor(ANN))
     await p.says(CHOOSE)
@@ -661,11 +758,11 @@ describe('what is heard', () => {
     const p = await visit(at)
     await p.says('Opening your link…')
     const first = p.screen.getByRole('heading', { level: 1 })
-    expect(document.activeElement).toBe(first)
+    await p.waitFor(() => expect(document.activeElement).toBe(first))
     answerNow()
     await p.says(RUN_OUT)
     const second = p.screen.getByRole('heading', { level: 1 })
-    expect(document.activeElement).toBe(second)
+    await p.waitFor(() => expect(document.activeElement).toBe(second))
     expect(second).not.toBe(first)
   })
 
@@ -836,6 +933,36 @@ describe('when the server does not answer', () => {
     p.save('longenough1')
     await p.says(SAVED)
   }, 20_000)
+
+  it('and when the page was closed before there was any answer', async () => {
+    const p = await visit(linkFor(ANN))
+    await p.says(CHOOSE)
+    held = new Promise(() => {})
+    heldOnly = 'PUT user'
+    p.save('longenough1')
+    await p.waitFor(() => expect(members.ann.password).toBe('longenough1'))
+    held = null
+    const q = await visit('')
+    await q.says(CHOOSE)
+    q.save('longenough1')
+    await q.says(SAVED)
+  })
+
+  it('but one that was refused was not sent for all that', async () => {
+    const p = await visit(linkFor(ANN))
+    await p.says(CHOOSE)
+    for (let i = 0; i < 2; i++) {
+      p.save(ANN.password)
+      await p.waitFor(async () => expect(await p.alert()).toMatch(/^That is your password already/))
+      expect(localStorage.getItem(OWED)).not.toContain('sent')
+    }
+    answer = { status: 422, body: { code: 'weak_password', message: 'Known to be easy to guess.' } }
+    p.save('password1')
+    await p.waitFor(async () => expect(await p.alert()).toBe('Known to be easy to guess.'))
+    answer = null
+    p.save(ANN.password)
+    await p.waitFor(async () => expect(await p.alert()).toMatch(/^That is your password already/))
+  })
 
   it('and knows it after a reload, or another password tried in between', async () => {
     const p = await visit(linkFor(ANN))

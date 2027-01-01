@@ -21,6 +21,8 @@ type Props = {
   who: Person | null
   /** the site is open underneath, and leaving here goes back to it as it was */
   open: boolean
+  /** the link is being signed in with, and there is no going on without it any more */
+  taken: boolean
   /** what to say about a password that was not saved, or null when that is settled */
   onSave: (password: string) => Promise<string | null>
   onRetry: () => void
@@ -29,7 +31,16 @@ type Props = {
 }
 
 /** The page a password-reset link opens. What each screen means is in ResetGate.tsx. */
-export function ResetScreen({ phase, who, open, onSave, onRetry, onSignOut, onLeave }: Props) {
+export function ResetScreen({
+  phase,
+  who,
+  open,
+  taken,
+  onSave,
+  onRetry,
+  onSignOut,
+  onLeave,
+}: Props) {
   const title = TITLES[phase]
   const email = who?.email ?? null
   const out = <WayOut in={!!who || open} onLeave={onLeave} />
@@ -55,7 +66,7 @@ export function ResetScreen({ phase, who, open, onSave, onRetry, onSignOut, onLe
         <h1 key={phase} className="section-title" id="reset-title" ref={heading} tabIndex={-1}>
           {title}
         </h1>
-        {phase === 'checking' && <IfSlow>{out}</IfSlow>}
+        {phase === 'checking' && <IfSlow>{!taken && out}</IfSlow>}
         {phase === 'unanswered' && (
           <>
             <p>That may be your connection. Keep this page open and try again.</p>
@@ -116,7 +127,10 @@ function IfSlow({ children }: { children: ReactNode }) {
   }, [])
   return (
     <>
-      <p role="status">{slow && 'This is taking longer than it should. Keep waiting, or go on.'}</p>
+      <p role="status">
+        {slow &&
+          `This is taking longer than it should.${children ? ' Keep waiting, or go on.' : ''}`}
+      </p>
       {slow && children}
     </>
   )
