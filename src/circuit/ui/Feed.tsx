@@ -6,6 +6,7 @@ import { peopleInGroup } from '../groupFilter'
 import { isImportedTotal, logPoints } from '../scoring'
 import { catColor } from '../catColors'
 import { personInk } from '../personInk'
+import { readableOn } from '../../theme/customTheme'
 import { usePersonInk } from '../usePersonInk'
 import { GoalBar } from './GoalBar'
 import { dayOfMonth, todayISO as isoToday, localISO } from '../dates'
@@ -710,7 +711,7 @@ export function Feed({
                   onClick={() => setFilter(p.id)}
                   style={{
                     borderColor: on ? 'transparent' : p.color,
-                    color: on ? '#fff' : personInk(p.color),
+                    color: on ? readableOn(p.color) : personInk(p.color),
                     background: on ? p.color : 'transparent',
                   }}
                 >

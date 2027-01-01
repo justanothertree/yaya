@@ -172,7 +172,7 @@ export function MovieStats({ viewGroup = '' }: { viewGroup?: string } = {}) {
             label="Most divisive"
             title={stats.divisive.title}
             value={`${Math.round(stats.divisive.spread)} pt spread`}
-            color="#f46b6b"
+            color={personInk('#f46b6b')}
           />
         )}
         {stats.consensus && (
@@ -180,7 +180,7 @@ export function MovieStats({ viewGroup = '' }: { viewGroup?: string } = {}) {
             label="Strongest consensus"
             title={stats.consensus.title}
             value={`${Math.round(stats.consensus.spread)} pt spread`}
-            color="#22cc78"
+            color={personInk('#22cc78')}
           />
         )}
         {stats.mostGenerous && (
@@ -212,7 +212,7 @@ export function MovieStats({ viewGroup = '' }: { viewGroup?: string } = {}) {
             label="Taste twins"
             title={`${stats.twins.a.name} + ${stats.twins.b.name}`}
             value={`${stats.twins.avgDiff.toFixed(1)} apart · ${stats.twins.shared} shared`}
-            color="#22cc78"
+            color={personInk('#22cc78')}
           />
         )}
         {stats.foes && (
@@ -220,7 +220,7 @@ export function MovieStats({ viewGroup = '' }: { viewGroup?: string } = {}) {
             label="Taste foes"
             title={`${stats.foes.a.name} vs ${stats.foes.b.name}`}
             value={`${stats.foes.avgDiff.toFixed(1)} apart · ${stats.foes.shared} shared`}
-            color="#f46b6b"
+            color={personInk('#f46b6b')}
           />
         )}
       </div>

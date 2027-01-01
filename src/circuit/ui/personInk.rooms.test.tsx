@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
-import type { ReactElement } from 'react'
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { Profiler, type ReactElement } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { contrast, parseHex } from '../../theme/customTheme'
 import type { FeedSocial } from '../social'
@@ -16,7 +16,10 @@ import type { CircuitState, Person } from '../types'
  * than the fault the ink was written for.
  */
 let state: CircuitState
-vi.mock('../store', () => ({ useCircuit: () => state, circuitStore: { getState: () => state } }))
+vi.mock('../store', () => ({
+  useCircuit: () => state,
+  circuitStore: { getState: () => state, refresh: async () => {} },
+}))
 const social: FeedSocial = {
   uid: null,
   reactionsByLog: {},
@@ -136,6 +139,9 @@ afterEach(() => {
   document.documentElement.removeAttribute('data-theme')
 })
 
+const boardName = () =>
+  [...document.querySelectorAll('.cz-board-name')].find((e) => e.textContent === 'Bo')!
+
 /** every place a view writes this name, or this number, in the person's own colour */
 const views: Array<[string, () => ReactElement, () => void, () => Element[]]> = [
   [
@@ -169,6 +175,19 @@ const views: Array<[string, () => ReactElement, () => void, () => Element[]]> = 
     () => {},
     () => screen.getAllByRole('columnheader', { name: /Bo/ }),
   ],
+  /* what opens over a view, or inside one, is drawn by it: these hold no watch of their own */
+  [
+    'a person’s own sheet',
+    () => <Board />,
+    () => fireEvent.click(boardName()),
+    () => within(screen.getByRole('dialog')).getAllByText('Bo'),
+  ],
+  [
+    'the Ratings stats',
+    () => <Ratings />,
+    () => fireEvent.click(screen.getByRole('button', { name: /Stats/ })),
+    () => screen.getAllByText('Bo'),
+  ],
 ]
 
 describe('a name in somebody’s own colour', () => {
@@ -198,10 +217,44 @@ describe('a name in somebody’s own colour', () => {
     },
   )
 
+  /* a chip that is on is filled with the colour, so its letters answer to the fill and not the page.
+     They were white whatever it was: 1.59 to 1 on this one */
+  const chips: Array<[string, () => ReactElement, () => void]> = [
+    ['the Log', () => <Log defaultPersonId="bo" />, () => {}],
+    [
+      'the Feed’s filter',
+      () => <Feed />,
+      () => {
+        const bo = () => screen.queryByRole('button', { name: 'Bo', pressed: false })
+        if (!bo()) fireEvent.click(screen.getByRole('button', { name: /Filter/ }))
+        fireEvent.click(bo()!)
+      },
+    ],
+    [
+      'the Ratings columns',
+      () => <Ratings />,
+      () => fireEvent.click(screen.getByRole('button', { name: /Columns/ })),
+    ],
+  ]
+  it.each(chips)(
+    'reads on its own fill when it is the chip chosen in %s',
+    async (_, view, open) => {
+      render(view())
+      await act(async () => {
+        for (let i = 0; i < 10; i++) await Promise.resolve()
+      })
+      open()
+      const on = screen
+        .getAllByRole('button', { name: /Bo$/ })
+        .filter((b) => b.style.background && b.style.background !== 'transparent')
+      expect(on.map((b) => b.style.background)).toEqual([YELLOW])
+      expect(contrast(inkOf(on[0]), YELLOW)).toBeGreaterThanOrEqual(4.5)
+    },
+  )
+
   it('a palette somebody made is read by its own background, and it is written as style alone', async () => {
     render(<Board />)
-    const name = () =>
-      inkOf([...document.querySelectorAll('.cz-board-name')].find((e) => e.textContent === 'Bo')!)
+    const name = () => inkOf(boardName())
     const was = name()
     await act(async () => {
       for (const [k, v] of Object.entries(DARK)) document.documentElement.style.setProperty(k, v)
@@ -209,5 +262,26 @@ describe('a name in somebody’s own colour', () => {
     })
     expect(was).not.toBe(YELLOW)
     expect(name()).toBe(YELLOW)
+  })
+
+  it('the height of the top bar, written in the same place, does not redraw a board', async () => {
+    let drawn = 0
+    const write = (name: string, value: string) =>
+      act(async () => {
+        document.documentElement.style.setProperty(name, value)
+        await new Promise((r) => setTimeout(r, 0))
+      })
+    render(
+      <Profiler id="board" onRender={() => void drawn++}>
+        <Board />
+      </Profiler>,
+    )
+    await write('--nav-h', '61px')
+    const was = drawn
+    await write('--nav-h', '62px')
+    expect(drawn).toBe(was)
+    /* and the count does move for a surface, or it would say nothing */
+    await write('--bg', '#08080f')
+    expect(drawn).toBeGreaterThan(was)
   })
 })

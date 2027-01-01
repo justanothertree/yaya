@@ -2,6 +2,7 @@ import { useState } from 'react'
 import type { MyClaim, WaitingClaim } from '../circuit/claims'
 import { ClaimableList } from '../circuit/ui/ClaimableList'
 import { CircuitClaimsList } from '../circuit/ui/ClaimsAdmin'
+import { usePersonInk } from '../circuit/usePersonInk'
 import type { Person } from '../circuit/types'
 
 /**
@@ -83,6 +84,7 @@ const claim = (personId: string, status: MyClaim['status']): MyClaim => ({
 })
 
 export function CircuitClaimsPreview() {
+  usePersonInk()
   const [rows, setRows] = useState(WAITING)
   const [mine, setMine] = useState<MyClaim[]>([
     claim('pv-linda', 'pending'),

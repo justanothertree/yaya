@@ -16,6 +16,7 @@ import { canRateAs, ratersIn, scoreColor, useMoviesWithRatings } from './movieMe
 import { peekPersistedUserId } from '../../finance/auth'
 import { kindEmoji, kindOf, kindsPresent } from '../reviewKinds'
 import { personInk } from '../personInk'
+import { readableOn } from '../../theme/customTheme'
 
 type SortKey = 'avg' | 'alpha' | 'rt' | 'date'
 
@@ -293,7 +294,7 @@ export function Movies({
                 title={on ? `Hide ${p.name}` : `Show ${p.name}`}
                 style={{
                   borderColor: p.color,
-                  color: on ? '#fff' : personInk(p.color),
+                  color: on ? readableOn(p.color) : personInk(p.color),
                   background: on ? p.color : 'transparent',
                   fontWeight: 700,
                   fontSize: '0.8rem',
