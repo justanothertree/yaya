@@ -1,4 +1,5 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
+import { ARRIVED } from '../auth/reset'
 import { getFinanceEnv, hasFinanceSupabaseEnv } from './env'
 
 let _supabase: SupabaseClient | null = null
@@ -19,7 +20,11 @@ export function getSupabaseClient(): SupabaseClient {
       // For an app/dashboard, keep sessions across refresh so the JWT is present.
       persistSession: true,
       autoRefreshToken: true,
-      detectSessionInUrl: true,
+      /* ⚠️ EXCEPT A PASSWORD-RESET LINK, WHICH THE GATE OPENS (auth/ResetGate.tsx). The library signs
+         the person in and then empties the address, and the browser reports that a moment later as a
+         step somebody took. App had chosen the page with the password form by then, and the late
+         report put it back: from 14 Sept to the end of Dec 2026 no reset link ever got there. */
+      detectSessionInUrl: !ARRIVED,
     },
     global: {
       // every PostgREST call passes through here — see noteRefusal below
@@ -108,6 +113,16 @@ function noteRefusal(url: string): void {
 export function isSessionDefinitelyDead(error: unknown): boolean {
   if (!error) return false
   return (error as { name?: unknown }).name !== 'AuthRetryableFetchError'
+}
+
+/**
+ * Nobody answered, or the server fell over or had too much to do. What was asked is neither done
+ * nor refused, as far as anybody here can tell.
+ */
+export function wasNotAnswered(error: unknown): boolean {
+  if (!error) return false
+  const status = (error as { status?: number }).status ?? 0
+  return !isSessionDefinitelyDead(error) || status >= 500 || status === 429
 }
 
 /**

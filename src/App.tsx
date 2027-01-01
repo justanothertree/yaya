@@ -81,14 +81,7 @@ import { startIdleWatch } from './hooks/presenceStatus'
 import { useVoiceSession } from './voice/useVoiceSession'
 import { NotificationBell } from './components/NotificationBell'
 import { hasFinanceSupabaseEnv } from './finance/env'
-import {
-  cameFromPasswordReset,
-  forgetResetMark,
-  onAuthStateChange,
-  peekPersistedUserId,
-  readLiveSession,
-  signOut,
-} from './finance/auth'
+import { onAuthStateChange, peekPersistedUserId, readLiveSession, signOut } from './finance/auth'
 import { forgetPersistedSession, getSupabaseClient } from './finance/client'
 import { finishSignup, onSignupFinished } from './auth/finishSignup'
 import { previewMember, PREVIEW_VOICE_IN } from './dev/previewMember'
@@ -1093,24 +1086,6 @@ export default function App() {
     }
 
     /**
-     * Landing from a password-reset email.
-     *
-     * ⚠️ AFTER readLiveSession, never before and never from an auth EVENT. supabase-js takes the
-     * tokens out of the URL asynchronously and finishes by doing `window.location.hash = ''` — a
-     * route set before that lands is wiped by it, and the reader ends up on the home page holding
-     * a working session and no idea why. readLiveSession awaits that same initialisation, so by
-     * the time it answers the address bar has settled and the hash is ours to set.
-     */
-    const landReset = (signedIn: boolean) => {
-      if (!cameFromPasswordReset()) return
-      forgetResetMark()
-      /* ⚠️ No session means the link was already spent — expired, or opened by the mail
-         provider's link scanner before the person got to it. Sign in says so and offers a fresh
-         one, which is an answer; the home page is not. */
-      setActive(signedIn ? 'account-settings' : 'signin')
-    }
-
-    /**
      * The library follows the account, once there is one.
      *
      * ⚠️ AFTER the session is confirmed, not on the optimistic boot: syncing on a token that
@@ -1207,7 +1182,6 @@ export default function App() {
           uidRef.current = u.id
           setIsFinanceAuthed(true)
           onSignedIn()
-          landReset(true)
           startLibrarySync()
         } else {
           /**
@@ -1233,13 +1207,10 @@ export default function App() {
            */
           if (dead) forgetPersistedSession()
           confirmSignedOut()
-          landReset(false)
         }
       })
       .catch(() => {
-        if (!alive) return
-        confirmSignedOut()
-        landReset(false)
+        if (alive) confirmSignedOut()
       })
 
     const { data } = onAuthStateChange((event, session) => {
@@ -1422,8 +1393,8 @@ export default function App() {
        member goes where the bare address would take them, Feed, and `#signin` is REPLACED. It
        used to push `#home`, so Back from home went to `#signin` and this sent you forward again —
        a Back button that could never get past the sign-in page. The other doors into an account
-       keep their own rooms: a reset link lands on Account (landReset above), and a new member's
-       invite page offers its own two. */
+       keep their own rooms: a reset link asks for a new password before there is an App at all
+       (auth/ResetGate.tsx), and a new member's invite page offers its own two. */
     if (financeConfigured && active === 'signin' && isFinanceAuthed) {
       land()
     }

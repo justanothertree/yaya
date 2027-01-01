@@ -8947,6 +8947,66 @@ a.cz-msg-author:focus-visible {
   clip: rect(0, 0, 0, 0);
   border: 0;
 }
+/* ── a new password, asked for before anything else ─────────────────────────
+   The whole window (auth/ResetGate.tsx). Fixed and above everything by hand as well, for a browser
+   old enough not to have a real dialog. */
+.reset-page {
+  position: fixed;
+  inset: 0;
+  z-index: 10000;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  background: var(--bg);
+  color: var(--text);
+}
+.reset-body {
+  box-sizing: border-box;
+  display: grid;
+  gap: 10px;
+  width: min(100%, 27rem);
+  margin: 0 auto;
+  padding: max(8vh, env(safe-area-inset-top), 16px) 16px max(24px, env(safe-area-inset-bottom));
+}
+.reset-site {
+  margin: 0;
+}
+.reset-body .card,
+.reset-body form {
+  display: grid;
+  gap: 14px;
+}
+.reset-body .card p {
+  margin: 0;
+  line-height: 1.5;
+}
+.reset-body h1 {
+  margin: 0;
+}
+.reset-body h1:focus {
+  outline: none;
+}
+.reset-field {
+  display: grid;
+  gap: 6px;
+}
+.reset-email {
+  overflow-wrap: anywhere;
+}
+/* one short form and nothing to fit it beside, so everything is a thumb tall on any screen */
+.reset-body .btn,
+.reset-body input {
+  min-height: 44px;
+}
+.reset-refused {
+  color: var(--accent-2);
+}
 /* The Board's person name is a <button> so it can be reached by keyboard, but it has to read as
    the plain coloured name it always was — so the button chrome comes off. The focus ring stays:
    that is the part that makes it usable, and it only shows for keyboard users. */

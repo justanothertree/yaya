@@ -44,7 +44,6 @@ vi.mock('../dev/previewMember', () => ({
 /* the whole Account page, for the link to your page: signed in, with the network stood in */
 vi.mock('../finance/env', () => ({ hasFinanceSupabaseEnv: () => true }))
 vi.mock('../finance/auth', () => ({
-  cameFromPasswordReset: () => false,
   getSessionUser: () => Promise.resolve({ id: 'u1', email: 'ada@example.test' }),
   onAuthStateChange: () => ({ data: { subscription: { unsubscribe: () => {} } } }),
   peekPersistedUserId: () => 'u1',
