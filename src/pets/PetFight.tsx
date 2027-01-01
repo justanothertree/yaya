@@ -46,6 +46,8 @@ import {
   type BoutState,
 } from './boutRoom'
 import { PET_TALL, traitsOf, traitWords, type Traits } from './play'
+import { followHere } from '../nav/followHere'
+import { signInFrom } from '../nav/places'
 import { useMotionReduced } from '../ui/useMotion'
 import { winLine } from './winLine'
 
@@ -426,7 +428,10 @@ export function PetFight({
       {online && !authed && (
         <p className="muted pet-fight-say" role="status">
           Members only — your creature is drawn on somebody else's screen.{' '}
-          <a href="#signin">Sign in</a>.
+          <a href={signInFrom(asked)} onClick={(e) => followHere(signInFrom(asked), e)}>
+            Sign in
+          </a>
+          .
         </p>
       )}
       {online && authed && bout.current.trouble && (

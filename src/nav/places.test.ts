@@ -17,6 +17,8 @@ import {
   SECTION_ALIASES,
   SECTION_TITLES,
   sectionOf,
+  signInEnds,
+  signInFrom,
   stripOf,
   suspendedAway,
   type Section,
@@ -555,6 +557,100 @@ describe('Paint, on the way to a game', () => {
         then,
         MINIONS_AT,
       ])
+  })
+})
+
+/**
+ * The sign-in page, on the way back to a friend's link (OPEN-DECISIONS §98): signing in from a park
+ * or scrap link returns to it, and from anywhere else it is Feed, as §30a says.
+ *
+ * ⚠️ THE TWO GAMES ARE THE WHOLE LIST, both ways. What may ride out is asked, and what may be
+ * followed back is asked separately, because the second is an address anybody can write.
+ */
+describe('signing in, on the way to the park or a scrap', () => {
+  const HOSTS = ['somebody', 'Salt & Pepper', 'a=b?c', '#1 dog', '50% wolf', 'one+one', 'Señor 🐙']
+  const LINKS = [
+    '#games?play=park',
+    '#games?play=fight',
+    '#games?play=fight&bout=bcdfgh',
+    parkWith({ walk: 'Salt & Pepper', map: 'a=b?c' }),
+    '#minions?park=somebody',
+    ...HOSTS.map((h) => `#games?play=park&park=${encodeURIComponent(h)}`),
+  ]
+  const at = (then: string) => '#signin?' + new URLSearchParams({ then })
+
+  it('ends at the link it began from, exactly', () => {
+    for (const link of LINKS) expect(signInEnds(signInFrom(link))).toBe(link)
+  })
+
+  /* ⚠️ Snake reads a raw `room=` out of any hash, and the ring and the park a `bout=` and a `park=`,
+     all while the sign-in page is the one up */
+  it('is the sign-in page to every reader on the way, and nobody’s room, scrap or park', () => {
+    for (const link of LINKS) {
+      const to = signInFrom(link)
+      expect([link, sectionOf(to), to.split('?')[0]]).toEqual([link, 'signin', '#signin'])
+      expect([link, boutFromHash(to), gameFromHash('', to)]).toEqual([link, null, null])
+      expect(to).not.toMatch(/[?&](park|bout|play|room)=/)
+    }
+  })
+
+  it('keeps the link when it is asked for again from the sign-in page', () => {
+    for (const link of LINKS) expect(signInFrom(signInFrom(link))).toBe(signInFrom(link))
+  })
+
+  it('is plain from anywhere else, the other games included', () => {
+    for (const from of [
+      '',
+      '#',
+      '#home',
+      '#signin',
+      '#games',
+      MINIONS_AT,
+      '#games?play=playground',
+      '#games?play=snake',
+      '#snake?room=abc',
+      '#games?play=park&room=abc',
+      '#paint',
+      '#chat?room=abc',
+      '#circuit?join=abc',
+      minionErrand('#games?play=park&park=somebody'),
+    ])
+      expect([from, signInFrom(from)]).toEqual([from, '#signin'])
+  })
+
+  /* ⚠️ an address can be written by anybody, so `then=` may not choose anywhere but those two */
+  it('goes back to nothing that is not the park or a scrap', () => {
+    for (const then of [
+      '',
+      'signin',
+      'signin?then=games%3Fplay%3Dpark',
+      'chat?room=x',
+      'games',
+      'games?play=minions',
+      'games?play=playground',
+      'snake?room=abc',
+      'https://example.com',
+      'https://example.com/#games?play=park',
+      '//example.com/#games?play=park',
+      'javascript:alert(1)',
+      '#games?play=park',
+      /* the address bar drops these three, and what is left is a Snake room */
+      'games?play=park&ro\nom=abc',
+      'games?play=park&ro\tom=abc',
+      'games?play=park&ro\rom=abc',
+    ])
+      expect([then, signInEnds(at(then))]).toEqual([then, null])
+    expect(signInEnds('#signin')).toBeNull()
+  })
+
+  it('reads the sign-in page’s address and no other page’s', () => {
+    for (const hash of [
+      minionErrand('#games?play=park&park=somebody'),
+      '#home?then=games%3Fplay%3Dpark',
+      '#games?play=park&then=games%3Fplay%3Dpark',
+      '',
+    ])
+      expect([hash, signInEnds(hash)]).toEqual([hash, null])
   })
 })
 

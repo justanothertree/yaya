@@ -172,15 +172,44 @@ describe('the link somebody came by', () => {
 })
 
 describe('signing in, from there', () => {
+  const signIn = () => screen.getByRole('link', { name: 'Sign in' })
+
   it('is offered to a visitor and not to a member', async () => {
     await at('#games?play=park')
-    expect(screen.getByRole('link', { name: 'Sign in' }).getAttribute('href')).toBe('#signin')
+    expect(signIn()).toBeTruthy()
     cleanup()
     await arrived('here')
     await at('#games?play=park', true)
     expect(heading()).toBe('Make a minion first')
     expect(screen.queryByRole('link', { name: 'Sign in' })).toBeNull()
     expect(document.body.textContent).not.toMatch(/account|sign in/i)
+  })
+
+  /* the park and a scrap are gone back to, and the playground is not (OPEN-DECISIONS §98) */
+  it('carries the link, for the two games it goes back to', async () => {
+    const { signInEnds } = await import('../nav/places')
+    const back: Record<string, string | null> = {}
+    for (const [hash] of LINKS) {
+      await at(hash)
+      back[hash] = signInEnds(signIn().getAttribute('href')!)
+      cleanup()
+    }
+    expect(back).toEqual({
+      '#games?play=park': '#games?play=park',
+      '#games?play=park&park=somebody': '#games?play=park&park=somebody',
+      '#games?play=fight': '#games?play=fight',
+      '#games?play=fight&bout=bcdfgh': '#games?play=fight&bout=bcdfgh',
+      '#games?play=playground': null,
+    })
+  })
+
+  /* ⚠️ on the canvas the bar names whichever window was pressed last, and not the one being read */
+  it('carries it still when the address bar has moved on', async () => {
+    const { signInEnds } = await import('../nav/places')
+    const { again } = await at('#games?play=fight&bout=bcdfgh')
+    await goTo('#chat')
+    again()
+    expect(signInEnds(signIn().getAttribute('href')!)).toBe('#games?play=fight&bout=bcdfgh')
   })
 
   /* ⚠️ on the canvas the sign-in window can be behind this one with the bar still saying #signin,
@@ -190,13 +219,16 @@ describe('signing in, from there', () => {
     const { whenFollowed } = await import('../nav/followHere')
     const went: string[] = []
     const stop = whenFollowed((s) => went.push(s))
-    const press = () => fireEvent.click(screen.getByRole('link', { name: 'Sign in' }))
+    const press = () => fireEvent.click(signIn())
     press()
     await settle()
     press()
     await settle()
     stop()
-    expect([window.location.hash, went]).toEqual(['#signin', ['signin', 'signin']])
+    expect([window.location.hash, went]).toEqual([
+      '#signin?then=games%3Fplay%3Dpark',
+      ['signin', 'signin'],
+    ])
   })
 
   /* ⚠️ before anything is drawn: the park and a friend's scrap are members only, and hearing that
@@ -217,12 +249,13 @@ describe('signing in, from there', () => {
     })
   })
 
-  /* signing in lands on Feed (OPEN-DECISIONS §30a), so a link a friend sent has to be opened again */
-  it('says to open a friend’s link again, and only a friend’s', async () => {
+  /* signing in goes back to the link (OPEN-DECISIONS §98), so nobody is told to open it again */
+  it('says a friend’s link is come back to, and only a friend’s', async () => {
     const said: string[] = []
     for (const [hash] of LINKS) {
       await at(hash)
-      if (/open the link again/.test(document.body.textContent ?? '')) said.push(hash)
+      expect(document.body.textContent).not.toMatch(/open the link again/)
+      if (/you’ll come back here/.test(document.body.textContent ?? '')) said.push(hash)
       cleanup()
     }
     expect(said).toEqual(['#games?play=park&park=somebody', '#games?play=fight&bout=bcdfgh'])

@@ -6,7 +6,10 @@ own. Nothing here was applied, merged or deployed in writing it.
 
 **27 Dec 2026: Evan said yes to step 2, the candidate alone (#598)**, then to the tree's new picture
 (#604) and its panel (#609) after it. "Where things stand" below is the record of 22 and 23 Dec, from
-before that. Turning the tree on (step 5) is still its own yes.
+before that.
+
+**30 Dec 2026: Evan said yes to step 5, the tree on in production.** What is left on this page for
+that day is the deploy check, and the first resort under Rollback if it has to come off again.
 
 ## Where things stand
 
@@ -31,7 +34,8 @@ These are figures with a date on them: run Check B below rather than trusting th
   `git fetch origin main && git merge-tree --write-tree --name-only FETCH_HEAD origin/chronicle/release-candidate`
   prints the conflicting files, or nothing but a tree id when there are none.
 - **The tree is off in production even after the merges.** `TREE_OPEN` in
-  `src/chronicle/treeLink.ts` is `import.meta.env.DEV`, so a production build drops the tree.
+  `src/chronicle/treeLink.ts` is `import.meta.env.DEV`, so a production build drops the tree. (Until
+  30 Dec 2026, when it became `true`.)
 
 | Migration                                          | Part     | PR   | Checks and rollback (in `docs/`)                 |
 | -------------------------------------------------- | -------- | ---- | ------------------------------------------------ |
@@ -194,11 +198,11 @@ Each numbered step is one yes.
    what already ran. `server/` and `supabase/functions/` are untouched, so neither the relay nor an
    edge function redeploys.
 
-3. **After each deploy, the deploy check.** What members see does not change: the tree is not in
-   the production bundle.
+3. **After each deploy, the deploy check.** Until step 5, what members see does not change: the tree
+   is not in the production bundle.
 4. **Wave 2** (#584, #587 and #592), in that order, the same way. Nothing to do here if the
    candidate was what merged: it carries them.
-5. **Turn the tree on.** Its own PR and its own yes: `TREE_OPEN` becomes `true` in
+5. **Turn the tree on.** ✅ Yes, 30 Dec 2026. Its own PR and its own yes: `TREE_OPEN` becomes `true` in
    `src/chronicle/treeLink.ts`. Before it: Check B again, and the open calls in OPEN-DECISIONS
    §69 to §72 read. After its deploy: the deploy check with the tree expected, then Check B once a
    member has made a branch (`open_under_private` must still be 0).
@@ -220,24 +224,31 @@ echo "main $want, live $live"
 The two must name the same seven characters. Read the asset list from `index.html` every time: an
 address kept from before the deploy answers 404, and a 404 reads as 0 for every string.
 
-Is the tree in it: a string from each of its three parts (the page, the picture, the stylesheet),
-beside one Chronicle always has. Scripts and stylesheets both.
+Is the tree in it, and is it still fetched only when it is opened: a string from each of its three
+parts (the page, the picture, the stylesheet), beside one Chronicle always has. Scripts and
+stylesheets both, each named by the file it is in.
 
 ```bash
-S=https://evancook.dev; entry=$(curl -s $S/ | grep -o '/assets/[^"]*\.\(js\|css\)' | sort -u)
-all=$( { echo "$entry"; for a in $entry; do curl -s "$S$a" | grep -o 'assets/[A-Za-z0-9_.-]*\.\(js\|css\)' | sed 's/^/\//'; done; } | sort -u)
-page=0; picture=0; sheet=0; ctl=0
-for a in $all; do b=$(curl -s "$S$a")
-  echo "$b" | grep -q 'Your branches' && page=$((page+1))
-  echo "$b" | grep -q 'tol-leaf' && picture=$((picture+1))
-  echo "$b" | grep -q 'tree-sway' && sheet=$((sheet+1))
-  echo "$b" | grep -q 'what you are doing' && ctl=$((ctl+1)); done
-echo "files: $(echo "$all" | wc -l); the tree's page: $page, picture: $picture, stylesheet: $sheet; Chronicle: $ctl"
+S=https://evancook.dev; T=$(mktemp -d); curl -s $S/ -o $T/index.html
+new=$(grep -o 'assets/[^"]*\.\(js\|css\)' $T/index.html | sort -u); first="$new"
+while [ -n "$new" ]; do
+  for a in $new; do curl -s "$S/$a" -o "$T/${a#assets/}"; done
+  new=$(cat $T/*.js | grep -o 'assets/[A-Za-z0-9_.-]*\.\(js\|css\)' | sort -u | while read -r a; do
+    [ -e "$T/${a#assets/}" ] || echo "$a"; done)
+done
+cd $T; for s in 'Your branches' 'tol-leaf' 'tree-sway' 'what you are doing'; do
+  echo "$s: $(grep -lF "$s" *.js *.css | tr '\n' ' ')"; done
+echo "files: $(ls *.js *.css | wc -l); the page opens with: $(echo "$first" | sed 's/assets.//' | tr '\n' ' ')"
 ```
 
-Before step 5 all three tree counts must be 0; after it, each 1 or more. The Chronicle count must
-be 1 or more both times, or the read itself is broken. Read on 24 Dec 2026 against `277726e`:
-96 files, 0, 0, 0, 1.
+With the tree on, the first three each name a `TreeOfLife-…` file and nothing else, and the fourth
+names `Chronicle-…`. A tree string in the Chronicle file, or in one the page opens with, means
+everybody downloads the tree whether they open it or not. With the tree off the first three name
+nothing at all. The fourth must name a file both times, or the read itself is broken.
+
+⚠️ It follows every file to the end, and has to. The tree's files are named only inside the
+Chronicle file, which is itself fetched later, so the first version of this, which looked one step
+out from `index.html`, would have answered 0 for a tree that was there.
 
 One string is not enough, and for two days this asked for one. It looked for the page's heading in
 the scripts, and a build that hides the tree instead of leaving it out answers 0 to that while the
@@ -252,7 +263,7 @@ Take the smallest step that stops the harm.
 
 ### First resort: turn the tree off (no SQL)
 
-Revert step 5 and deploy. The tree leaves the bundle; every branch and filing stays in the
+Revert the merge commit of step 5's pull request and deploy. The tree leaves the bundle; every branch and filing stays in the
 database, and whatever is filed under a private branch stays hidden, because the readers that hide
 it are not part of the tree's code. This undoes nothing a member made and can be redone at will.
 

@@ -142,8 +142,7 @@ export type Slot = { kind: string; name: string }
  *
  * ⚠️ TRIMMED AND LOWERCASED, and `library_bodies` matches with `lower(btrim(name))` for exactly
  * this reason. If the two disagreed about what one thing is called, a body asked for by name
- * would quietly not come back, and the sync would decide the item was missing and push a copy
- * over the top of it.
+ * would quietly not come back, and the sync would decide the item was missing and send it as new.
  */
 export const slotKey = (kind: string, name: string): string =>
   `${kind}:${name.trim().toLowerCase()}`
@@ -173,8 +172,8 @@ export function bodiesWanted(
   const asked = new Set<string>()
   for (const r of remote) {
     const key = slotKey(r.kind, r.name)
-    /* ⚠️ deduplicated: two rows can collide on this key — the server stores a name as typed, so
-       "Dawn" and "dawn" are two rows and one slot — and asking twice would fetch twice */
+    /* the account has one row for a name whatever its capitals (ux_member_library_slot), so a key
+       comes up twice only if its idea of one name and slotKey's differ; asking twice fetches twice */
     if (asked.has(key)) continue
     if (merges(r.kind) || !hereKeys.has(key)) {
       asked.add(key)
