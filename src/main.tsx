@@ -1,6 +1,8 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import './index.css'
+/* first, so that how the page was opened is read before anything can change the address */
+import { ResetGate } from './auth/ResetGate'
 import App from './App.tsx'
 import { ErrorBoundary } from './ErrorBoundary'
 // DEV-only: exposes the profile look helpers on window so they can be exercised without a
@@ -24,7 +26,9 @@ createRoot(document.getElementById('root')!).render(
      * never be what you see.
      */}
     <ErrorBoundary>
-      <App />
+      <ResetGate>
+        <App />
+      </ResetGate>
     </ErrorBoundary>
   </StrictMode>,
 )

@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import {
-  cameFromPasswordReset,
   getSessionUser,
   onAuthStateChange,
   peekPersistedUserId,
@@ -11,6 +10,7 @@ import {
 import { previewMember, PREVIEW_ME, PREVIEW_GROUPS } from '../dev/previewMember'
 import { hasFinanceSupabaseEnv } from '../finance/env'
 import { getSupabaseClient } from '../finance/client'
+import { passwordProblem } from '../auth/newPassword'
 import { read } from '../lib/read'
 import { saveFile } from '../lib/saveFile'
 import type { SupabaseClient } from '@supabase/supabase-js'
@@ -1462,12 +1462,8 @@ export function AccountSettings({
   /**
    * What the password form last answered, drawn INSIDE that form.
    *
-   * ⚠️ IT WAS THE PAGE'S SHARED NOTICE, WHICH IS DRAWN ONCE, UNDER THE SIGN-IN EMAIL FORM. That is
-   * beside the password form in the ordinary layout and ten cards below it on a reset arrival,
-   * where the form is moved to the top: "Passwords do not match." landed off screen with the
-   * button back to Update password and nothing changed near it — in the one flow where giving up
-   * leaves the forgotten password in force. Its own state, so the email form's answer is not
-   * dragged to the top with it; and a live region, so it is heard as well.
+   * ⚠️ NOT THE PAGE'S SHARED NOTICE, which is drawn once, under the sign-in email form: an answer
+   * belongs beside the button that was pressed. A live region, so it is heard as well.
    */
   const [pwSaid, setPwSaid] = useState<{ ok: boolean; text: string; n: number } | null>(null)
   /** one number per answer, so the same refusal twice is two alerts and not one unchanged line */
@@ -1486,26 +1482,6 @@ export function AccountSettings({
     () => Boolean(newPassword || confirmPassword),
     [newPassword, confirmPassword],
   )
-
-  /**
-   * Arrived from a reset link, rather than having come here to change a setting.
-   *
-   * ⚠️ THE FORM WAS THE FIFTH CARD DOWN. The link signs you in and lands you on this page,
-   * which is correct and is also exactly where somebody stops: signed in, apparently finished,
-   * with the thing they actually came to do below the fold behind the profile, the nicknames,
-   * the circuits and the login email. They forget, and the old password — the one they could
-   * not remember — is still the password. So on this one arrival the form comes to the top,
-   * says what it is for, and takes the cursor.
-   */
-  const resetting = cameFromPasswordReset()
-  const pwForm = useRef<HTMLFormElement>(null)
-  useEffect(() => {
-    if (!resetting || loading) return
-    const el = pwForm.current
-    if (!el) return
-    el.scrollIntoView({ block: 'start', behavior: 'smooth' })
-    el.querySelector('input')?.focus()
-  }, [resetting, loading])
 
   useEffect(() => {
     if (!financeEnabled) {
@@ -1597,9 +1573,8 @@ export function AccountSettings({
     setPwSaid(null)
     const say = (ok: boolean, text: string) => setPwSaid({ ok, text, n: ++pwTries.current })
     const refuse = (text: string) => say(false, text)
-    if (!newPassword || !confirmPassword) return refuse('Enter your new password twice.')
-    if (newPassword.length < 8) return refuse('Password must be at least 8 characters.')
-    if (newPassword !== confirmPassword) return refuse('Passwords do not match.')
+    const wrong = passwordProblem(newPassword, confirmPassword)
+    if (wrong) return refuse(wrong)
     setSaving(true)
     try {
       await updateUserPassword(newPassword)
@@ -1626,66 +1601,6 @@ export function AccountSettings({
       setSaving(false)
     }
   }
-
-  /* one definition, rendered at the top on a reset arrival and in its usual place otherwise */
-  const passwordCard = (
-    <form
-      ref={pwForm}
-      className="card"
-      onSubmit={handleSavePassword}
-      style={{ display: 'grid', gap: 10 }}
-    >
-      <h3 style={{ margin: 0 }}>{resetting ? 'Set a new password' : 'Password'}</h3>
-      {resetting && (
-        <p className="muted" style={{ margin: 0, fontSize: '0.82rem' }}>
-          You&apos;re signed in from the link in your email. Pick a new password now — the old one
-          still works until you do.
-        </p>
-      )}
-      <Field
-        label="New password"
-        value={newPassword}
-        onChange={setNewPassword}
-        type="password"
-        autoComplete="new-password"
-        placeholder="••••••••"
-        disabled={saving}
-      />
-      <Field
-        label="Confirm new password"
-        value={confirmPassword}
-        onChange={setConfirmPassword}
-        type="password"
-        autoComplete="new-password"
-        placeholder="••••••••"
-        disabled={saving}
-      />
-      {/* ⚠️ TWO ELEMENTS, AND THEY ARRIVE DIFFERENTLY ON PURPOSE. An alert is read out when it
-          is added to the page, so the refusal is drawn only when there is one — and keyed on the
-          try, because the checks above answer in the same event that cleared the last answer:
-          the same mismatch twice was the same node with the same words, and the second press
-          said nothing. A status is the other way round: a polite region that arrives already
-          holding its words is often missed entirely (Toast.tsx keeps its region mounted for
-          this), so this line is on the page from the start and only its words change. Empty, it
-          takes no room: see .said-line in index.css. */}
-      <p className="muted said-line" role="status" style={{ margin: 0 }}>
-        {pwSaid?.ok === true ? pwSaid.text : null}
-      </p>
-      {pwSaid?.ok === false && (
-        <p
-          key={pwSaid.n}
-          className="muted"
-          role="alert"
-          style={{ margin: 0, color: 'var(--accent-2)' }}
-        >
-          {pwSaid.text}
-        </p>
-      )}
-      <button className="btn" type="submit" disabled={saving || !canSubmitPassword}>
-        {saving ? 'Saving…' : 'Update password'}
-      </button>
-    </form>
-  )
 
   if (!financeEnabled) {
     return (
@@ -1728,8 +1643,6 @@ export function AccountSettings({
         </article>
       ) : (
         <>
-          {resetting && passwordCard}
-
           <MemberProfileCard
             canFinance={canFinance}
             onRenamed={(name) => {
@@ -1773,7 +1686,51 @@ export function AccountSettings({
             </button>
           </form>
 
-          {!resetting && passwordCard}
+          <form className="card" onSubmit={handleSavePassword} style={{ display: 'grid', gap: 10 }}>
+            <h3 style={{ margin: 0 }}>Password</h3>
+            <Field
+              label="New password"
+              value={newPassword}
+              onChange={setNewPassword}
+              type="password"
+              autoComplete="new-password"
+              placeholder="••••••••"
+              disabled={saving}
+            />
+            <Field
+              label="Confirm new password"
+              value={confirmPassword}
+              onChange={setConfirmPassword}
+              type="password"
+              autoComplete="new-password"
+              placeholder="••••••••"
+              disabled={saving}
+            />
+            {/* ⚠️ TWO ELEMENTS, AND THEY ARRIVE DIFFERENTLY ON PURPOSE. An alert is read out when it
+                is added to the page, so the refusal is drawn only when there is one — and keyed on the
+                try, because the checks above answer in the same event that cleared the last answer:
+                the same mismatch twice was the same node with the same words, and the second press
+                said nothing. A status is the other way round: a polite region that arrives already
+                holding its words is often missed entirely (Toast.tsx keeps its region mounted for
+                this), so this line is on the page from the start and only its words change. Empty, it
+                takes no room: see .said-line in index.css. */}
+            <p className="muted said-line" role="status" style={{ margin: 0 }}>
+              {pwSaid?.ok === true ? pwSaid.text : null}
+            </p>
+            {pwSaid?.ok === false && (
+              <p
+                key={pwSaid.n}
+                className="muted"
+                role="alert"
+                style={{ margin: 0, color: 'var(--accent-2)' }}
+              >
+                {pwSaid.text}
+              </p>
+            )}
+            <button className="btn" type="submit" disabled={saving || !canSubmitPassword}>
+              {saving ? 'Saving…' : 'Update password'}
+            </button>
+          </form>
 
           {/* the sign-in email form's answer, and a failed sign-out's — the password form
               draws its own (see pwSaid) */}

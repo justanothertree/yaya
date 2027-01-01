@@ -70,7 +70,7 @@ export function useMe(authed: boolean) {
   /**
    * ⚠️ ANOTHER MEMBER'S SESSION CAN REPLACE YOURS WITH NO SIGN-OUT BETWEEN. A password-reset or
    * sign-in link opened in another tab of this browser saves that member's session over yours, and
-   * supabase-js tells every open tab with `PASSWORD_RECOVERY` or `SIGNED_IN` — never `SIGNED_OUT`.
+   * supabase-js tells every open tab with `SIGNED_IN` — never `SIGNED_OUT`.
    * The app is signed in before and after, so `authed` never moves, and the read above went out
    * once per sign-in: the menu greeted the old member, and My profile and View my page opened THEIR
    * page, while every call underneath went out as the new one.

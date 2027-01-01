@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
+import { ResetSent } from '../auth/ResetSent'
 import {
-  cameFromPasswordReset,
   getUser,
   onAuthStateChange,
   sendPasswordReset,
@@ -77,8 +77,7 @@ export function SignIn() {
    * and family, so "is <name> in this circle?" is exactly the question a stranger should not be
    * able to ask a login box.
    *
-   * The link Supabase sends signs them in and lands them on Account, where the change-password
-   * form already lives, so there is no second screen to build or maintain.
+   * The link opens auth/ResetGate.tsx, which asks for the new password before anything else.
    */
   const [resetSent, setResetSent] = useState(false)
   async function handleReset() {
@@ -147,14 +146,6 @@ export function SignIn() {
         </article>
       ) : (
         <form className="card" onSubmit={handleSignIn} style={{ display: 'grid', gap: 10 }}>
-          {/* Sent here BY a reset link, and still signed out — so the link was spent. App only
-              routes here on that branch; a good link lands on Account instead. */}
-          {cameFromPasswordReset() && !resetSent && (
-            <p style={{ margin: 0, color: 'var(--accent-2)', fontSize: '0.88rem' }}>
-              That link didn&apos;t work — reset links expire, and each one only works once. Send
-              yourself a fresh one below.
-            </p>
-          )}
           <label style={{ display: 'grid', gap: 6 }}>
             <span className="muted">Email</span>
             <input
@@ -181,11 +172,7 @@ export function SignIn() {
             {loading ? 'Signing in…' : 'Sign in'}
           </button>
           {resetSent ? (
-            <p className="muted" style={{ margin: 0, fontSize: '0.88rem' }}>
-              If that address has an account here, a reset link is on its way. It signs you in and
-              drops you on your Account page, where you can set a new password. Check spam — and if
-              nothing arrives, message Evan and he&apos;ll sort it out.
-            </p>
+            <ResetSent />
           ) : (
             <button
               type="button"

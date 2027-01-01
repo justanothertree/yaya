@@ -7113,10 +7113,11 @@ Defaults taken, each easy to change:
   a scrap's code. One sent from the link itself always has.
 - With a park already open in the Games window on the canvas, a second friend's link is not taken up, and
   so signing in from it comes back to the park that was open (§91).
-- **A password-reset link ends on Feed, not on Account.** Found while checking this, and older than it.
-  You are signed in and nothing asks for a new password. `landReset` in `src/App.tsx` sets the room, and
-  a late change of the address then puts Feed back. Seen here with a stand-in for the server, every
-  time. It wants a fix of its own.
+- ✅ **Fixed in §102.** A password-reset link ended on Feed, not on Account. Found while checking this,
+  and older than it.
+  You were signed in and nothing asked for a new password. `landReset` in `src/App.tsx` set the room,
+  and a late change of the address then put Feed back. Seen here with a stand-in for the server, every
+  time.
 
 **Not checked:** a real account, a real phone, the live site, and a sign-in while a Snake room is
 going in the same Games window. Signing in was tried on this machine with a made-up account and a
@@ -7266,3 +7267,65 @@ Defaults taken, each easy to change:
 **Not checked:** production's copy of the function, which nobody has read for this. CI's own database:
 the draft, its test, the way back and that CI step were run here on a small Postgres 17 built from the
 repository's schema. The card on a live page, which needs the draft applied.
+
+---
+
+## 102. A reset link asks for a new password, and nothing else (31 Dec 2026)
+
+**What was wrong.** A link from a password-reset email signed you in and left you on Feed. Your old
+password was still your password, and nothing asked for a new one.
+
+**It was not 11 December.** That is what #637 and section 98 first said, and it was wrong. Measured on
+builds from before and after: a working reset link has never reached the password form since it was
+written on 14 Sept 2026. Before 11 December it left you on Home. The change that day only moved the
+wrong landing to Feed. The cause is that the Supabase library signs you in and then empties the address,
+and the browser reports that a moment later as a step somebody took. The site had already chosen the
+page with the password form, and the late report put it back.
+
+**What it does now.**
+
+- The link opens one page: "Choose a new password", typed twice, at least 8 characters, with the
+  address of the account it is for. There is no menu and no site behind it.
+- "Your password is saved", and a button to the site.
+- The site stays shut until that is done. A reload, a new tab, a room's own address or coming back
+  tomorrow all open the same page.
+- A link that is too old or was opened before says "This link has run out", why, and sends a new one.
+  Somebody still signed in was told nothing at all before.
+- No answer from the server is not called run out. It says the link could not be checked, keeps it, and
+  offers both "Try again" and a way on, so nobody is stuck on it.
+- An old link opened again does not sign out somebody who is signed in.
+
+It is in `src/auth/`, in front of the whole site (`ResetGate.tsx`). Nothing changed in Supabase. Signing
+in, magic links and sign-up links do what they did.
+
+Defaults taken, each easy to change:
+
+- **102a. "Not now, sign out" is there.** Somebody who remembers their old password can sign out and use
+  it. It signs out this browser only. Signing in the ordinary way afterwards asks for nothing.
+- **102b. A tab that already has the site open is covered, not cleared**, because it may have a drawing in
+  it. It is uncovered when the password is saved.
+- **102c. It is a screen and not a lock.** Whoever can open the email can already get into the account, and
+  the database checks every request either way. The page makes sure the person is asked.
+- **102d. A link sent from the Supabase dashboard is treated the same way**, by the word "recovery" in it.
+- **102e. An expired magic link or sign-up link is as it was.** It opens the site signed out and says
+  nothing. That was asked to stay the same, and could say why too. An expired reset link sent from the
+  Supabase dashboard looks exactly the same as those, so it says nothing either.
+
+Five rounds of reviewers who had not written it tried to get past it. The first found two ways: closing
+the tab just after "Not now, sign out", and opening a second link with the first one unfinished. Both
+left somebody signed in and never asked again. The second found that with two members' links unfinished
+in one browser the page could say one name and save the other's password. The last three found
+small things on very slow connections. What came from this change is fixed, with a test each. Walked in
+Chrome, Firefox 162 and Safari's engine.
+
+**Left alone:**
+
+- The old password, sent after a try that was not answered, is called saved. The browser cannot tell
+  that from a new one that was saved and never answered, and it is their password either way.
+- There before: a sign-out the server answers late ends whatever sign-in the browser holds by then. So a
+  link opened in another tab in those few seconds has to be sent again, and somebody who signed in again
+  in them is signed out and has to do it once more. That is the library's own way of signing out.
+- There before: a magic link opened by somebody already signed in ends on Home and not Feed, and the
+  site's main buttons have no edge in Windows high contrast.
+
+**Not checked:** a real email, a real iPhone, or a real screen reader.
