@@ -6,9 +6,9 @@ name: db guards
 # id checks, then the map compare-and-swap checks and race, then the library body size checks, then
 # the database speed tidy-up checks, then the Chronicle branch checks, then the Snake name-in-any-case
 # checks, then the Circuit hex-colour checks, then the new review and new pool checks, then the
-# Movies card checks, then the public and demo Movies checks, then the Chronicle branch writer
-# checks and race, the privacy switch, the export and import, the move, the stress checks and the
-# rollback rehearsal, against a throwaway local database on every push.
+# Movies card checks, then the public and demo Movies checks, then the Snake run time checks, then
+# the Chronicle branch writer checks and race, the privacy switch, the export and import, the move,
+# the stress checks and the rollback rehearsal, against a throwaway local database on every push.
 #
 # ⚠️ NO PRODUCTION CREDENTIALS ARE USED OR WANTED HERE. The database this builds is created by
 # `supabase start`, lives for the length of the job and is thrown away. Giving Actions a
@@ -1056,6 +1056,140 @@ jobs:
             echo "::error title=The rollback is not a way back::see above"; exit 1
           fi
           echo "rolled back: get_public_profile and get_demo_profile are today's again"
+
+      # ⏸ DRAFT, NOT APPLIED: the database stamps the time of a Snake run
+      # (docs/2027-01-01-snake-scores-take-the-servers-time.DRAFT.sql, OPEN-DECISIONS §110). Whoever
+      # calls submit_score still chooses it. ⚠️ THE DATABASE HERE HOLDS THE 4 NOV FUNCTION, which is
+      # not production's: 20261227233733 changed it on 27 Dec. So the draft is run on the old one
+      # first, where it must refuse, and then that migration brings the function to production's md5.
+      # There is no `db reset` of its own: the step above puts back what it changed, and the first
+      # md5 below says so. Production's function is asked next: it must go red for the four checks
+      # on a made-up day (A, B, C and E) and for nothing else. Then the draft, green, with everything in the
+      # function but the time the same to the character, and no other function touched. It runs AGAIN,
+      # which must refuse. Then wrong versions, each made inside the transaction the test rolls back,
+      # each red for its own check. Then the rollback, which must give the function back byte for
+      # byte, and the 27 Dec one, which leaves the database as it was found.
+      - name: Run the Snake run time checks
+        run: |
+          DB_URL="$(supabase status -o env | grep '^DB_URL=' | cut -d= -f2- | tr -d '"')"
+          if [ -z "$DB_URL" ]; then
+            DB_URL="postgresql://postgres:postgres@127.0.0.1:54322/postgres"
+          fi
+          M=supabase/migrations/20261227233733_a_name_in_any_case.sql
+          MR=docs/2026-12-21-a-name-in-any-case.ROLLBACK.sql
+          D=docs/2027-01-01-snake-scores-take-the-servers-time.DRAFT.sql
+          R=docs/2027-01-01-snake-scores-take-the-servers-time.ROLLBACK.sql
+          T=supabase/tests/snake-scores-take-the-servers-time.sql
+          FN="'public.submit_score(text,integer,text,integer,integer,timestamptz)'::regprocedure"
+          def() { psql "$DB_URL" -v ON_ERROR_STOP=1 -At -c "select md5(pg_get_functiondef($FN))"; }
+          others() { psql "$DB_URL" -v ON_ERROR_STOP=1 -At -c "select count(*) || ' ' || md5(string_agg(md5(pg_get_functiondef(p.oid)), ',' order by p.oid)) from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prokind = 'f' and p.oid <> $FN"; }
+          # the function's text without the lines that decide the time, in either version
+          rest() {
+            psql "$DB_URL" -v ON_ERROR_STOP=1 -At -c "select prosrc from pg_proc where oid = $FN" |
+              sed -e "/^  -- the database's own time/,/^  v_at constant timestamptz := now();$/d" \
+                  -e '/^  v_at timestamptz := least(coalesce(p_created_at, now()), now());$/d' \
+                  -e "/^  if v_at < timestamptz '2024-01-01' then$/,/^$/d"
+          }
+
+          # 1. the dump's function: older than production's, so the draft must refuse it
+          found="$(def)"
+          if [ "$found" != "bed8d6e898aa298d80d8aad1149f6ad3" ]; then
+            echo "::error title=Not the function the dump holds::$found"; exit 1
+          fi
+          if psql "$DB_URL" -v ON_ERROR_STOP=1 -q -1 -f "$D" > /tmp/so.out 2>&1; then
+            echo "::error::the draft ran on a function it was not written against"; exit 1
+          fi
+          if ! grep -q 'submit_score is not the text this was written against' /tmp/so.out; then
+            echo "::error::the draft failed on the older function, but not by refusing:"; cat /tmp/so.out; exit 1
+          fi
+          echo "refused as it should be: the draft, on the 4 Nov function"
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -q -1 -f "$M"
+          before="$(def)"
+          if [ "$before" != "d0c2e3708295ede7a8b8713cacb13dea" ]; then
+            echo "::error title=Not production's submit_score::$before"; exit 1
+          fi
+          rest > /tmp/st-rest-before.txt
+          others_before="$(others)"
+          echo "production's submit_score: $before; the other functions: $others_before"
+
+          # 2. production's function: red, for the checks on a made-up day and nothing else
+          if psql "$DB_URL" -v ON_ERROR_STOP=1 -f "$T" > /tmp/st.out 2>&1; then
+            echo "::error::the run time test passed production's function, so it cannot see the bug"; exit 1
+          fi
+          if ! grep -q 'SNAKE TIME FAILED' /tmp/st.out; then
+            echo "::error::production's function went red, but not for that:"; cat /tmp/st.out; exit 1
+          fi
+          grep -E 'SNAKE TIME FAILED|^  [A-I] ' /tmp/st.out
+          red="$(grep -oE '(FAILED: |^  )[A-I] ' /tmp/st.out | grep -oE '[A-I] $' | tr -d ' \n' || true)"
+          if [ "$red" != "ABCE" ]; then
+            echo "::error::production's function should fail A, B, C and E, once each, and nothing else; it failed '$red'"
+            cat /tmp/st.out; exit 1
+          fi
+          echo "RED as it should be: production's function, for the four checks on a made-up day and nothing else"
+
+          # 3. the draft: green, nothing else moved, and a second run refuses
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -q -1 -f "$D"
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -f "$T"
+          rest > /tmp/st-rest-after.txt
+          if [ "$(wc -l < /tmp/st-rest-before.txt)" -lt 80 ] || ! diff /tmp/st-rest-before.txt /tmp/st-rest-after.txt; then
+            echo "::error title=The draft changes more than the time::see the diff above"; exit 1
+          fi
+          if [ "$(others)" != "$others_before" ]; then
+            echo "::error title=The draft changed another function::$(others), and it was $others_before"; exit 1
+          fi
+          echo "the draft's submit_score: $(def)"
+          if psql "$DB_URL" -v ON_ERROR_STOP=1 -q -1 -f "$D" > /tmp/sd.out 2>&1; then
+            echo "::error::the draft ran a second time without refusing"; exit 1
+          fi
+          if ! grep -q 'submit_score already ignores the time it is sent' /tmp/sd.out; then
+            echo "::error::the second run failed, but not by refusing:"; cat /tmp/sd.out; exit 1
+          fi
+          echo "refused as it should be: the draft, run twice"
+
+          # 4. wrong versions of the draft
+          fn() { sed -n '/^create or replace function public.submit_score/,/^\$function\$;$/p' "$D"; }
+          sent='least(coalesce(p_created_at, now()), now())'
+          for wrong in history-dated board-dated better-dated better-undated every-run any-time null-time no-anon anybodys-name no-cap suspended no-path no-definer; do
+            case "$wrong" in
+              history-dated)  check='A a run is dated';       sql="$(fn | sed "s/p_apples, p_time, v_at);$/p_apples, p_time, $sent);/")" ;;
+              board-dated)    check='B the board row';        sql="$(fn | sed "s/p_apples, p_time, v_at)$/p_apples, p_time, $sent)/")" ;;
+              better-dated)   check='C the board row';        sql="$(fn | sed "s/created_at = v_at where id = v_lb_id;$/created_at = $sent where id = v_lb_id;/")" ;;
+              better-undated) check='C the board row';        sql="$(fn | sed 's/p_time, created_at = v_at where id = v_lb_id;$/p_time where id = v_lb_id;/')" ;;
+              every-run)      check='D a worse run';          sql="$(fn | sed 's/^  elsif p_score > coalesce(v_existing, 0) then$/  else/')" ;;
+              any-time)       check='F a time in the future'; sql="$(fn | sed 's/^  v_at constant timestamptz := now();$/  v_at constant timestamptz := coalesce(p_created_at, now());/')" ;;
+              null-time)      check='F a null time';          sql="$(fn | sed 's/^  v_at constant timestamptz := now();$/  v_at constant timestamptz := p_created_at;/')" ;;
+              no-anon)        check='G a visitor';            sql="$(fn) revoke execute on function public.submit_score(text, integer, text, integer, integer, timestamptz) from anon;" ;;
+              anybodys-name)  check='H a claimed name';       sql="$(fn | sed 's/^  if v_owner is not null and auth\.uid() is distinct from v_owner then$/  if false then/')" ;;
+              no-cap)         check='H the 41st run';         sql="$(fn | sed 's/^  v_per_name constant int := 40;$/  v_per_name constant int := 4000;/')" ;;
+              suspended)      check='H a suspended account';  sql="$(fn | sed 's/^  if coalesce(public\.is_suspended(auth\.uid()), false) then$/  if false then/')" ;;
+              no-path)        check='I submit_score';         sql="$(fn | sed "/^ set search_path to 'public'$/d")" ;;
+              no-definer)     check='I submit_score';         sql="$(fn | sed '/^ security definer$/d')" ;;
+            esac
+            if [ -z "$(fn)" ] || [ "$sql" = "$(fn)" ]; then echo "::error::a perturbation changed nothing: $wrong"; exit 1; fi
+            if psql "$DB_URL" -v ON_ERROR_STOP=1 -c "begin" -c "$sql" -f "$T" > /tmp/sw.out 2>&1; then
+              echo "::error::the run time test passed a wrong version: $wrong"; exit 1
+            fi
+            if ! grep -qE "(SNAKE TIME FAILED: |^  )$check" /tmp/sw.out; then
+              echo "::error::the wrong version '$wrong' did not go red for '$check':"; cat /tmp/sw.out; exit 1
+            fi
+            echo "RED as it should be: $wrong"; grep -E 'SNAKE TIME FAILED|^  [A-I] ' /tmp/sw.out
+          done
+          if [ "$(def)" = "$before" ]; then
+            echo "::error::the draft is not in place after the wrong versions rolled back"; exit 1
+          fi
+
+          # 5. the rollback gives production's function back, byte for byte
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -q -1 -f "$R"
+          after="$(def)"
+          if [ "$after" != "$before" ]; then
+            echo "before: $before"; echo "after:  $after"
+            echo "::error title=The rollback is not a way back::see above"; exit 1
+          fi
+          echo "rolled back: submit_score is production's again"
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -q -1 -f "$MR"
+          if [ "$(def)" != "$found" ]; then
+            echo "::error title=The database was not left as it was found::$(def)"; exit 1
+          fi
 
       # Part 4A, the branch writers (OPEN-DECISIONS §69), applied to production 22 Dec 2026 as
       # `chronicle_branch_writers`; this step applies the record. A fresh database is brought to

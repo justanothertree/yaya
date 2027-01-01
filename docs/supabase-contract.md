@@ -80,6 +80,7 @@ Columns:
 - apples_eaten (int, default 0)
 - time_elapsed (int, default 0)
 - created_at (timestamptz, default now())
+- submitted_at (timestamptz, default now()): when the run arrived, which no caller can set
 
 ### trophies
 
@@ -153,8 +154,8 @@ Important invariants:
 Integrity rules added 2026-08-20 — the relay's WebSocket accepts anyone, the display name is
 self-declared and the score is client-declared, and this runs with the SERVICE ROLE key:
 
-- **Score is capped at 1,000,000**, matching submit_score. There was no upper bound at all, only
-  a delete of negatives, so 2,000,000,000 was writable.
+- **Score is capped at 1,000,000** (submit_score's own cap is 2,304). There was no upper bound at
+  all, only a delete of negatives, so 2,000,000,000 was writable.
 - **A CLAIMED handle is not written unless the caller vouches for its owner** — that is, an entry
   in `p_players` with a matching `userId`. Without it, leaderboard/score_history/trophies are all
   skipped for that player, though they still appear in the returned placements so the round stays
@@ -170,15 +171,21 @@ Purpose: record a single-player run. Anon-executable by design — Snake is play
 
 Bounds and rules:
 
-- score must be > 0 and <= 1,000,000; `created_at` is clamped to <= now() and >= 2024-01-01
+- score must be > 0 and <= 2,304, the squares on the largest board (48 by 48). A score over that
+  answers NULL
+- 40 runs an hour under one name and 200 in all, counted on `submitted_at`. One over answers NULL
+- `created_at` is the caller's `p_created_at`, clamped to <= now(); anything before 2024-01-01 becomes
+  now(), and so does leaving it out. The site leaves it out. ⏸ A draft makes it now() for everybody
+  (OPEN-DECISIONS §110); change this line when it is applied
 - **a CLAIMED handle (player_registry.user_id is not null) is only writable by that owner.**
   Returns NULL otherwise. Unclaimed handles are unaffected, so signed-out play still records.
   Uses `auth.uid() is distinct from v_owner` — `<>` would be NULL for anon and let exactly the
   case being blocked slip through. (2026-08-20)
 
 ⚠️ It refuses by RETURNING NULL, not by raising. A caller checking only `error` will think a
-refused score was saved. `src/game/leaderboard.ts` returns 'saved' | 'claimed' | 'local' for
-this reason.
+refused score was saved. `src/game/leaderboard.ts` answers 'saved' | 'declined' | 'refused' |
+'local' for this reason: 'declined' is the NULL, and 'refused' is an error, such as a suspended
+account's.
 
 ### enforce_best_score() -> trigger
 

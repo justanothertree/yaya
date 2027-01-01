@@ -12,11 +12,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 type Rpc = { data: unknown; error: unknown; status: number }
 let rpcAnswer: Rpc | 'throws'
 let rpcCalls = 0
+let rpcSent: unknown
 vi.mock('../finance/client', () => ({
   getSupabaseClientOrNull: () => ({
-    rpc: (fn: string) => {
+    rpc: (fn: string, params: unknown) => {
       if (fn !== 'submit_score') throw new Error('unexpected rpc ' + fn)
       rpcCalls++
+      rpcSent = params
       if (rpcAnswer === 'throws') return Promise.reject(new Error('boom'))
       return Promise.resolve(rpcAnswer)
     },
@@ -24,7 +26,7 @@ vi.mock('../finance/client', () => ({
   }),
 }))
 
-const { submitScore } = await import('./leaderboard')
+const { fetchLeaderboard, submitScore } = await import('./leaderboard')
 
 const RUN = {
   username: 'gemini',
@@ -45,6 +47,7 @@ beforeEach(() => {
   vi.stubEnv('VITE_SUPABASE_ANON_KEY', 'anon-key')
   localStorage.clear()
   rpcCalls = 0
+  rpcSent = undefined
   rest = vi.fn(() => Promise.reject(new TypeError('Failed to fetch')))
   vi.stubGlobal('fetch', rest)
 })
@@ -96,6 +99,40 @@ describe('submitScore', () => {
     expect(await submitScore(RUN)).toEqual({ outcome: 'declined' })
     rest.mockImplementation(() => Promise.resolve(new Response('17', { status: 200 })))
     expect(await submitScore(RUN)).toEqual({ outcome: 'saved' })
+  })
+
+  /* ⚠️ WHAT IS SENT, NOT ONLY WHAT COMES BACK. The browser used to send its own clock, and the board
+     filed the run there: a slow clock left it out of Today and put it above an equal score
+     (OPEN-DECISIONS §110). Both ways in are asked, because both send the same object. */
+  it('sends no time of its own, so the database dates the run', async () => {
+    const SENT = {
+      p_name: 'gemini',
+      p_score: 42,
+      p_game_mode: 'survival',
+      p_apples: null,
+      p_time: null,
+    }
+    rpcAnswer = { data: null, error: { message: 'upstream timeout' }, status: 503 }
+    rest.mockImplementation(() => Promise.resolve(new Response('17', { status: 200 })))
+    expect(await submitScore(RUN)).toEqual({ outcome: 'saved' })
+    expect(rpcSent).toStrictEqual(SENT)
+    expect(rest).toHaveBeenCalledTimes(1)
+    expect(JSON.parse(rest.mock.calls[0][1].body)).toStrictEqual(SENT)
+  })
+
+  it('a run kept on this device keeps its own date, which is how Today finds it there', async () => {
+    rpcAnswer = 'throws'
+    const justNow = new Date().toISOString()
+    await submitScore({
+      ...RUN,
+      username: 'played before',
+      score: 50,
+      date: '2026-03-01T12:00:00Z',
+    })
+    await submitScore({ ...RUN, date: justNow })
+    const names = async (p: 'all' | 'today') => (await fetchLeaderboard(p)).map((e) => e.username)
+    expect(await names('all')).toEqual(['played before', 'gemini'])
+    expect(await names('today')).toEqual(['gemini'])
   })
 
   it('only a board that cannot be reached keeps the run on this device', async () => {

@@ -112,8 +112,13 @@ not a security fix, and that path has run eight times ever. See
   ⚠️ Whether that grant is vestigial is a real question, still open.
 
   ⚠️ Also found, still open: `submit_score` takes `p_created_at` from the caller, so anyone can
-  **backdate a leaderboard entry by up to two years**. That is scoring integrity, not rate
-  limiting, and changing it would rewrite how offline rounds sync. Evan's call.
+  **backdate a leaderboard entry to any day since 1 Jan 2024**. That is scoring integrity, not rate
+  limiting. Evan's call.
+
+  Corrected 1 Jan 2027: this said changing it "would rewrite how offline rounds sync". There is no
+  such sync. A run that cannot reach the board is kept on that device, shown there only
+  while the board cannot be reached, and never sent. The site sends no time any more, and the SQL
+  that stops everybody else is drafted in §110.
 
 - **Render's own env/secret handling** — outside this repo.
 - **Auth settings beyond the linter.** Note that leaked-password protection is **paywalled** on
@@ -7695,3 +7700,65 @@ Defaults taken, each easy to change:
 `#profile?u=evan` and `#profile?demo=1`. Production still answers 105 beside "movies rated" on
 both, which is today's every-kind count. **Not checked:** those cards after this draft, which
 needs the SQL applied — then a stranger should be shown 83 films.
+
+---
+
+## 110. The database stamps the time of a Snake run: a draft, not applied (1 Jan 2027)
+
+**What is wrong.** When a Snake run is saved, the browser says when it was, and `submit_score` believes
+it: any time from 1 Jan 2024 up to now. Anybody can call that function, signed out included.
+
+- A slow clock files an honest run on the wrong day. It can be missing from Today and This month, and
+  it is on the wrong day in My runs, the feed and the date on a profile.
+- A made-up time wins a tie. The board puts the earlier of two equal scores first.
+- It changes nobody's best score, no trophy, and none of the hourly limits, which count when a run
+  arrived.
+
+§7 has had this open since 26 Aug 2026, for a reason that turned out to be wrong (corrected there).
+
+**What this does.** Two halves, and either can go first.
+
+1. **The site sends no time.** The function already falls back to the database's own when it is not
+   given one. This half needs no SQL and goes live when the pull request is merged. It puts right every
+   honest run from a fresh page.
+2. **The SQL stops believing one.** One function, two small edits: the time is always the database's.
+   This is what closes it for a made-up call and for a tab opened before the change. **It waits for your
+   yes.**
+
+It is `docs/2027-01-01-snake-scores-take-the-servers-time.DRAFT.sql`, with its way back beside it. It
+refuses to run if production's function is not the one it was written from (read 1 Jan 2027), refuses a
+second run, and checks at the end that it left exactly the text that was meant. It changes no table, no
+trigger, no row and nobody's access.
+
+**Stored runs are fine.** Production holds 26 runs that arrived since 27 Aug 2026, and none is dated more
+than 20 seconds before it arrived. Older ones cannot be checked.
+
+Defaults taken, each easy to change:
+
+- **110a. The SQL stays a draft** until you say yes. Until then a made-up call can still choose its day.
+- **110b. Stored runs are left alone.** There is nothing to repair in the ones that can be checked. The
+  other choice would rewrite people's rows for no gain.
+- **110c. The function still accepts a time, and ignores it.** Older tabs send one, and would lose their
+  run if the function had no place for it. Do not tidy it away later.
+- **110d. The date is when the run arrived.** The browser gave the moment of saving, so the difference is
+  the connection. If runs are ever kept and sent later, that will want a second date, one that ranks
+  nothing.
+
+**This does not stop a made-up score.** Anybody can still post a believable one under a name nobody has
+claimed. Only its date stops being theirs to choose.
+
+**Seen on the way, and not changed:**
+
+- **Ratings are the next candidate.** The browser also sends `circuit_ratings.updated_at`, and the feed
+  and a profile's activity are sorted by it. Nothing was found that stops a time in the future there,
+  which would hold a rating at the top of that person's activity. That wants a draft of its own.
+- **The rank beside your best, on the Race tab, is counted on the Survival board.** `fetchMyBestAndRank`
+  in `src/game/leaderboard.ts` asks `fetchRankForScore` without saying which board. One word to fix.
+- **A better run in a round with other people keeps the board's old date.** `finalize_round_rpc` raises
+  the score and leaves `created_at` as it was, so that run can be missing from Today. It may be meant.
+
+**Checked here:** that the site sends no time by either way in, and that a run kept on the device still has
+its date. The function's text before and after, as md5s worked out without a database; the "before" one is
+production's. **Not checked here:** the SQL itself. There is no database on this machine, so the "Run the
+Snake run time checks" step in db guards is what asks it, and nothing about it shows on the live site until
+it is applied.
