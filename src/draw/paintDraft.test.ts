@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import { makeDrafts, memoryBackend } from '../drafts/drafts'
-import { contentSig, EMPTY_SIG, offerFor, packPaintDraft, readPaintDraft } from './paintDraft'
+import {
+  allHere,
+  contentSig,
+  EMPTY_SIG,
+  offerFor,
+  packPaintDraft,
+  readPaintDraft,
+} from './paintDraft'
 import { joinGuides, splitGuides } from './guides'
 import type { PaintSession } from './session'
 import { packForAccount, packKept, readDrawing, type Stroke } from './strokes'
@@ -289,5 +296,174 @@ describe('the room across a reload: offer, bring back, save, and nothing left ov
     await makeDrafts(memoryBackend(rows), ann).write('paint', packPaintDraft(MINION, true))
     const theirs = await makeDrafts(memoryBackend(rows), () => 'bo').read('paint', readPaintDraft)
     expect(offerFor(theirs?.body ?? null, EMPTY_SIG)).toBe(false)
+  })
+})
+
+/** Yours came back with a friend's drawing, so there is nothing in the draft to bring back. */
+describe('a draft that is all on the page already', () => {
+  const mine = stroke({ a: 0.734, w: 0.0213, p: [0.12345, 0.2, 0.30049, 0.4] })
+  const sketch = stroke({ t: 'nib', l: 2 })
+  const draft = (over: Partial<PaintSession> = {}, minion = false) =>
+    readPaintDraft(
+      packPaintDraft(
+        {
+          strokes: [mine],
+          bg: null,
+          hidden: [],
+          layerNames: ['', 'hat', 'plan'],
+          guide: { layers: [2], names: ['plan'], strokes: [sketch] },
+          ...over,
+        },
+        minion,
+      ),
+    )!
+  /** the page, with these lines on it and everything else the draft has */
+  const there = (strokes: Stroke[], over: Partial<Parameters<typeof allHere>[1]> = {}) => ({
+    strokes,
+    bg: null,
+    layerNames: ['', 'hat', 'plan'],
+    guides: [2],
+    ...over,
+  })
+  /** as a friend's page sends them back: by way of packKept, under somebody's names */
+  const sent = (...list: Stroke[]) =>
+    readDrawing(packKept({ v: 1, name: 'x', ratio: 1, bg: null, strokes: list }))!.strokes.map(
+      (k, i) => ({ ...k, id: `ann:${i}` }),
+    )
+
+  it('is one whose lines are all there, its guide sketch too, whatever else is', () => {
+    expect(allHere(draft(), there(sent(stroke({ c: '#123456' }), sketch, mine)))).toBe(true)
+    expect(allHere(draft(), there(sent(mine)))).toBe(false)
+    expect(allHere(draft(), there(sent(sketch)))).toBe(false)
+    expect(allHere(draft(), there([]))).toBe(false)
+  })
+
+  it.each([
+    { t: 'line' },
+    { c: '#123456' },
+    { a: 0.2 },
+    { w: 0.05 },
+    { k: 0 },
+    { e: 0 },
+    { l: 0 },
+    { f: undefined },
+    { x: 'hiss' },
+    { p: [0.12345, 0.2, 0.30049, 0.41] },
+  ] as Partial<Stroke>[])('and not one of them with a different %o', (other) => {
+    expect(allHere(draft(), there(sent(sketch, { ...mine, ...other })))).toBe(false)
+  })
+
+  it('and a minion’s moves are, or are not, like its lines', () => {
+    const strokes = sent(sketch, mine)
+    /* the guide was open and nothing had been chosen in it */
+    expect(allHere(draft({}, true), there(strokes))).toBe(true)
+    for (const [over, other] of [
+      [{ hits: { hat: 'slam' } }, { hits: { hat: 'lunge' } }],
+      [{ acts: { '1': 'wing' } }, { acts: { '2': 'wing' } }],
+      [{ poses: { '2': 'tell' } }, { poses: {} }],
+      [{ spells: { '1': 'bolt' } }, { acts: { '1': 'bolt' } }],
+    ]) {
+      const said = JSON.stringify(over)
+      expect(allHere(draft(over, true), there(strokes)), said).toBe(false)
+      expect(allHere(draft(over), there(strokes, other)), said).toBe(false)
+      expect(allHere(draft(over), there(strokes, over)), said).toBe(true)
+    }
+  })
+
+  /* ⚠️ only the lines and the moves were looked at, so the question went away and said it was all here
+     while the names of a minion's parts were not, and the one copy that had them was written over */
+  it.each([
+    ['a layer’s name', {}, { layerNames: ['', '', 'plan'] }],
+    ['the name of a guide', {}, { layerNames: ['', 'hat', ''] }],
+    ['a layer with a name and nothing on it', { layerNames: ['', 'hat', 'plan', 'tail'] }, {}],
+    ['a guide', {}, { guides: [] }],
+    ['the paper', { bg: '#22c55e' }, {}],
+    ['another paper', { bg: '#22c55e' }, { bg: '#123456' }],
+    ['the speed', { fps: 12 }, { fps: 8 }],
+    ['how long a frame is held', { holds: { '2': 7 } }, { holds: { '2': 3 } }],
+  ] as [string, Partial<PaintSession>, Partial<Parameters<typeof allHere>[1]>][])(
+    'and is not one with %s that the page has not got',
+    (_what, over, page) => {
+      const strokes = sent(sketch, mine)
+      expect(allHere(draft(over), there(strokes, page))).toBe(false)
+      const has = { bg: null, layerNames: ['', 'hat', 'plan'], ...over }
+      expect(allHere(draft(over), there(strokes, has))).toBe(true)
+    },
+  )
+
+  /* ⚠️ a friend picked another paper while you were away, and the question stayed: Bring it back then took
+     the lines they had drawn since off your page and no other */
+  describe('unless it was kept while you were drawing together', () => {
+    const shared = (over: Partial<PaintSession> = {}) =>
+      readPaintDraft(
+        JSON.parse(
+          JSON.stringify(
+            packPaintDraft(
+              {
+                strokes: [mine],
+                guide: { layers: [2], names: ['', '', 'plan'], strokes: [sketch] },
+                hidden: [],
+                layerNames: ['', 'hat', ''],
+                bg: '#22c55e',
+                fps: 12,
+                holds: { '2': 7 },
+                ...over,
+              },
+              false,
+              true,
+            ),
+          ),
+        ),
+      )!
+    const strokes = sent(mine, sketch)
+    /* something else in every place, which is what a friend has picked since */
+    const page = { bg: '#123456', layerNames: ['', 'cap', 'x'], fps: 9, holds: { '2': 3 } }
+
+    it('when another one in its place is your friend’s doing', () => {
+      expect(shared().shared).toBe(true)
+      expect(draft().shared).toBe(false)
+      expect(allHere(shared(), there(strokes, page))).toBe(true)
+      expect(allHere(draft({ bg: '#22c55e' }), there(strokes, page))).toBe(false)
+    })
+
+    /* ⚠️ on, and nobody there to hear: your friend was in another room, or it came back with Undo after a
+       Clear. The question closed, and the names and the paper were on no page */
+    it.each([
+      ['paper', { bg: null }],
+      ['name', { layerNames: ['', '', 'x'] }],
+      ['name, with fewer layers', { layerNames: [''] }],
+      ['guide', { guides: [] }],
+      ['speed', { fps: 8 }],
+      ['hold', { holds: {} }],
+    ])('but nothing there in the place of a %s is not', (_what, over) => {
+      expect(allHere(shared(), there(strokes, { ...page, ...over }))).toBe(false)
+    })
+
+    it.each([
+      { hits: { hat: 'slam' } },
+      { acts: { '1': 'wing' } },
+      { poses: { '2': 'tell' } },
+      { spells: { '1': 'bolt' } },
+    ])('nor is a move, which is never said: %o', (over) => {
+      const other = Object.fromEntries(
+        Object.entries(over).map(([k, v]) => [k, { ...v, '9': 'x' }]),
+      )
+      expect(allHere(shared(over), there(strokes, page))).toBe(false)
+      expect(allHere(shared(over), there(strokes, { ...page, ...other }))).toBe(true)
+    })
+
+    it('nor is a line that is not there', () => {
+      expect(allHere(shared(), there(sent(mine), page))).toBe(false)
+    })
+  })
+
+  it('and what the page has besides does not matter', () => {
+    const more = {
+      bg: '#123456',
+      layerNames: ['body', 'hat', 'plan', 'x'],
+      fps: 12,
+      guides: [2, 3],
+    }
+    expect(allHere(draft(), there(sent(sketch, mine), more))).toBe(true)
   })
 })

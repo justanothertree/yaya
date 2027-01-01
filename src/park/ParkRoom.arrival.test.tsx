@@ -388,3 +388,23 @@ describe('a door in the park', () => {
     ])
   })
 })
+
+/* ⚠️ twice, because on the canvas the second press is at an address the bar already holds, which a
+   plain link takes for no press at all; and Paint, open beside this, starts the errand only from a
+   press it is told of (OPEN-DECISIONS §103) */
+describe('🗺 Draw one, in the shared park', () => {
+  it('is a press the site hears, wherever the bar already is', async () => {
+    await atGate('#games?play=park')
+    fireEvent.click(walkIn())
+    await settle()
+    const { whenFollowed } = await import('../nav/followHere')
+    const went: string[] = []
+    const stop = whenFollowed((s) => went.push(s + ' at ' + window.location.hash))
+    for (let i = 0; i < 2; i++) {
+      fireEvent.click(screen.getByRole('link', { name: '🗺 Draw one' }))
+      await settle()
+    }
+    stop()
+    expect(went).toEqual(['paint at #paint?make=map', 'paint at #paint?make=map'])
+  })
+})

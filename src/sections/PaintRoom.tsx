@@ -15,6 +15,7 @@ import { makeAutosave, whenKept, type Draft } from '../drafts/drafts'
 import {
   contentSig,
   EMPTY_SIG,
+  allHere,
   offerFor,
   packPaintDraft,
   readPaintDraft,
@@ -99,7 +100,9 @@ import {
   endAfter,
   followed,
   freshIds,
+  isMine,
   nextId,
+  ontoTheirs,
   standsOn,
   stepTo,
   takenBack,
@@ -124,6 +127,8 @@ import { keptNoteMs, madeNote, stampNext, type Note } from '../pets/madeNote'
 import { PaintNote, StampDoor } from '../pets/PaintNote'
 import { subscribeWins, winsWith } from '../park/records'
 import { backIfSent, type Errand } from '../pets/errand'
+import { comeIntoView, whenShown } from '../nav/comeIntoView'
+import { whenFollowed } from '../nav/followHere'
 import { errandEnds, MINIONS_AT } from '../nav/places'
 import {
   PART_DOES,
@@ -745,7 +750,7 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
    * ⚠️ FOR ONE OPENING. The maker is mounted fresh each time and reads this once, so left set it
    * would choose the same picture the next time somebody pressed 🗺 Make a map for a different
    * reason. It is forgotten as soon as the maker is closed, here rather than in the close button,
-   * so every way of closing it — that button, an errand's way back — forgets it the same.
+   * so every way of closing it — that button, or an errand to make a minion — forgets it the same.
    */
   const [stampFirst, setStampFirst] = useState<string | null>(null)
   if (!making && stampFirst) setStampFirst(null)
@@ -949,8 +954,14 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
   useEffect(() => drawParty.start(), [])
   useEffect(() => {
     drawParty.setHandler((s) => {
-      landed({ strokes: [...stackRef.current.strokes, s] })
-      setStrokes((prev) => [...prev, s])
+      /* ⚠️ in its place when it is here already, and never twice. A page put back over this one can have
+         lost the names of your lines, and its Undo then says every one of them again */
+      const put = (list: Stroke[]) =>
+        s.id && list.some((k) => k.id === s.id)
+          ? list.map((k) => (k.id === s.id ? s : k))
+          : [...list, s]
+      landed({ strokes: put(stackRef.current.strokes) })
+      setStrokes(put)
     })
     /* ⚠️ by name, not by position: their array is not ours and never was */
     drawParty.setUndoHandler((id) => {
@@ -983,54 +994,127 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
       if (f === null) setReelEnd(0)
       setFps(n)
     })
-    drawParty.setPictureHandler(({ packed, ids, hidden: theirHidden }) => {
+    drawParty.setPictureHandler(({ packed, ids, hidden: theirHidden, since, framed, speed }) => {
       const d = readDrawing(packed)
       if (!d) return
-      /* ⚠️ Only onto a blank page, checked again HERE and not only where we asked. The
-         ask and the answer are seconds apart and you may well have started drawing in between —
-         and the rule is that joining never destroys your own work.
+      /* ⚠️ Only onto a page with nothing of yours on it, checked again HERE and not only where we
+         asked. The ask and the answer are seconds apart and you may well have started drawing in
+         between — and the rule is that joining never destroys your own work. Lines a friend finished
+         in that time are not yours (`since`), and the picture goes under them.
 
          ⚠️ Read from the ref, not inside a setStrokes updater. An updater has to be pure:
-         React is free to run it twice, and the four setters this needs alongside it would then
-         fire twice for one message. drawingRef is written on every render, so it is the current
-         picture at the moment the message lands.
+         React is free to run it twice, and the setters this needs alongside it would then fire
+         twice for one message. And from stackRef, which a friend's line is in the moment it lands
+         and not a render later.
 
          ⚠️ AND IT ASKS THE PAGE, NOT THE PICTURE. A page with only a guide sketch on it is an
          empty DRAWING, so asking drawingRef would call it blank and put a friend's picture over
          the sketch somebody had just made to draw it from. */
-      if (pageRef.current.strokes.length) return
+      const there = stackRef.current.strokes
+      if (there.some((k) => !k.id || !since.has(k.id))) return
       setBg(d.bg)
-      mark('opening that picture')
       setSel([])
       const page = joinGuides(d)
-      if (page.names.length) setLayerNames(page.names)
+      setLayerNames(page.names)
       setGuides(page.guides)
       setHolds(d.holds ?? {})
       setReelEnd(0)
+      /* ⚠️ with its speed, its frames' names and its moves, as openArt has them. Without the speed, the
+         first press of Frames here set everybody's back to 8 */
+      const fps = speed ?? d.fps
+      if (fps) setFps(fps)
+      setPoses(d.poses ?? {})
+      setHits(d.hits ?? {})
+      setActs(d.acts ?? {})
+      setSpells(d.spells ?? {})
+      /* ⚠️ never on a layer this page has not got: the next line would make it, for both of you. Nor on
+         one that is switched off or a guide, when there is another: what you drew on the first was on
+         neither screen, and on the second it was left out of what either of you kept */
+      const top = layerCount({ strokes: page.strokes, layers: page.names } as Drawing) - 1
+      const was = Math.max(0, Math.min(stackRef.current.layer, top))
+      const far = (l: number) => Math.abs(l - was)
+      const on =
+        Array.from({ length: top + 1 }, (_, l) => l)
+          .filter((l) => !theirHidden.includes(l) && !page.guides.includes(l))
+          .sort((a, b) => far(a) - far(b))[0] ?? was
+      setLayer(on)
+      /* and a line you are half way through, which has had its layer and its frame since it was begun */
+      if (live.current) {
+        live.current.l = on
+        if (!framed && live.current.f !== undefined) live.current.f = 0
+      }
+      /* ⚠️ A GUIDE WAITING FOR A BODY WOULD TAKE THEIRS FOR IT, and call it that on their page too. So it
+         asks, as it does of a picture that is on the page before the guide is: see petAsk. And of a page
+         with only a sketch of theirs on it, which that does not. Nothing is asked about a page with nothing
+         drawn on it: the body is still to come */
+      if (rigNow.current.guide.step && !page.strokes.length && !there.length) {
+        setPetStep({ phase: 'body', layer: on })
+      } else if (rigNow.current.guide.step) {
+        askTakesFocus.current = !!guideRef.current?.contains(document.activeElement)
+        setPetStep(null)
+        setPetAsk(true)
+      }
       const fresh = freshIds()
       setIds(fresh)
-      /* ⚠️ and at its beginning — see the same line in openArt */
-      setFrame((f) => (f === null ? null : 0))
+      /* ⚠️ and at its beginning — see the same line in openArt. Not when you or a friend has said which
+         frame to be on, which is where everybody is who was there to hear it */
+      if (!framed) setFrame((f) => (f === null ? null : 0))
       // which layers are switched off is part of the shared view, not of the saved picture
       setHidden(theirHidden)
       /* the names let a later "take back the one I called this" find the right stroke — see the
          rename in draw.ts. A stroke with no name simply cannot be undone from afar. They come in
          the order joinGuides puts a page in, which is the order they were sent in below. */
-      const list = page.strokes.map((k, i) => (ids[i] ? { ...k, id: ids[i] } : k))
+      const list = [
+        ...page.strokes.map((k, i) => (ids[i] ? { ...k, id: ids[i] } : k)),
+        ...there.filter((k) => !ids.includes(k.id)),
+      ]
       setStrokes(list)
       const { names, guides } = page
-      landed({ strokes: list, guides, holds: d.holds ?? {}, hidden: theirHidden, ids: fresh })
-      if (names.length) landed({ names })
+      landed({
+        strokes: list,
+        names,
+        guides,
+        layer: on,
+        holds: d.holds ?? {},
+        poses: d.poses ?? {},
+        hidden: theirHidden,
+        ids: fresh,
+      })
+      /* ⚠️ AND NO STEP IS FILED, because it is not something you did: one press of Undo by somebody who
+         had drawn nothing emptied their page. What you did before it is still yours to put back, and
+         goes onto this page: see ontoTheirs. Clear's step gives up its rig, which is keyed by the
+         numbers of layers that are theirs now. */
+      const now = stackRef.current
+      /* one name for a line however many steps it is in */
+      const given = new Map<Stroke, Stroke>()
+      const named = (k: Stroke) => {
+        if (k.id) return k
+        const as = given.get(k) ?? { ...k, id: drawParty.mark() }
+        given.set(k, as)
+        return as
+      }
+      const onto = (steps: Step[]) =>
+        ontoTheirs(steps as Kept[], now, named).map((s) => ({ ...s, bg: d.bg, rig: undefined }))
+      setPast(onto)
+      setFuture(onto)
     })
     /* null while your own page is blank: "I have nothing" and "I have an empty page" are the
        same answer, and it keeps two blank arrivals from sending each other nothing at length */
     drawParty.setPictureSource(() => {
       const d = drawingRef.current
-      if (!pageRef.current.strokes.length && !d.bg) return null
+      const { strokes: all, names, guides = [] } = stackRef.current
+      if (!all.length && !d.bg && !guides.length && names.length < 2 && !names[0]) return null
       /* ⚠️ with the guide layers, and marked as guides: a friend drawing with you sees your sketch,
          and their copy leaves it out of what they save exactly as yours does */
-      const all = [...d.strokes, ...(d.guide?.strokes ?? [])]
-      return { packed: packKept(d), ids: all.map((k) => k.id), hidden }
+      const sent = [...d.strokes, ...(d.guide?.strokes ?? [])]
+      return {
+        /* ⚠️ the speed again, because a page with nothing on a frame yet is packed without it */
+        packed: { ...packKept(d), fp: d.fps },
+        ids: sent.map((k) => k.id),
+        /* ⚠️ from the ref: this is the first render's function for as long as the room is open */
+        hidden: stackRef.current.hidden,
+        bg: d.bg,
+      }
     })
     return () => {
       drawParty.setHandler(null)
@@ -1048,21 +1132,7 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
   /* ⚠️ re-applied on arrival, for the same reason as the instrument room: leaving turns sharing
      off, so a preference that was only read once would stop being true the moment you wandered */
   useEffect(() => {
-    const apply = () => {
-      const on = together.getState().on
-      const was = drawParty.getState().on
-      drawParty.setOn(on)
-      /**
-       * ⚠️ ASK THE MOMENT SHARING COMES ON, because that is the only moment anybody knows
-       * you have just arrived. Strokes travel forward from when you started listening, so without
-       * this you sit in front of a blank page while everyone else looks at a drawing — two
-       * pictures, no sign of it, and every stroke afterwards widening the gap.
-       *
-       * Nothing is asked for if you already have something: you are not joining their picture,
-       * you are bringing your own. See catchUp.
-       */
-      if (on && !was) drawParty.catchUp()
-    }
+    const apply = () => drawParty.setOn(together.getState().on)
     apply()
     return together.subscribe(apply)
   }, [])
@@ -2203,16 +2273,27 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
   }
 
   /**
-   * What the address bar asked this room to OPEN, once, on the way in.
+   * What the address bar asked this room to OPEN: on the way in, and again each time somebody
+   * presses a link that asks.
    *
    * ⚠️ BECAUSE "GO TO PAINT AND THEN PRESS THE BUTTON" IS THE JOURNEY BEING SHORTENED. The games
    * room's Minions page offers Make a minion and Make a map, and a link that only reaches the
    * page leaves you looking for the control — which is most of what was wrong with having these
    * spread over three tabs in the first place.
    *
-   * ⚠️ AN ENTRANCE, NOT A MIRROR, which is the rule GamesRoom's own hash reader states: read
-   * once and never written back, so the room never edits the address bar from under you. The
-   * empty dependency list is the whole of that promise.
+   * ⚠️ AN ENTRANCE, NOT A MIRROR, which is the rule GamesRoom's own hash reader states: never
+   * written back, so the room never edits the address bar from under you.
+   *
+   * ⚠️ AND ON THE CANVAS THE ROOM IS OFTEN OPEN ALREADY, so "Make a minion" pressed in the Games
+   * window only brought Paint to the front (OPEN-DECISIONS §103). It hears PRESSES, and never a
+   * hashchange: after Save minion the step before is the finished errand, so Back lands on it with the
+   * creature still on the page, and a hashchange cannot tell that from somebody asking. Nor is the
+   * press that opens Paint heard twice, because it is sent before the room is there.
+   *
+   * ⚠️ STARTED FROM AN EFFECT ON `sent`, NOT FROM THE LISTENER, the way `wayBack` is below. App moves
+   * the keyboard to the page when the room changes (its effect on `active`), which is this same
+   * commit, and a question opened in it lost the keyboard to that. From here it opens in the next one.
+   * A new object each time, so the same link pressed twice is two presses.
    */
   /**
    * ⚠️ AND WHETHER THERE IS A WAY BACK, which is the other half of the errand. Arriving here from
@@ -2223,28 +2304,51 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
    *
    * ⚠️ ONLY WHEN THEY CAME TO MAKE SOMETHING. Somebody who opened Paint to draw a picture has not
    * asked to be sent to the games room when they are done, and sending them would be worse than
-   * the walk. The outward journey is what earns the return one, which is why this is a ref set on
-   * arrival rather than a setting.
+   * the walk. The outward journey is what earns the return one, which is why this is a ref set by
+   * the link that sent them rather than a setting. Closing the guide does not end it.
    *
    * ⚠️ AND SOMEBODY A GAME SENT GOES BACK TO THAT GAME, with the friend's scrap or park they were
    * on their way to still in the address. `errandTo` is read with the errand, because the bar may
-   * say anything by the time it is finished — see errandEnds.
+   * say anything by the time it is finished — see errandEnds. The newest press wins. A map's button
+   * says Minions, so a map always ends there.
    */
   const errand = useRef<Errand | null>(null)
   const errandTo = useRef<`#${string}`>(MINIONS_AT)
+  /* the one part of it that is drawn: what the map maker's button says it will do */
+  const [mapErrand, setMapErrand] = useState(false)
+  const [sent, setSent] = useState<{ by: string } | null>(null)
+  /* the guide or its question, already open when an errand arrives: brought into view once more */
+  const [again, setAgain] = useState<object | null>(null)
+  useEffect(
+    () =>
+      whenFollowed((to) => {
+        if (to === 'paint') setSent({ by: window.location.hash })
+      }),
+    [],
+  )
   useEffect(() => {
-    const q = new URLSearchParams(window.location.hash.split('?')[1] ?? '')
-    const make = q.get('make')
-    if (make === 'map') {
-      errand.current = 'map'
-      setMaking(true)
-    } else if (make === 'minion') {
-      errand.current = 'minion'
-      errandTo.current = errandEnds(window.location.hash)
-      startPetWizard()
-    }
+    const by = sent?.by ?? window.location.hash
+    const make = new URLSearchParams(by.split('?')[1] ?? '').get('make')
+    if (make !== 'map' && make !== 'minion') return
+    errand.current = make
+    errandTo.current = make === 'minion' ? errandEnds(by) : MINIONS_AT
+    setMapErrand(make === 'map')
+    /* whatever has the room or lies over the guide steps aside, as it does for 〰 Morph. An unsaved
+       map goes the way ✕ Close sends it: a draft on this device, offered when the maker next opens */
+    setMorphing(null)
+    setTrying(false)
+    setSaving(null)
+    setMaking(make === 'map')
+    if (make === 'map') return
+    setToolsHidden(false)
+    if (!guideUp) return startPetWizard()
+    /* ⚠️ NOT startPetWizard OVER A GUIDE THAT IS OPEN: it would put the question on top of it. The step
+       stays as it is, and the question gets the keyboard back — owed only while the question is up, or
+       the next Undo to bring it back would pay it */
+    askTakesFocus.current = petAsk
+    setAgain({})
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
+  }, [sent])
 
   /**
    * ⚠️ THE WIZARD COMES TO YOU WHEN IT OPENS, because on a wide screen it is no longer the first
@@ -2256,13 +2360,29 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
      for both, since only one of them is ever on the page; answering "Keep drawing" swaps the short
      box for the tall one, so the guide is brought into view again when it replaces the question.
      On a phone the pinned Save bar and the nav cover the bottom of the screen, and the stylesheet
-     gives both boxes a scroll margin so `nearest` stops above them — see .paint-pet-guide. */
+     gives both boxes a scroll margin so `nearest` stops above them — see .paint-pet-guide.
+     ⚠️ On the canvas only Paint's own window may scroll, and a minimised one is waited for: see
+     comeIntoView and whenShown. */
   const guideRef = useRef<HTMLDivElement>(null)
   const wizardOn = !!petStep
   useEffect(() => {
-    if (!wizardOn && !petAsk) return
-    guideRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
-  }, [wizardOn, petAsk])
+    const box = guideRef.current
+    if (!box || (!wizardOn && !petAsk)) return
+    return whenShown(box, () => {
+      if (inWindow) comeIntoView(box)
+      else box.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+    })
+  }, [wizardOn, petAsk, again, inWindow])
+
+  /* ⚠️ AND A MAP'S ERRAND COMES IN AT THE TOP OF THE MAP MAKER. On the canvas this window is where the
+     last press left it, which after a minion is down at the guide: the field in view, and the way
+     back, the name and Keep all above it. Nowhere else, because the page App opens starts at its top. */
+  const mapTop = useRef<HTMLButtonElement>(null)
+  useEffect(() => {
+    const top = mapTop.current
+    if (!top || !mapErrand || !inWindow) return
+    return whenShown(top, () => comeIntoView(top))
+  }, [sent, making, mapErrand, inWindow])
 
   /**
    * ⚠️ THE QUESTION TAKES THE KEYBOARD, AND GIVES IT BACK. The guide never needed this, because
@@ -2283,8 +2403,8 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
    * ⚠️ ONLY FOR SOMEBODY WHO ASKED FOR THE GUIDE — the button, or the address that stands for it
    * (#paint?make=minion). Undo can bring the question back as well (see restore), and Undo is the
    * button pressed again and again: taking the focus off it would turn the second press into
-   * nothing. `askTakesFocus` is set by startPetWizard, which both of the first two go through,
-   * and spent here.
+   * nothing. `askTakesFocus` is set by startPetWizard, which both of the first two go through, and
+   * by an errand that finds the question up already (`again`), and spent here.
    *
    * ⚠️ AND IT GOES BACK ONLY WHEN IT WENT WITH THE BOX. ✕ Clear answers the question too, and so
    * can a friend's Clear; somebody who pressed Clear, or is typing a name somewhere else, keeps
@@ -2298,16 +2418,16 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
   useEffect(() => {
     if (petAsk) {
       askWasUp.current = true
-      if (askTakesFocus.current) guideRef.current?.focus({ preventScroll: true })
+      const box = askTakesFocus.current ? guideRef.current : null
       askTakesFocus.current = false
-      return
+      return box ? whenShown(box, () => box.focus({ preventScroll: true })) : undefined
     }
     if (!askWasUp.current) return
     askWasUp.current = false
     const at = document.activeElement
     if (!at || at === document.body || !at.isConnected)
       minionOpener.current?.focus({ preventScroll: true })
-  }, [petAsk])
+  }, [petAsk, again])
 
   /**
    * Back to the games room, once, if that is where the errand started — see errand.ts.
@@ -2324,7 +2444,7 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
    */
   const [wayBack, setWayBack] = useState<{ from: Errand } | null>(null)
   useEffect(() => {
-    if (wayBack) backIfSent(errand, wayBack.from, errandTo.current)
+    if (wayBack && backIfSent(errand, wayBack.from, errandTo.current)) setMapErrand(false)
   }, [wayBack])
   const goBackIfSent = (from: Errand) => setWayBack({ from })
 
@@ -2420,13 +2540,14 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
      line on a guide layer is not a body and not a part, so the step goes on waiting for one */
   useEffect(() => {
     if (!petStep) return
-    if (petStep.phase === 'body' && split.strokes.some((k) => (k.l ?? 0) === petStep.layer)) {
-      nameLayerIfBlank(petStep.layer, 'body')
-      setPetStep({ phase: 'pick' })
-    }
-    if (petStep.phase === 'draw' && split.strokes.some((k) => (k.l ?? 0) === petStep.layer)) {
-      setPetStep({ phase: 'pick' })
-    }
+    if (petStep.phase === 'pick') return
+    /* ⚠️ and while a friend's drawing is on its way, a line of theirs is that drawing and not a part */
+    const here = split.strokes.some(
+      (k) => (k.l ?? 0) === petStep.layer && (isMine(k) || !drawParty.waiting()),
+    )
+    if (!here) return
+    if (petStep.phase === 'body') nameLayerIfBlank(petStep.layer, 'body')
+    setPetStep({ phase: 'pick' })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [split, petStep])
 
@@ -2529,6 +2650,11 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
     ),
   )
   const [offer, setOffer] = useState<Draft<PaintDraft> | null>(null)
+  /* for startFresh, which has a question of its own up while this one can go */
+  const offerNow = useRef(offer)
+  offerNow.current = offer
+  const offerRef = useRef<HTMLDivElement>(null)
+  const togetherRef = useRef<HTMLButtonElement>(null)
   useEffect(() => {
     let live = true
     autosave.pause()
@@ -2541,12 +2667,52 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
       live = false
     }
   }, [autosave])
+  /* ⚠️ NOT OVER A DRAWING THAT HAS IT. Coming back after a reload to one you were making with a friend,
+     your lines came with theirs and the question stayed up. Bring it back then took the friend's newer
+     lines off your page and no other. Its name and the guide are not in what a friend sends, so those
+     are brought back here: see bringBack. */
+  useEffect(() => {
+    if (!party.on || !offer) return
+    const { session, minion } = offer.body
+    const page = { strokes, bg, layerNames, guides, fps, holds, hits, acts, poses, spells }
+    if (!allHere(offer.body, page)) return
+    /* or the next Tab is from the top of the page */
+    if (offerRef.current?.contains(document.activeElement))
+      togetherRef.current?.focus({ preventScroll: true })
+    setOffer(null)
+    setDocName((name) => name || (session.name ?? ''))
+    /* ⚠️ a friend's drawing is not your body until you say so: see petAsk */
+    if (minion && !petAsk) {
+      if (strokes.some(isMine)) setPetStep((step) => step ?? { phase: 'pick' })
+      else if (!petStep) setPetAsk(true)
+    }
+    say(`Your unsaved ${minion ? 'minion' : 'drawing'} is already here.`)
+    autosave.resume()
+  }, [
+    party.on,
+    offer,
+    strokes,
+    bg,
+    layerNames,
+    guides,
+    fps,
+    holds,
+    hits,
+    acts,
+    poses,
+    spells,
+    petStep,
+    petAsk,
+    autosave,
+  ])
   /* ⚠️ paintSession.restore() is the session the keep effect above wrote in this same commit —
      effects run in the order they are declared — so the draft and the in-memory copy are one
      object and cannot disagree about what the picture is */
   useEffect(() => {
     const now = paintSession.restore()
-    autosave.change(unsaved && now ? packPaintDraft(now, wizardOn) : null)
+    /* not redone when it is turned on or off: it is about the last thing that was done to the page */
+    const { on } = drawParty.getState()
+    autosave.change(unsaved && now ? packPaintDraft(now, wizardOn, on) : null)
   }, [autosave, unsaved, sig, hidden, shapeAr, docName, wizardOn])
   /* the sync gave the kept copy another name: what is open here is that one, and so is what is
      being offered back (library/renamed.ts) */
@@ -2643,7 +2809,9 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
       yes: 'Throw it away',
       no: 'Keep it',
     })
-    if (!sure) return
+    /* ⚠️ or there is nothing left to throw away: a friend's drawing came with all of it, and what is
+       saved by now is the page the two of you are on */
+    if (!sure || !offerNow.current) return
     setOffer(null)
     void drafts.drop('paint').then(() => autosave.resume())
   }
@@ -6737,11 +6905,12 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
                what pressing does, so the name stays "Draw together" and pressed says whether —
                the ◉ / ◎ is a marker for the eye */
             aria-pressed={party.on}
+            ref={togetherRef}
             onClick={() => drawParty.setOn(!party.on)}
             title={
               party.on
                 ? 'Stop sending your strokes to the call'
-                : 'Draw together — finished strokes go to everyone in the call'
+                : 'Draw together — finished strokes go to everyone in the call, and a blank page gets their drawing'
             }
           >
             <span aria-hidden>{party.on ? '◉' : '◎'}</span> Draw together
@@ -6865,15 +7034,17 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
         <>
           {/* ⚠️ CLOSING IS FINISHING, so an errand that started in the minions room ends back
               there — see goBackIfSent. A map is made to be walked, and the place you walk it is
-              exactly the room the button was pressed in. */}
+              exactly the room the button was pressed in. On the canvas the maker stays open in this
+              window after that, and the button closes it again. */}
           <button
+            ref={mapTop}
             className="btn is-on paint-map-close"
             onClick={() => {
               if (errand.current === 'map') goBackIfSent('map')
               else setMaking(false)
             }}
           >
-            {errand.current === 'map' ? '✓ Done — back to Minions' : '✕ Close the map maker'}
+            {mapErrand ? '✓ Done — back to Minions' : '✕ Close the map maker'}
           </button>
           <MapMaker stamp={stampFirst} />
         </>
@@ -6942,7 +7113,7 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
          * Covering only the paper leaves every other control where it was.
          */}
         {offer && (
-          <div className="paint-offer" role="group" aria-label="Unsaved work">
+          <div className="paint-offer" role="group" aria-label="Unsaved work" ref={offerRef}>
             <ArtThumb
               art={{
                 v: 1,

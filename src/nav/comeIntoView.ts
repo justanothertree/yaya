@@ -20,8 +20,44 @@
  * ⚠️ ONLY ON A DOOR A PRESS HAS JUST DRAWN — "a page must not scroll itself because something
  * failed to load" (ChatList again). A ref is called when its element is mounted, and for these
  * doors that is the commit that answers the save; one function for the life of the page, so a
- * door that is merely drawn again is not brought anywhere twice.
+ * door that is merely drawn again is not brought anywhere twice. Paint's minion guide is the other
+ * thing brought here, and the top of its map maker, on the canvas and from effects of their own
+ * (PaintRoom's guideRef and mapTop).
+ *
+ * ⚠️ IN A CANVAS WINDOW, ONLY THAT WINDOW SCROLLS. The browser scrolls every box round the door that
+ * can be, and the plane the windows lie on is one that no hand can scroll back: every title bar went
+ * off the top of it, where neither Tile nor Fit all reached them (measured in the Lab, 25 Dec 2026).
+ * So everything outside the window is put back where it was.
  */
 export function comeIntoView(door: Element | null): void {
-  door?.scrollIntoView({ block: 'nearest' })
+  if (!door) return
+  const behind: [Element, number, number][] = []
+  for (let e = door.closest('.cz-body')?.parentElement; e; e = e.parentElement)
+    behind.push([e, e.scrollTop, e.scrollLeft])
+  door.scrollIntoView({ block: 'nearest' })
+  for (const [e, top, left] of behind) {
+    e.scrollTop = top
+    e.scrollLeft = left
+  }
+}
+
+/**
+ * `then`, once `el` can be seen: now, or as soon as the browser gives it a size. Returns the way to
+ * stop waiting.
+ *
+ * ⚠️ A MINIMISED CANVAS WINDOW IS PUT BACK A MOMENT AFTER THE PRESS THAT ASKED FOR IT, and until then a
+ * scroll to anything in it, or a focus on it, does nothing and says nothing.
+ */
+export function whenShown(el: Element, then: () => void): () => void {
+  /* no options: see CLAUDE.md §2. A browser too old to have it counts as seeing it */
+  if (el.checkVisibility?.() !== false) {
+    then()
+    return () => {}
+  }
+  const seen = new ResizeObserver(() => {
+    seen.disconnect()
+    then()
+  })
+  seen.observe(el)
+  return () => seen.disconnect()
 }

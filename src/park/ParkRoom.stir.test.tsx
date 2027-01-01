@@ -106,10 +106,10 @@ const stamp = (px: number, py: number, wide: number, over: Partial<Piece> = {}):
   top: 0,
   ...over,
 })
-const picture = (name: string, c: string): Drawing => ({
+const picture = (name: string, c: string, ratio = 1): Drawing => ({
   v: 1,
   name,
-  ratio: 1,
+  ratio,
   bg: null,
   strokes: [{ t: 'brush', c, a: 0.8, w: 0.03, p: [0.2, 0.3, 0.7, 0.9] }],
 })
@@ -268,6 +268,85 @@ describe('a stamped map, drawn', () => {
     })
     /* two stamps over twenty-five frames, and neither was ever drawn the same way twice */
     expect(leans.size).toBe(50)
+  })
+
+  /**
+   * ⚠️ THE SHAPE OF THE PICTURE, WHICH NOTHING ELSE IN THIS FILE COULD SEE. Every other picture here
+   * is as tall as it is wide, and the park used to draw them all so. A tree 120 across and 0.4 as
+   * wide as it is tall is 300 tall; a fence 300 across and three times as wide as it is tall is 100.
+   */
+  const SHAPED: MapDoc = {
+    ...MEADOW,
+    palette: [picture('oak', '#2e7d32', 0.4), picture('fence', '#6d4c41', 3)],
+    pieces: [stamp(1000, 400, 120), stamp(500, 700, 300, { art: 1 })],
+  }
+  const OAK = { x: 1000, y: 400, w: 120, h: 300 }
+  const FENCE = { x: 500, y: 700, w: 300, h: 100 }
+
+  it('each in the shape it was drawn, and leaning about the foot of that shape', async () => {
+    await arrive(SHAPED)
+    let most = 0
+    await run(1760, () => {
+      const drawn = stamps()
+      expect(drawn).toHaveLength(2)
+      ;[OAK, FENCE].forEach((s, i) => {
+        near(drawn[i].box, [-s.w / 2, -s.h, s.w, s.h])
+        /* its foot is the middle of the bottom of the picture, and stays there */
+        near([drawn[i].m[4], drawn[i].m[5]], [s.x, s.y + s.h / 2])
+      })
+      most = Math.max(most, Math.abs(drawn[0].m[2]) * OAK.h)
+    })
+    /* and how far it leans is limited by how tall it is drawn: 0.07 of a creature is 6.16px */
+    expect(most).toBeLessThan(6.17)
+    expect(most).toBeGreaterThan(6)
+  })
+
+  it('and the same shapes, plainly, with less motion asked for', async () => {
+    localStorage.setItem('reduce_motion_v1', '1')
+    await arrive(SHAPED)
+    const drawn = stamps()
+    expect(drawn).toHaveLength(2)
+    ;[OAK, FENCE].forEach((s, i) => {
+      expect(drawn[i].plain).toBe(true)
+      near(drawn[i].box, [s.x - s.w / 2, s.y - s.h / 2, s.w, s.h])
+    })
+  })
+
+  /* ⚠️ A SHADOW LIES ON THE GRASS. Under a square stamp it is 0.72 of it across and a third of that
+     deep, just above the foot; scaled by the height, the one under a tall tree was a ball. */
+  it('and the shadow under one you can stand on is flat, and by its foot', async () => {
+    await arrive({
+      ...SHAPED,
+      pieces: [stamp(1000, 400, 120, { top: 0.3 }), stamp(500, 700, 300, { art: 1, top: 0.3 })],
+    })
+    const [oak, fence] = lastPass('park-scenery')
+      .filter((c) => c[0] === 'ellipse')
+      .map((c) => c.slice(1, 5) as number[])
+    /* across, down, and its two radii: 120 wide with its foot at 550, and 100 tall with it at 750 */
+    near(oak, [1000, 550 - 19.2, 43.2, 14.4])
+    near(fence, [500, 750 - 16, 108, 12])
+  })
+
+  /* off the screen means its own picture is off the screen, and not the square it used to be in */
+  it('and each is dropped when its own edge has left the screen, and not before', async () => {
+    const at = async (ratio: number, wide: number, y: number) => {
+      await arrive({
+        ...MEADOW,
+        palette: [picture('thing', '#2e7d32', ratio)],
+        pieces: [stamp(1000, y, wide)],
+      })
+      const n = stamps().length
+      cleanup()
+      vi.resetModules()
+      localStorage.clear()
+      return n
+    }
+    /* 300 tall with its middle off the top, its foot 10px on and then 10px off */
+    expect(await at(0.4, 120, -140)).toBe(1)
+    expect(await at(0.4, 120, -160)).toBe(0)
+    /* 100 tall, the same: a square as wide as it is would still have been 90px on */
+    expect(await at(3, 300, -40)).toBe(1)
+    expect(await at(3, 300, -60)).toBe(0)
   })
 
   it('rocks the one your swing reaches, sheds bits off it, and settles', async () => {

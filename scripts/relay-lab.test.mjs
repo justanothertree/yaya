@@ -278,10 +278,14 @@ describe('the door when Supabase is slow or has trouble', () => {
     delay.set('user w-slow', VOUCH_MS + 500)
     const room = table()
     const silent = await arrive(room)
+    /* listened for from here: on a busy machine the timer can fire while the next one arrives */
+    const code = new Promise((r) => silent.ws.once('close', r))
     const slow = await arrive(room, 'w-slow')
     const t0 = Date.now()
     expect(await closed(silent)).toBe(true)
     expect(silent.inbox).toEqual([refused('members-only')])
+    /* the relay's own close, which relay-smoke can only see where no proxy swallows it */
+    expect(await code).toBe(1008)
     /* the timer has fired for both; the one still being checked is open, and then let in */
     expect(slow.ws.readyState).toBe(WebSocket.OPEN)
     expect(await has(slow, 'labin')).toBe(true)
