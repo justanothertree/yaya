@@ -25255,3 +25255,33 @@ button.chron-runnote-n {
   flex-direction: column;
   gap: 0.6rem;
 }
+
+/* ── what the sync gave another name — see components/RenamedNote.tsx ────────────────────────
+   Below the nav, where the game's toast sits, and under the phone's menu as well as what the nav
+   opens: that toast goes by itself and this waits. The lines scroll and the button does not, because
+   a whole library can step aside at once. */
+.renamed-note {
+  position: fixed;
+  top: calc(var(--nav-h, 54px) + 8px);
+  right: 12px;
+  z-index: 59;
+  width: min(22rem, calc(100vw - 24px));
+  pointer-events: none;
+}
+.renamed-note .card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.6rem;
+  /* a card is see-through, and this one lies over buttons */
+  background: var(--panel);
+  pointer-events: auto;
+}
+.renamed-list {
+  max-height: 40vh;
+  overflow-y: auto;
+}
+.renamed-list p {
+  margin: 0 0 0.4rem;
+  overflow-wrap: anywhere;
+}

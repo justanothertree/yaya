@@ -169,6 +169,15 @@ export function recordWin(name: string, secs: number, fell: number): { win: Win;
   return { win, best: better }
 }
 
+const unmerged = { beat: false, fought: false }
+/**
+ * Did the last merge find something to add and nowhere to write it?
+ *
+ * ⚠️ BECAUSE 0 MEANT TWO THINGS. "Nothing here changed" is also what a full disk answers, and the
+ * sync then sent this browser's half back over the account's whole record.
+ */
+export const mergeMissed = (): boolean => unmerged.beat || unmerged.fought
+
 /**
  * ⚠️ THE MERGE IS THE CONTRACT, and it is the reason these took a second step to reach the
  * account. library/cloud.ts was add-only and keyed by name — "if it is here already, skip it" —
@@ -186,6 +195,7 @@ export function recordWin(name: string, secs: number, fell: number): { win: Win;
  *          which is what the sync counts and what a restore summary should be honest about.
  */
 export function mergeWins(v: unknown): number {
+  unmerged.beat = false
   if (!Array.isArray(v)) return 0
   const next = new Map(wins().map((w) => [w.name, w]))
   let changed = 0
@@ -224,6 +234,7 @@ export function mergeWins(v: unknown): number {
     localStorage.setItem(KEY, JSON.stringify(list))
   } catch {
     /* full or blocked — nothing was written, so nothing is half-merged */
+    unmerged.beat = true
     return 0
   }
   tell()
@@ -295,6 +306,7 @@ export function recordFought(name: string): number {
  * signing in on a second browser cannot cost a creature the slots it earned.
  */
 export function mergeFought(v: unknown): number {
+  unmerged.fought = false
   if (!Array.isArray(v)) return 0
   const next = new Map(fought().map((f) => [f.name, f]))
   let changed = 0
@@ -318,6 +330,7 @@ export function mergeFought(v: unknown): number {
       JSON.stringify([...next.values()].sort((a, b) => b.at - a.at).slice(0, MAX)),
     )
   } catch {
+    unmerged.fought = true
     return 0
   }
   tell()

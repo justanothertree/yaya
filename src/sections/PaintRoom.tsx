@@ -68,6 +68,7 @@ import {
 } from '../draw/gallery'
 import { slotKey } from '../library/kept'
 import { notKept, notKeptLine, subscribeNotKept } from '../library/notKept'
+import { nowCalled, nowCalledSince, renamesSoFar, subscribeRenamed } from '../library/renamed'
 import { ArtThumb } from '../draw/ArtThumb'
 import { SaveArt } from '../draw/SaveArt'
 import { StarterStrip } from '../draw/StarterStrip'
@@ -439,6 +440,8 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
   type GuideAt = { step: PetStep | null; ask: boolean }
   type Rig = {
     name: string
+    /** where the sync's renames had got to then, because it may have renamed this one since */
+    named: number
     fps: number
     hits: Record<string, string>
     acts: Record<string, string>
@@ -473,6 +476,7 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
      the first render's copy), so it can read a ref and not a render's `petStep`. */
   const rigNow = useRef<Rig>({
     name: '',
+    named: 0,
     fps: 8,
     hits: {},
     acts: {},
@@ -2122,6 +2126,7 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
   /* everything Clear's step remembers besides the picture — see Rig, and GuideAt for the last */
   rigNow.current = {
     name: docName,
+    named: renamesSoFar(),
     fps,
     hits,
     acts,
@@ -2543,6 +2548,21 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
     const now = paintSession.restore()
     autosave.change(unsaved && now ? packPaintDraft(now, wizardOn) : null)
   }, [autosave, unsaved, sig, hidden, shapeAr, docName, wizardOn])
+  /* the sync gave the kept copy another name: what is open here is that one, and so is what is
+     being offered back (library/renamed.ts) */
+  useEffect(
+    () =>
+      subscribeRenamed((now) => {
+        setDocName((name) => nowCalled(now, name))
+        setOffer((o) => {
+          const name = o?.body.session.name
+          if (!o || !name || nowCalled(now, name) === name) return o
+          const session = { ...o.body.session, name: nowCalled(now, name) }
+          return { ...o, body: { ...o.body, session } }
+        })
+      }),
+    [],
+  )
   /* the way a phone leaves a page is to hide it, so that is when the last change is written */
   useEffect(() => {
     const out = () => void autosave.flush()
@@ -2680,6 +2700,8 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
     layer: number
     hidden: number[]
     name: string
+    /** see Rig */
+    named: number
     hits: Record<string, string>
     acts: Record<string, string>
     spells: Record<string, string>
@@ -2690,7 +2712,7 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
   const setAround = useCallback((a: Around) => {
     setLayer(a.layer)
     setHidden(a.hidden)
-    setDocName(a.name)
+    setDocName(nowCalledSince(a.named, a.name))
     setHits(a.hits)
     setActs(a.acts)
     setSpells(a.spells)
@@ -2744,6 +2766,7 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
       layer,
       hidden,
       name: docName,
+      named: renamesSoFar(),
       hits,
       acts,
       spells,
@@ -2754,6 +2777,7 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
       /* a layer hidden on the last picture would hide this one's head — see the gallery's Open */
       hidden: [],
       name: '',
+      named: 0,
       /* leftovers of whatever was on the page before it was emptied */
       hits: {},
       acts: {},
@@ -2787,12 +2811,22 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
     window.setTimeout(() => setNote((now) => (now === said ? null : now)), 9000)
   }
 
+  /**
+   * Ask what to call it, offering the name it has.
+   *
+   * ⚠️ THE SYNC CAN RENAME IT WHILE THE BOX IS OPEN (library/renamed.ts). Keeping it under the name
+   * that was offered then made one more, so that name back means the picture, whatever it is now.
+   */
+  const askName = async (box: { title: string; max: number; yes: string }) => {
+    const place = renamesSoFar()
+    const name = await ask.text({ label: 'Name', value: docName, ...box })
+    return name === docName ? nowCalledSince(place, name) : name
+  }
+
   const finishPet = async () => {
     /* ⚠️ offered back, so keeping an edited creature under its own name updates it */
-    const name = await ask.text({
+    const name = await askName({
       title: 'What is your minion called?',
-      label: 'Name',
-      value: docName,
       max: PET_NAME_MAX,
       yes: 'Save minion',
     })
@@ -4493,7 +4527,7 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
     setBg(step.bg)
     /* only Clear's step carries one — see Rig */
     if (step.rig) {
-      setDocName(step.rig.name)
+      setDocName(nowCalledSince(step.rig.named, step.rig.name))
       setFps(step.rig.fps)
       setHits(step.rig.hits)
       setActs(step.rig.acts)
@@ -6601,10 +6635,8 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
           className="btn paint-keep"
           disabled={!strokes.length}
           onClick={async () => {
-            const name = await ask.text({
+            const name = await askName({
               title: 'Name this picture',
-              label: 'Name',
-              value: docName,
               max: NAME_MAX,
               yes: 'Keep it',
             })

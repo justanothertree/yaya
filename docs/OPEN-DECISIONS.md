@@ -1713,6 +1713,8 @@ code; the file references are to main at cd06a2a.
 signing in; a typed `#home` still opens the portfolio. Evan's answers of 11 Dec on what the PR
 asked are in §33. What follows is the state it was asked against.
 
+(30 Dec 2026: signing in from a park or scrap link goes back to that link instead. See §98.)
+
 **Already built.** An empty or unknown hash resolves to Home for everybody (`sectionOf`,
 `src/nav/places.ts:297-305`), signing in sends you to Home (`src/App.tsx:1343-1345`), and the PWA's
 `start_url` is `/`. Home is the public portfolio (`EvanCook`); being signed in adds exactly one tile
@@ -6511,9 +6513,11 @@ Defaults taken, each easy to change:
   window. It says to reload and leaves it to you.
 - **91g. After signing in you still land on Feed** (30a), so somebody who followed a friend's link is
   told to sign in and then open it again. Should signing in go back to the link instead?
+  (✅ Answered 30 Dec 2026: yes. See §98.)
 - **91h. "Couldn't load your minions" has no "Make a minion" button either.** The account keeps one
   minion of each name and the newest one wins, so somebody who made a new Rex there would replace the
-  Rex the page could not see. "← Minions" above it still leads to making one.
+  Rex the page could not see. "← Minions" above it still leads to making one. Fixed 30 Dec 2026: the
+  new one becomes "Rex 2" (section 97), so the button would be safe now.
 
 **Not checked:** two real accounts meeting in a scrap or a park by this road, a real phone, and
 Firefox or Safari. The signed-in half was driven with a pretend account in the browser, not a real
@@ -6526,7 +6530,7 @@ one.
   the name is taken. The same goes for songs, pictures and looks. The site sends whatever is kept
   after sign-in by its name, including over things it never read (`watchLibrary` in
   `src/library/cloud.ts`). It is older than this work, and it is the one here that can lose
-  something, so it is worth its own piece of work.
+  something, so it is worth its own piece of work. **Fixed 30 Dec 2026 (section 97).**
 - **The second account to sign in on one page load gets nothing from its library until a reload**
   (`startedSync` in `src/App.tsx`, which says why it is not a one-line change). These three games
   now say so. The other rooms do not.
@@ -6966,6 +6970,160 @@ Defaults taken, each easy to change:
 **Not checked:** a real iPhone, a real deploy, or anybody signed in or in a call. The call has a test
 that reads the rule, and was not driven. It also helps only from the deploy after the one that brings
 it, since the page somebody already has does not have these lines in it.
+
+---
+
+## 97. Saving never replaces something on your account that this browser has not read (30 Dec 2026)
+
+On `fix/never-over-an-unread-copy`. This is the bug from §91: a member's saved things did not load, they
+saved a minion called Rex, and the Rex on their account was gone. It was the same for songs, loops,
+pictures and looks. The account keeps one thing for each name, writes over it when asked, and does not
+say that it did.
+
+Now the site reads what the account has under a name before it sends anything over it:
+
+- Nothing there, or something that came from this browser: it is sent, as before.
+- The same thing there already: nothing is sent, unless you changed the capitals in its name.
+- Anything else: the account's is left alone, and the new one becomes "Rex 2", here and there. A note
+  says so, over whatever room is open (or once full screen is closed), until "Got it" is pressed.
+- No answer: nothing is sent. It is asked again, on the same schedule as any save that did not land.
+
+A failed load is only the loudest way this happened. The same check covers one item that could not be
+read, something still waiting from an earlier visit, a thing made or changed on another device, a
+save made while the page is still loading, and members taking turns in one browser, even while the
+first one's things are still being sent. It covers deletes too: deleting your Rex here does not delete a
+different Rex there. Park records are one row for everything, so the two are merged and the better of
+each is kept.
+
+Four smaller losses went with it:
+
+- A change made while the page was still loading your library was never sent: an edit stayed in this
+  browser only, and a deleted thing came back. It is written down at once now.
+- With two tabs open, one could wipe the list of what the other had not sent yet.
+- Clearing the site's data with a tab open deleted your saved looks from your account.
+- When somebody else signed in while the page was still loading, what they changed in that time was not
+  sent to anybody's account.
+
+Defaults taken, each easy to change:
+
+- **97a. It takes a new name rather than asking.** You offered either. The answer can come a minute after
+  the save, in another room, so there is often nobody in front of the question. Nothing is lost by
+  keeping both.
+- **97b. The account's own Rex arrives on the next load, not at once.** If it came in straight away, an
+  open Visualiser with "Rex" still in its name box could be saved over it.
+- **97c. An older copy no longer wins.** If a picture was changed on your phone and then changed here from
+  an older copy, you get "Dawn" and "Dawn 2". Before, the last one saved replaced the other. A minion
+  that becomes "Rex 2" starts with no park wins, so any extra parts it had earned are asleep. The other
+  Rex keeps them. Deleting an older copy here does not delete the newer one either: it comes back here,
+  and the note says it will.
+- **97d. A drawing and the minion made from it are renamed together**, even if only one name was taken
+  and the other was saved long before. The Minions page finds one from the other by name. They have to be
+  the same picture, or to have been before one of them was changed: a drawing that only shares the name
+  is left alone. The old name goes from the account only once the new one has been taken, so a full
+  library never ends up with neither.
+- **97e. A minion cannot be renamed to a name another one here has.** It becomes "Rex 2". Two of one name
+  were one on the account, so only one of them was ever kept there.
+- **97f. Every save and delete reads what has its name first.** That is one more request for each, so two
+  more for Save minion. The most each thing can be is 128 kB, and a drawing is usually a few. Taking a
+  new name asks two or three more, or seven when the other half of a drawing and its minion was on the
+  account already. The first time you sign in on a browser full of things made signed out, that is two
+  requests for each instead of one, in the background.
+- **97g. The note is said once.** If the tab is closed before it is read, the new name stays and nothing
+  says why.
+- **97h. Something left waiting by the version before this one is treated as unknown.** Once, after this
+  goes live, that can mean one extra copy, or one deleted thing coming back.
+
+**Left as they are:**
+
+- **There is a moment between the reading and the saving**, and another device could save in it. Only the
+  account can close that, by comparing as it writes. Shared maps already do that. It needs a change to
+  the database.
+- **Something changed signed out, or in the first moments before the page knows who you are, stays only in
+  this browser** until it is next changed. Then it goes over the account's if that is the one it was
+  changed from. It goes up as "Rex 2" if not, or if this browser was full, or if somebody else has signed
+  in here since. Nothing says so before that. If an earlier change to it was still waiting to be sent, it
+  goes up as "Rex 2" on the next load. Something deleted then comes back.
+- **Two tabs still share one list in this browser**, and the last one to save writes all of it, so a thing
+  saved in the other can go from here. It is on the account by then and comes back on the next load,
+  unless that tab was offline, was closed at that very moment, or was still asking for a new name. An
+  older copy can come back here in the same way, and changing that one can replace the newer one, as it
+  does today. Until it is loaded again, a tab gives a new name only to what it has changed itself since
+  the other one saved.
+- **Members who share a browser still share one list in it**, so what one of them keeps goes to the next
+  one's account when they sign in. That is how it was. One picture can end up there twice, as "Rex" and
+  "Rex 2".
+- After the site's data is cleared in an open tab, a look saved under its old name replaces the account's.
+- Two songs of one name are still one on the account. A look that is renamed is out of date in an open
+  Visualiser until the page is opened again. A song that is renamed keeps its old name in the open
+  Instrument, for exports and for your profile, until it is opened from the list again. All three are in
+  Instrument's files.
+- A scrap starts again if a minion is saved, renamed or arrives from your account while it is on. It did
+  before this. A rename does not make the park start again, or end a wave on a map you drew.
+- Two minions that already share a name both get new ones, and the note names only the first.
+- Two older faults, found while checking this: the boss picked in the park changes if a minion is saved or
+  arrives, or a drawing is renamed, while you walk, and a drawing or minion on a profile block cannot be taken off the block once
+  it has been deleted or renamed here.
+- "Couldn't load your minions" still has no "Make a minion" button (91h). It would be safe now.
+
+**Not checked:** a real account whose library fails to load, and two real devices. It was driven in a
+browser with a pretend account that answers the way the real one does.
+
+---
+
+## 98. Signing in from a park or scrap link goes back to it (30 Dec 2026)
+
+You asked for this. It answers 91g, and it overrides 30a for those two kinds of link and no others.
+Numbered 98: 97 is another branch of the same night.
+
+**What it was.** A friend's park or scrap needs an account, and signing in always landed on Feed. So
+the page told people to sign in and then open the link again, and they had to go and find it.
+
+**What it is now.** Signing in goes back to the link, with the friend's park or the scrap's code still
+in it. It does so from the top bar, the ⚙, the phone's bar, and the Sign in inside the park, a scrap
+or "Make a minion first", which now says "Sign in and you'll come back here". A wrong password or a
+reload of the sign-in page does not lose it. Go to another room first and it is Feed, as before.
+
+The link rides in the sign-in page's own address, `#signin?then=…`, the way it already does on the
+way to the minion maker (91d), so nothing is stored. An address can be written by anybody, so only one
+that opens the park or a scrap on this site is followed. Any other is Feed.
+
+Defaults taken, each easy to change:
+
+- **98a. Only the park and a scrap.** Snake rooms, the playground, Lab matches and circuit invites
+  still land on Feed. The other choice, for Snake and the playground, is a word each in `RETURNS` in
+  `src/nav/places.ts`. The Lab and the Circuit would need more.
+- **98b. A park or scrap link with nobody's name or code in it counts too**, such as the one Save
+  minion gives you to the park. The other choice is a friend's link only.
+- **98c. It goes by the address.** Open the park with its button in Minions and the address does not
+  change, so signing in is still Feed. Leave a friend's park by "← Minions" and the address is still
+  theirs, so signing in goes back to it. On the canvas the top bar's Sign in goes by the window you
+  pressed last, and the one inside the Games window by the link it was opened with. The other choice
+  is for those buttons to write the address, which changes what Back does in Games.
+- **98d. The first Back afterwards seems to do nothing.** The link is in the history twice, once in
+  place of the sign-in page. The other choice is to leave the sign-in page there, and it would send
+  you forward again every time.
+- **98e. Joining from an invitation and a password reset are as they were.** An invitation's last page
+  offers Home and Chat. Neither page knows about the link, so the other choice means keeping it
+  somewhere between them.
+
+**Parked:**
+
+- A bug report sent from the sign-in page names the address, so it can now hold a friend's username or
+  a scrap's code. One sent from the link itself always has.
+- With a park already open in the Games window on the canvas, a second friend's link is not taken up, and
+  so signing in from it comes back to the park that was open (§91).
+- ✅ **Fixed in §102.** A password-reset link ended on Feed, not on Account. Found while checking this,
+  and older than it.
+  You were signed in and nothing asked for a new password. `landReset` in `src/App.tsx` set the room,
+  and a late change of the address then put Feed back. Seen here with a stand-in for the server, every
+  time.
+
+**Not checked:** a real account, a real phone, the live site, and a sign-in while a Snake room is
+going in the same Games window. Signing in was tried on this machine with a made-up account and a
+stand-in for the server, at 1280 and 390 wide, in Chrome, Firefox and Safari's engine. The canvas, the
+⚙, the reload and the wrong password were tried in Chrome only.
+
+---
 
 ## 102. A reset link asks for a new password, and nothing else (31 Dec 2026)
 

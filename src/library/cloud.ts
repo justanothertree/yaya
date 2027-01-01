@@ -1,15 +1,52 @@
 import { getSupabaseClient } from '../finance/client'
 import { bodiesWanted, fitsAccount, slotKey } from './kept'
+import { LAST, lastOnDisk, lastThere, type Prints } from './last'
+import { parkMaps } from '../park/maps'
 import { noteFits, noteKept, noteNotKept, whyNot } from './notKept'
-import { library, saveToLibrary, subscribeLibrary } from '../audio/library'
+import { printOf } from './print'
+import { noteRenamed, nowCalled, type Renamed } from './renamed'
+import { drafts } from '../drafts/device'
+import {
+  library,
+  librarySaved,
+  renameInLibrary,
+  saveToLibrary,
+  subscribeLibrary,
+} from '../audio/library'
 import { packSong, readSong } from '../audio/songFile'
-import { gallery, saveArt, subscribeGallery } from '../draw/gallery'
-import { packForAccount, readDrawing } from '../draw/strokes'
-import { readPresets, savePreset, subscribePresets } from '../audio/vizPresets'
-import { packPetForAccount, pets, readPet, savePet, subscribePets } from '../pets/pets'
-import { mergeFought, mergeWins, packFought, packWins, subscribeWins } from '../park/records'
+import { gallery, gallerySaved, renameArt, saveArt, subscribeGallery } from '../draw/gallery'
+import { renameDraft } from '../draw/paintDraft'
+import { paintSession } from '../draw/session'
+import { freeName } from '../draw/shot'
+import { MAX_NAME, packDrawing, packForAccount, readDrawing } from '../draw/strokes'
+import {
+  deletePreset,
+  presetsSaved,
+  readPresets,
+  savePreset,
+  subscribePresets,
+} from '../audio/vizPresets'
+import {
+  packPetForAccount,
+  PET_NAME_MAX,
+  pets,
+  petsSaved,
+  readPet,
+  renamePet,
+  savePet,
+  subscribePets,
+} from '../pets/pets'
+import {
+  mergeFought,
+  mergeMissed,
+  mergeWins,
+  packFought,
+  packWins,
+  subscribeWins,
+} from '../park/records'
 import {
   due,
+  known,
   noteChanges,
   outboxKey,
   outcomeOf,
@@ -17,9 +54,11 @@ import {
   readOutbox,
   retryDelay,
   shouldPush,
+  verdict,
   type Outbox,
   type Outcome,
   type Owed,
+  type Send,
 } from './outbox'
 
 /**
@@ -45,18 +84,25 @@ import {
  *
  * ⚠️ AND A DELETION THAT HAPPENED BUT DID NOT LAND IS WRITTEN DOWN — library/outbox.ts. That is
  * the one tombstone this file keeps: made at the moment the deletion was seen, per account, and
- * gone once the account confirms it. Sync sends it and will not pull that row back meanwhile.
- * Nothing else about "missing here" changed, so sync still never deletes on its own say.
+ * gone once the account confirms it. Sync sends it and will not pull that row back meanwhile,
+ * unless it is something else of that name by then. Nothing else about "missing here" changed, so
+ * sync still never deletes on its own say, with one exception: what it gives another name also
+ * owes a delete of the old one, sent once the new one is there (stepAside).
  *
  * ⚠️ AND SOME KINDS MERGE, WHICH IS THE SECOND CONTRACT THIS FILE HOLDS. Add-only answers "who
  * wins?" with "whoever got here first", which is right for a song or a drawing — you either have
- * it or you do not, and two copies of the same name are the same thing. It is wrong for a park
+ * one of that name or you do not. It is wrong for a park
  * record, where both copies are real and the one on the other machine might be the QUICKER one.
  * Skipping it would drop somebody's best time without a word, which is why records stayed out of
  * here when they were written. So a kind is now one of two things, and MERGED says which:
  *
  *   add-only  song, loop, art, look, pet   having it at all is the whole question
  *   merged    wins                          both copies are real; the answer is built from both
+ *
+ * ⚠️ AND NOTHING ON THE ACCOUNT IS REPLACED OR DELETED UNREAD — see sendOwed. `library_put` writes
+ * over whatever holds the name and does not say that it did. This browser can be wrong about what
+ * that is in more ways than one: the list did not load, one body did not come in, it was made on
+ * another device since, or somebody else signed in on this tab.
  *
  * A merged kind is never skipped on the way in, and is pushed back out whenever the merge left
  * this machine holding something the server does not have. The rule for who wins is not here —
@@ -105,8 +151,7 @@ function localItems(): Local[] {
   /* ⚠️ A pet is a drawing with a name, so it costs the library one more kind and no new
      anything — see pets.ts. The name is the slot, which is also why savePet refuses duplicates. */
   for (const p of pets()) out.push({ kind: 'pet', name: p.name, body: () => packPetForAccount(p) })
-  /* ⚠️ Only when there are any. An empty list is not a document worth a row, and emitting one
-     would have watchLibrary push an empty array over a server copy that had records in it. */
+  /* ⚠️ Only when there are any. An empty list is not a document worth a row. */
   /**
    * ⚠️ BOTH HALVES OF A FIGHT IN ONE ROW, because they are one thing: what you beat and what
    * you beat it with. Two rows would be two things that can arrive out of step, and a
@@ -135,9 +180,7 @@ const slot = slotKey
  * What this browser holds now, by the slot the account keys it under — every kind that syncs.
  *
  * ⚠️ FOR THE ACCOUNT PAGE, which says what the account does not have, and must not say it about
- * something that is not here either. A line can outlive its item: the sync reads the library
- * once and awaits each send, so a picture deleted while it ran is still answered for, and the
- * watcher only starts after it. Paint asks its own gallery the same question; this is the
+ * something that is not here either. Paint asks its own gallery the same question; this is the
  * question asked of every kind at once, from the same list the sync sends.
  */
 export const localSlots = (): Set<string> => new Set(localItems().map((i) => slot(i.kind, i.name)))
@@ -170,8 +213,12 @@ function adoptLocally(r: Row): boolean {
   }
   if (r.kind === 'look') {
     if (!r.body || typeof r.body !== 'object') return false
-    savePreset(r.name, r.body as Record<string, unknown>)
-    return true
+    /* ⚠️ asked, because savePreset answers with the list whether or not it took this one, and a
+       look counted as here that is not here is one the account seems to have a match for */
+    const there = slot('look', r.name)
+    return savePreset(r.name, r.body as Record<string, unknown>).some(
+      (p) => slot('look', p.name) === there,
+    )
   }
   const s = readSong(r.body)
   return s ? !!saveToLibrary(r.kind, s) : false
@@ -221,24 +268,639 @@ const drop = (kind: string, name: string) =>
  * the tab that owed something is the tab that closed. A disk that will not take it is not a crash
  * — the watcher keeps its own copy for the visit — it just means the next load cannot help.
  */
+const onDisk = (uid: string) => readOutbox(localStorage.getItem(outboxKey(uid)))
+
+/** what each outbox held when it was last level with the disk, so its own changes can be told */
+const written = new WeakMap<Outbox, ReadonlyMap<string, Owed>>()
+
 function owedTo(uid: string): Outbox {
+  let box: Outbox
   try {
-    return readOutbox(localStorage.getItem(outboxKey(uid)))
+    box = onDisk(uid)
   } catch {
-    return new Map()
+    box = new Map()
   }
+  written.set(box, new Map(box))
+  return box
 }
 
+/**
+ * Write down what this tab has changed in an outbox, and leave the rest of what is there alone.
+ *
+ * ⚠️ TWO TABS SHARE WHAT IS WRITTEN. This wrote the tab's whole copy over it, so a tab that had only
+ * been open, and read it empty, wiped out what a closed one still owed. An entry another tab has
+ * written since is not this one's to take out either, so it stays for the next load.
+ */
 function keepOwed(uid: string, box: Outbox) {
+  const was = written.get(box)
+  const mine = [...new Set([...(was?.keys() ?? []), ...box.keys()])].filter(
+    (k) => was?.get(k) !== box.get(k),
+  )
+  if (!mine.length) return
   try {
-    if (box.size) localStorage.setItem(outboxKey(uid), packOutbox(box))
+    const disk = onDisk(uid)
+    /* ⚠️ emptied under this tab: the site's data was cleared. The stores write back all they hold, so
+       this does too, or an edit would be here with nothing to say that the account has not got it. Not
+       the deletes: one may be half of a rename, and what took the new name can be gone from here.
+       Another tab that has sent it all leaves an empty one too, but it also writes down what it sent */
+    if (!disk.size && was?.size && localStorage.getItem(LAST) === null)
+      for (const [k, o] of box) if (o.op === 'put') disk.set(k, o)
+    for (const k of mine) {
+      const o = box.get(k)
+      if (o) disk.set(k, o)
+      else if (JSON.stringify(disk.get(k)) === JSON.stringify(was?.get(k))) disk.delete(k)
+    }
+    if (disk.size) localStorage.setItem(outboxKey(uid), packOutbox(disk))
     else localStorage.removeItem(outboxKey(uid))
+    written.set(box, new Map(box))
   } catch {
     /* full or blocked: what is owed is still in memory for this visit */
   }
 }
 
+/** Did this kind's store get what it holds onto the disk, the last time it wrote? */
+const landed = (kind: string): boolean =>
+  kind === 'art'
+    ? gallerySaved()
+    : kind === 'pet'
+      ? petsSaved()
+      : kind === 'look'
+        ? presetsSaved()
+        : kind === 'wins' || librarySaved()
+
+/** What this account last had from here. Another one's is forgotten: last.ts says why. */
+function lastFor(who: string): Prints {
+  if (lastThere.who !== who) {
+    lastThere.who = who
+    lastThere.prints = {}
+  }
+  return lastThere.prints
+}
+
+/** the same, as another tab may have written it since */
+const lastWritten = (who: string): Prints => {
+  const disk = lastOnDisk()
+  return disk.who === who ? disk.prints : {}
+}
+
+/**
+ * Change what the account last had from here (last.ts).
+ *
+ * ⚠️ NOT ON THE DISK FOR A STORE THAT DID NOT GET THERE. With this browser full, the newest Rex was on
+ * the account and in this tab only, and its print was small enough to be written down. The next load
+ * had the older Rex and that print, so changing the older one replaced the newer.
+ */
+function keepLast(who: string, change: (all: Prints) => void) {
+  change(lastFor(who))
+  const was = lastWritten(who)
+  const all = { ...was }
+  change(all)
+  for (const k of Object.keys(all)) {
+    if (all[k] === was[k] || landed(k.slice(0, k.indexOf(':')))) continue
+    if (k in was) all[k] = was[k]
+    else delete all[k]
+  }
+  try {
+    localStorage.setItem(LAST, JSON.stringify({ who, prints: all }))
+  } catch {
+    /* full or blocked: such a change takes another name, and nothing is lost */
+  }
+}
+
+/**
+ * The prints of what the account may hold under this slot that came from here.
+ *
+ * ⚠️ WHAT IS OWED SAYS SO ITSELF, once it is written down: by the next load the account may have been
+ * sent something by another tab, which whoever made this one never saw. ⚠️ A LOOK IS THE EXCEPTION,
+ * because the looks are read from the disk every time: another tab's is the one on this screen.
+ */
+const oursOf = (who: string, box: Outbox, k: string): string[] => {
+  const owed = box.get(k)
+  const last = (k.startsWith('look:') ? lastWritten(who) : lastFor(who))[k]
+  return owed ? (owed.ours ?? []) : typeof last === 'string' ? [last] : []
+}
+
 const snapshot = () => new Map(localRows().map((r) => [slot(r.kind, r.name), r]))
+
+/** Bring one browser's idea of itself up to date for these slots, and leave the rest of it alone. */
+function level(seen: Map<string, Row>, keys: Iterable<string>) {
+  const asked = new Set(keys)
+  for (const k of asked) seen.delete(k)
+  /* only those are packed: every drawing, for each one that came in, froze a first load for seconds */
+  for (const { kind, name, body } of localItems())
+    if (asked.has(slot(kind, name))) seen.set(slot(kind, name), { kind, name, body: body() })
+}
+
+const canListen = () =>
+  typeof window !== 'undefined' && typeof window.addEventListener === 'function'
+
+/** Where each store keeps what syncs, by the kinds in it. The looks are read from there every time. */
+const LOOKS = 'viz_presets_v1'
+const STORES: Record<string, Kind[]> = {
+  inst_library_v1: ['song', 'loop'],
+  paint_gallery_v1: ['art'],
+  pets_v1: ['pet'],
+}
+
+/**
+ * The kinds another tab has written since this page read them.
+ *
+ * ⚠️ NOTHING OF THEM IS RENAMED HERE. A store writes all it holds in memory, so a rename nobody asked
+ * for, in a tab nobody is looking at, would take away what the other tab has kept since. And that tab
+ * has the same thing to rename: both of them did, and the account had it as "Rex 2" and "Rex 3".
+ *
+ * ⚠️ EXCEPT WHAT THIS TAB HAS CHANGED SINCE (`since`). Its list went to the disk with that in it, over the
+ * other tab's, so renaming it takes nothing more away. Left alone, it was in this tab and nowhere else,
+ * and the other tab's next save took it off the disk.
+ */
+const behind = new Set<Kind>()
+const since = new Set<string>()
+const leftBehind = ({ kind, name }: { kind: Kind; name: string }) =>
+  behind.has(kind) && !since.has(slot(kind, name))
+
+/**
+ * Bring `seen` level with what is here now, and write down what changed as owed to `to` — or, with
+ * nobody signed in, to nobody. Answers with the slots that changed.
+ *
+ * ⚠️ PARK RECORDS ARE NEVER DELETED FROM HERE. Nothing offers it, so records that have gone are a disk
+ * that was cleared.
+ *
+ * ⚠️ CALLED ON EVERY CHANGE, WHATEVER ELSE IS GOING ON, by the load's sync as well as the watcher
+ * after it. A change made while a send was out used to wait for it, and one made while the page was
+ * still loading its library was never seen at all.
+ *
+ * ⚠️ AND INTO THE LIVE MAPS, IN PLACE. noteChanges answers with a new outbox; swapping it in while a
+ * pass is out would leave that pass deleting from, and writing out, a stale copy.
+ */
+function takeDown(seen: Map<string, Row>, to: { who: string; box: Outbox } | null): string[] {
+  const now = snapshot()
+  const noted = noteChanges(to?.box ?? new Map(), seen, now, printOf)
+  const had = new Set(seen.keys())
+  seen.clear()
+  for (const [k, r] of now) seen.set(k, r)
+
+  /**
+   * ⚠️ A LOOK IS DELETED ONE AT A TIME, AND ANYTHING ELSE IS THE DISK. The looks are read from it
+   * every time, where every other store keeps a copy, so clearing this site's data with a tab open
+   * emptied the list under the watcher, and every look was then deleted from the account. Deleting
+   * one takes one out, changes no other, and leaves a list behind, if an empty one.
+   */
+  const looks = noted.touched.filter((k) => noted.box.get(k)!.kind === 'look')
+  let deleted = looks.length === 1
+  try {
+    deleted &&= localStorage.getItem(LOOKS) !== null
+    /* the list can be back with one look in it, saved again since: then what else this file wrote has gone */
+    if (Object.keys(lastThere.prints).length) deleted &&= localStorage.getItem(LAST) !== null
+  } catch {
+    deleted = false
+  }
+  const touched = noted.touched.filter((k) => {
+    const { op, kind } = noted.box.get(k)!
+    return op === 'put' || (kind === 'look' ? deleted : !merges(kind as Kind))
+  })
+
+  /**
+   * ⚠️ THE LINES FOLLOW THE ITEM, SIGNED IN OR NOT, because they outlive a sign-out now (see
+   * notKept.ts noteAccount) and Paint still draws "too big" to somebody signed out.
+   *
+   * Gone from here: there is no longer an item to say anything about. Changed, and now small
+   * enough: "too big" stopped being true when the change was made, not when a send lands — a
+   * send that never gets an answer would have kept it through every retry. If the account then
+   * refuses the new body, the pass says so with the account's own reason. A reason about the
+   * ACCOUNT stays until the account is asked again; the change does not answer that.
+   */
+  for (const k of touched) {
+    const o = noted.box.get(k)!
+    if (o.op === 'drop') noteKept(o.kind, o.name)
+    else if (fitsAccount(now.get(k)!.body)) noteFits(o.kind, o.name)
+    since.add(k)
+    if (!to) continue
+    /* ⚠️ what the account last had says nothing about a new thing: it was made from nothing that was
+       here, and the one of that name there has not been seen on this page */
+    const made = had.has(k) ? oursOf(to.who, to.box, k) : undefined
+    to.box.set(k, { ...o, ours: known(made, o.ours) })
+  }
+  /* ⚠️ written down BEFORE anything is sent, so a tab closed mid-send still owes it */
+  if (to) keepOwed(to.who, to.box)
+  return touched
+}
+
+/** What is owed now, having let go of what no longer means anything. */
+function owing(box: Outbox, seen: ReadonlyMap<string, Row>, held?: ReadonlySet<string>) {
+  const { send, stale } = due(box, seen, held)
+  for (const k of stale) box.delete(k)
+  return send
+}
+
+/**
+ * Be told when anything that syncs changes, except by `quietly`: what the sync does to the stores
+ * is not something the person did, and it writes down what that means itself.
+ *
+ * ⚠️ The park too, or a record set in this session would sit here until the next sign-in. A win only
+ * ever improves the document, so a put is all that is ever owed for it (takeDown lets no delete by).
+ */
+function watchStores(seen: Map<string, Row>, changed: () => void) {
+  let quiet = false
+  const fn = () => {
+    if (!quiet) changed()
+  }
+  /**
+   * ⚠️ ANOTHER TAB'S LOOKS ARE HERE THE MOMENT IT WRITES THEM, and are its own to send. Only taken
+   * note of: counted with this tab's next change, a look deleted here was one of two that had gone,
+   * was taken for the disk being cleared, and came back on the next load.
+   */
+  const elsewhere = ({ key }: StorageEvent) => {
+    for (const kind of STORES[key ?? ''] ?? []) {
+      behind.add(kind)
+      for (const k of since) if (k.startsWith(`${kind}:`)) since.delete(k)
+    }
+    if (key !== LOOKS && key !== null) return
+    const were = [...seen].filter(([, r]) => r.kind === 'look').map(([k]) => k)
+    level(seen, [...were, ...readPresets().map((p) => slot('look', p.name))])
+  }
+  if (canListen()) window.addEventListener('storage', elsewhere)
+  const offs = [
+    subscribeLibrary(fn),
+    subscribeGallery(fn),
+    subscribePresets(fn),
+    subscribePets(fn),
+    subscribeWins(fn),
+  ]
+  return {
+    off() {
+      offs.forEach((off) => off())
+      if (canListen()) window.removeEventListener('storage', elsewhere)
+    },
+    quietly(change: () => void) {
+      quiet = true
+      try {
+        change()
+      } finally {
+        quiet = false
+      }
+    },
+  }
+}
+
+/**
+ * What the account holds under one name — or null when it did not say.
+ *
+ * ⚠️ NO ANSWER IS NOT "NOTHING THERE", and everything below turns on the difference. The account
+ * answers a list, and an empty one is an answer: `{}`. An error, or anything that is not a list, is
+ * not one.
+ *
+ * ⚠️ FOUND BY KIND AND NOT BY NAME, so it is the account that decides whether it has this. It matches
+ * with Postgres's lower(), and a name the two lowercase differently would look absent here.
+ */
+async function theirsNow(kind: Kind, name: string): Promise<{ row?: Row } | null> {
+  try {
+    const { data, error } = await getSupabaseClient().rpc('library_bodies', {
+      p_slots: [{ kind, name }],
+    })
+    if (error || !Array.isArray(data)) return null
+    return { row: (data as Row[]).find((r) => r.kind === kind) }
+  } catch {
+    return null
+  }
+}
+
+/** The names of these kinds the account has, or null when it did not say. */
+async function namesThere(kinds: Kind[]): Promise<string[] | null> {
+  try {
+    const { data, error } = await getSupabaseClient().rpc('library_index')
+    if (error || !Array.isArray(data)) return null
+    return (data as Row[]).filter((r) => kinds.includes(r.kind)).map((r) => r.name)
+  } catch {
+    return null
+  }
+}
+
+/** the longest name each store keeps; the account itself takes 80 */
+const longest = (kind: Kind) => (kind === 'pet' || kind === 'look' ? PET_NAME_MAX : MAX_NAME)
+
+/**
+ * Call what is here under `from` something else, in the store it belongs to. False unless it is
+ * then there under the new name and not the old: a full disk, or a store that keeps names shorter.
+ *
+ * ⚠️ EVERY ONE OF THAT NAME. The songs keep two under one name, and leaving the other behind would
+ * send it to the slot this is getting out of.
+ */
+function renameHere(kind: Kind, from: string, to: string): boolean {
+  const named = (i: { name: string }) => slot(kind, i.name) === slot(kind, from)
+  if (kind === 'art')
+    gallery()
+      .filter(named)
+      .forEach((a) => renameArt(a.id, to))
+  else if (kind === 'pet')
+    pets()
+      .filter(named)
+      .forEach((p) => renamePet(p.id, to))
+  else if (kind === 'look')
+    /* ⚠️ out and in again, because the looks have no rename. Out first: with forty kept, a
+       forty-first is refused. */
+    readPresets()
+      .filter(named)
+      .forEach((p) => {
+        deletePreset(p.id)
+        /* ⚠️ and back again if it did not go in: savePreset answers with the list it wanted, and
+           with the disk full to the last character that is not what is there */
+        if (!savePreset(to, p.s).some((q) => q.name === to) || !presetsSaved())
+          savePreset(p.name, p.s)
+      })
+  else
+    library()
+      .filter((i) => i.kind === kind && named(i))
+      .forEach((i) => renameInLibrary(i.id, to))
+  const now = localSlots()
+  return now.has(slot(kind, to)) && !now.has(slot(kind, from))
+}
+
+/** the picture in a drawing or a minion, whatever either is called: as the Minions room compares them */
+const picture = ({ kind, body }: Row): string | null => {
+  const art = readDrawing(kind === 'pet' ? (body as { a?: unknown }).a : body)
+  return art && JSON.stringify(packDrawing({ ...art, name: '' }))
+}
+
+/**
+ * The drawing a minion was made from, or the minion made from a drawing: same name, same picture, or
+ * the picture one of them was before it was changed.
+ *
+ * ⚠️ THE MINIONS ROOM FINDS ONE FROM THE OTHER BY THAT NAME. If only one of them had to step aside,
+ * "Update from the drawing" on the account's minion would offer it a drawing of another creature.
+ */
+function otherHalf(one: Row, { who, box, seen }: Pick<Sender, 'who' | 'box' | 'seen'>): Row | null {
+  if (one.kind !== 'art' && one.kind !== 'pet') return null
+  const other = seen.get(slot(one.kind === 'art' ? 'pet' : 'art', one.name))
+  if (!other) return null
+  const drawn = picture(one)
+  if (drawn !== null && picture(other) === drawn) return other
+  /** was `was` the picture `is` has now, before it was changed */
+  const once = (was: Row, is: Row) => {
+    const art = readDrawing(is.kind === 'pet' ? (is.body as { a?: unknown }).a : is.body)
+    if (!art) return false
+    /* a minion never has the sketch layers, so its drawing's own go beside it, or neither has any */
+    const guide = was.kind === 'art' ? readDrawing(was.body)?.guide : undefined
+    const a = packForAccount({ ...art, guide })
+    const body = was.kind === 'art' ? a : { a }
+    return oursOf(who, box, slot(was.kind, was.name)).includes(printOf({ kind: was.kind, body }))
+  }
+  return once(one, other) || once(other, one) ? other : null
+}
+
+/** Who is sending, and what their side of it needs doing — the load's sync and the watcher differ. */
+type Sender = {
+  who: string
+  box: Outbox
+  /** what is here, kept level by takeDown and by what sendOwed itself changes */
+  seen: Map<string, Row>
+  /** is that account still the one signed in */
+  still: () => boolean
+  /** change the stores without it being taken down as something the person did */
+  quietly: (change: () => void) => void
+  /** ask no more about this until it changes or room is made */
+  hold: (s: Send<Row>, why: string | null) => void
+  /** something for the console, where the account's own sentence can be found */
+  log: (what: string, outcome: Outcome, why: string) => void
+}
+
+type SentOwed = {
+  sent: number
+  failed: number
+  /** a delete landed, which may be the room a refused add was waiting for */
+  roomMade: boolean
+  /** something is owed that was not when this began */
+  more: boolean
+}
+
+/**
+ * Give what is here another name, because the account has a different thing under this one.
+ *
+ * ⚠️ AND WHAT IT LEAVES BEHIND GOES WITH IT, when that came from here: the other half of the pair,
+ * saved long ago under the name they shared. Left there it would come back on the next load beside the
+ * new name. ⚠️ BUT NOT UNTIL THE NEW NAME HAS BEEN TAKEN (`after`): deleted first, a full library or a
+ * closed tab left the account with neither.
+ *
+ * `stands` is whether the thing is still as it was when this was asked for. Answers with what happened,
+ * or a reason to ask again later.
+ */
+async function stepAside(one: Row, by: Sender, stands: () => boolean): Promise<Renamed[] | string> {
+  const { who, box, seen } = by
+  /* ⚠️ a name nothing of either kind has, or a drawing would take one a minion of its own is using */
+  const pair: Kind[] = ['art', 'pet']
+  const kinds = pair.includes(one.kind) ? pair : [one.kind]
+  const elsewhere = 'another tab has changed what is kept here since'
+  if (leftBehind(one)) return elsewhere
+  /** and its other half, unless that is another tab's to rename */
+  const mate = () => {
+    const r = otherHalf(one, by)
+    return r && !leftBehind(r) ? r : null
+  }
+  const other = mate()
+  const [names, beside] = await Promise.all([
+    namesThere(kinds),
+    other ? theirsNow(other.kind, other.name) : { row: undefined },
+  ])
+  if (!by.still() || !stands()) return []
+  if (leftBehind(one)) return elsewhere
+  if (!names || !beside) return 'the account did not say which names it has'
+
+  /* ⚠️ looked for again, because the other half may have been changed while that was asked. It goes
+     first, so that when one more would be too many it is the one that was on the account already */
+  const half = other && mate()
+  const moving = half ? [half, one] : [one]
+  const here = localItems().filter((i) => kinds.includes(i.kind))
+  /* and the map maker's, which the park lists by name beside the drawn ones */
+  const maps = kinds === pair ? parkMaps() : []
+  const to = freeName(
+    one.name,
+    [...names, ...[...here, ...maps].map((i) => i.name)],
+    Math.min(...moving.map((m) => longest(m.kind))),
+  )
+  const said: Renamed[] = []
+  for (const m of moving) {
+    const { kind, name } = m
+    const [was, now] = [slot(kind, name), slot(kind, to)]
+    let done = false
+    by.quietly(() => (done = renameHere(kind, name, to)))
+    level(seen, [was, now])
+    if (!done) return said.length ? said : 'it could not be given another name here'
+    const copy = m === half ? beside.row : undefined
+    const print = copy ? printOf(copy) : null
+    if (print !== null && verdict(oursOf(who, box, was), print, printOf(m)) !== 'theirs')
+      box.set(was, { op: 'drop', kind, name, ours: [print], after: now })
+    else box.delete(was)
+    /* what waited for this one to be there waits for it under its new name */
+    for (const [k, o] of box) if (o.after === was) box.set(k, { ...o, after: now })
+    box.set(now, { op: 'put', kind, name: to })
+    noteKept(kind, name)
+    /* ⚠️ a minion by itself, and a drawing of its old name still here: what Paint has open under that
+       name is the drawing */
+    const stays = kind === 'pet' && !half && seen.has(slot('art', name))
+    said.push({ kind, from: name, to, ...(stays && { drawingStays: true }) })
+  }
+  return said
+}
+
+/**
+ * Send what is owed, having read what it would go over.
+ *
+ * ⚠️ THE ACCOUNT'S COPY IS READ FIRST, EVERY TIME. A put replaces whatever has the name and a drop
+ * deletes it, and the account does not say which it did. So for each one: nothing there, or
+ * something that came from here, and it is sent; the same thing there already, and there is
+ * nothing to do; anything else was made somewhere this browser has not seen, and stays. No answer
+ * is not "nothing there" — it waits and is asked again, like any send that did not land.
+ *
+ * ⚠️ AND ONLY WHAT WAS OWED MAY GO OVER WHAT CAME FROM HERE: the last print written down. What is here
+ * under the name can be another member's, who used this browser since, and it went over the first
+ * one's on the first one's account. Or it is an older copy, back from another tab or from before the
+ * disk was full. That takes another name too.
+ *
+ * ⚠️ WHAT WOULD HAVE GONE OVER IT TAKES ANOTHER NAME, HERE AND THERE. Asking which to keep needs
+ * somebody in front of the right room, and this can run minutes after the save. Nothing is lost by
+ * keeping both, and a name can be changed.
+ *
+ * ⚠️ THE ACCOUNT'S OWN IS NOT BROUGHT IN BESIDE IT. The next load does that, because its name is
+ * free here now. Done at once, a look's name box in an open Visualiser, still saying "Rex", would save
+ * over it, and by then it WOULD be this browser's to replace.
+ *
+ * ⚠️ BETWEEN THE READ AND THE SEND THERE IS A MOMENT, and another device can write in it. Only the
+ * account can close that, by comparing as it writes (park_map_put_expecting does).
+ */
+async function sendOwed(send: Array<Send<Row>>, by: Sender): Promise<SentOwed> {
+  const { who, box, still } = by
+  const out: SentOwed = { sent: 0, failed: 0, roomMade: false, more: false }
+  /**
+   * ⚠️ THE ENTRY EACH SEND WAS BUILT FROM, taken now and not beside the send. This read the box
+   * just before each send, which is after every earlier send in the pass has been awaited — and
+   * a delete made during one of those awaits has already replaced the put with a drop. So the
+   * old put went out anyway, the account answered "sent", and the check meant to spare a newer
+   * entry compared the drop with itself and deleted it: the picture was on the account with
+   * nothing owed against it, and the next load pulled the deleted thing back.
+   *
+   * ⚠️ `current` IS ASKED AFTER EVERY AWAIT. An answer about an entry that has since been replaced is
+   * about a body, or an item, that is not here any more. The change that replaced it was recorded by
+   * whoever is listening, and the watcher's next pass sends what is owed now.
+   */
+  const builtFrom = new Map(send.map((s) => [s.key, box.get(s.key)]))
+  const current = (s: Send<Row>) => box.get(s.key) === builtFrom.get(s.key)
+  /** the account has it as it is here, or has not got what was deleted: nothing more to do */
+  const settled = (s: Send<Row>, kind: Kind, name: string, there: string | null) => {
+    box.delete(s.key)
+    keepLast(who, (all) => (there === null ? delete all[s.key] : (all[s.key] = there)))
+    noteKept(kind, name)
+    /* what was only waiting for this to be there, before it was taken away: see stepAside */
+    if ([...box.values()].some((o) => o.after === s.key)) out.more = true
+  }
+
+  for (const s of send) {
+    /* ⚠️ owed to THIS account: if somebody else signed in mid-pass, the rest waits for it */
+    if (!still()) break
+    if (!current(s)) continue
+    const { kind, name } = s.op === 'drop' ? (s as { kind: Kind; name: string }) : s.item
+    const missed = (why: string) => {
+      out.failed++
+      by.log(`${kind} "${name}"`, 'failed', why)
+    }
+    /* ⚠️ TOO BIG IS KNOWN WITHOUT ASKING (see SyncResult): held like a refusal, so it waits
+       for the item to change, and said where the item is drawn. Nothing is sent. */
+    if (s.op === 'put' && !fitsAccount(s.item.body)) {
+      by.hold(s, null)
+      noteNotKept(kind, name, 'too-big', who)
+      continue
+    }
+
+    const answer = await theirsNow(kind, name)
+    if (!still()) break
+    if (!current(s)) continue
+    if (!answer) {
+      missed('the account did not say what it has')
+      continue
+    }
+    const there = answer.row
+    if (s.op === 'put' && kind === 'look') {
+      /* ⚠️ the looks here are whatever is on the disk, and another tab may have changed this one since,
+         which is its own to send. It was compared as it had been, and then renamed as it is */
+      const now = by.seen.get(s.key)
+      if (now) s.item = now
+      else {
+        box.delete(s.key)
+        continue
+      }
+    }
+    if (there && s.op === 'put' && merges(kind)) {
+      /* ⚠️ BOTH COPIES ARE REAL, so there is nothing to step aside for: theirs is folded in here
+         and what goes back holds the two. The whole of a park history used to be replaced by
+         the one fight somebody won after a list that did not load. */
+      if (printOf(there) !== printOf(s.item)) by.quietly(() => adoptLocally(there))
+      level(by.seen, [s.key])
+      if (mergeMissed()) {
+        missed('there was no room here to bring the two together')
+        continue
+      }
+      s.item = by.seen.get(s.key) ?? s.item
+    }
+    const mine = s.op === 'put' ? printOf(s.item) : null
+    const theirs = there ? printOf(there) : null
+    const ours = oursOf(who, box, s.key)
+    const say = merges(kind)
+      ? theirs === mine
+        ? 'level'
+        : 'send'
+      : verdict(mine === null || mine === ours.at(-1) ? ours : [], theirs, mine)
+    /* the same thing, and only the capitals in its name are not: prints leave names out */
+    const respelt = mine !== null && there?.name.trim() !== name.trim()
+
+    if (say === 'theirs' && s.op === 'put') {
+      const said = await stepAside(s.item, by, () => current(s))
+      /* ⚠️ at once, as the new name is on the disk already: a tab closed while the next thing was asked
+         about left it there with nothing to say the account had not got it */
+      keepOwed(who, box)
+      if (typeof said === 'string') missed(said)
+      else if (said.length) {
+        /* and what Paint is holding, open or not, so keeping it again is an edit of the new name */
+        const to = (name: string) => nowCalled(said, name)
+        paintSession.rename(to)
+        void drafts.edit('paint', (body) => renameDraft(body, to))
+        noteRenamed(said, who)
+        /* ⚠️ ONLY WHEN ONE MOVED. Asked again at once whether or not it had, a rename with nowhere
+           to be written was asked about for ever, as fast as the account could answer */
+        out.more = true
+      }
+      continue
+    }
+    if (say === 'theirs') {
+      /* a delete of something else is not this browser's to make. That one is back here on the next
+         load, so it is said. ⚠️ Not when the delete was this file's own: see stepAside */
+      const tidying = box.get(s.key)!.after !== undefined
+      settled(s, kind, name, null)
+      if (!tidying) noteRenamed([{ kind, from: name, to: null }], who)
+      continue
+    }
+    if (say === 'level' && !respelt) {
+      /* gone already, which is what a delete whose answer was lost looks like: it made room then */
+      if (s.op === 'drop') out.roomMade = true
+      settled(s, kind, name, theirs)
+      continue
+    }
+    const r = s.op === 'drop' ? await drop(kind, name) : await put(s.item)
+    if (r.outcome === 'sent') {
+      /* ⚠️ only the entry that was sent: one recorded while it was out is newer, and still owed */
+      if (current(s)) settled(s, kind, name, mine)
+      if (s.op === 'drop') out.roomMade = true
+      else out.sent++
+    } else if (r.outcome === 'refused') {
+      /* ⚠️ a refusal landing after the picture was deleted used to leave "not on your account"
+         about something in neither place */
+      if (current(s)) {
+        by.hold(s, r.why)
+        if (s.op === 'put') noteNotKept(kind, name, whyNot(r.why), who)
+      }
+      by.log(`${kind} "${name}"`, 'refused', r.why)
+    } else missed(r.why)
+  }
+  keepOwed(who, box)
+  return out
+}
 
 /**
  * ⚠️ `refused` NAMES THE ITEMS, which is the half this used to drop. A count of failures tells
@@ -259,8 +921,20 @@ export type SyncResult = {
   failed: number
   refused: Array<{ kind: Kind; name: string; why: string }>
   tooBig: Array<{ kind: Kind; name: string }>
-  /** set when the LIST failed, in which case nothing below it ran */
+  /**
+   * set when the list or the bodies did not come, or somebody signed out. What was owed as a delete may
+   * have gone by then, and `seen` and `owed` still hold.
+   */
   why?: string
+  /**
+   * What the watcher goes on from (watchLibrary `synced`): what is here, and what is owed.
+   *
+   * ⚠️ THE WATCHER LOOKED FOR ITSELF, AFTER ALL THIS, so whatever somebody saved while the page was
+   * still syncing was already there and read as nothing new. A new thing waited for the next load,
+   * and an edit was never sent at all.
+   */
+  seen: Map<string, Row>
+  owed: Outbox
 }
 
 /**
@@ -289,138 +963,171 @@ export type SyncResult = {
  * ⚠️ `uid` IS WHOSE OUTBOX TO SEND. What this browser still owes the account — a delete or an
  * edit that never landed — is sent here, so closing the tab does not lose it. It is owed to the
  * account that made it and is never sent for anybody else who signs in on this machine.
+ *
+ * ⚠️ AND `signedInAs` IS ASKED BEFORE EVERY SEND, whether that account is still the one signed in. The
+ * rest of a slow first sync went to whoever signed in next, over their own things of those names. What
+ * they change meanwhile is owed to them.
  */
-export async function syncLibrary(uid: string): Promise<SyncResult> {
+export async function syncLibrary(
+  uid: string,
+  signedInAs: () => string | null = () => uid,
+): Promise<SyncResult> {
+  const still = () => signedInAs() === uid
+  const seen = snapshot()
+  const owed = owedTo(uid)
+  const out: SyncResult = {
+    pulled: 0,
+    pushed: 0,
+    failed: 0,
+    refused: [],
+    tooBig: [],
+    seen,
+    owed,
+  }
+  /* ⚠️ LISTENING FROM THE FIRST LINE, because all of this can take a minute on a bad connection */
+  const stores = watchStores(seen, () => {
+    const who = signedInAs()
+    takeDown(seen, who ? { who, box: who === uid ? owed : owedTo(who) } : null)
+  })
+  try {
+    await sync(uid, still, out, stores.quietly)
+  } finally {
+    stores.off()
+    keepOwed(uid, owed)
+  }
+  return out
+}
+
+async function sync(
+  uid: string,
+  still: () => boolean,
+  out: SyncResult,
+  quietly: Sender['quietly'],
+): Promise<void> {
   const supabase = getSupabaseClient()
-  const { data: index, error } = await supabase.rpc('library_index')
+  const { seen, owed } = out
   /* ⚠️ THE REASON TRAVELS. This returned `null`, and App.tsx did not look at the result at all,
      so a failing list was invisible from the room and from the console alike — the only trace was
      a bare 500 in the network tab with nothing saying what had not happened because of it. */
-  if (error)
-    return {
-      pulled: 0,
-      pushed: 0,
-      failed: 0,
-      refused: [],
-      tooBig: [],
-      why: error.message || 'could not read the account library',
-    }
+  const unread = (why = 'could not read the account library') => {
+    out.why = why
+  }
+  /* ⚠️ AN ANSWER THAT IS NOT A LIST IS NOT AN EMPTY ONE. Read as empty, it was "the account has
+     nothing", and everything here was sent over whatever it had */
+  const listed = await supabase.rpc('library_index')
+  if (listed.error || !Array.isArray(listed.data)) return unread(listed.error?.message)
+  if (!still()) return unread('signed out before it had loaded')
 
-  const owed = owedTo(uid)
-  const hereRows = snapshot()
-  const { send: owedNow, stale } = due(owed, hereRows)
-  for (const k of stale) owed.delete(k)
-  /* ⚠️ DELETED HERE AND NOT YET GONE THERE. The account still lists these, and pulling them back
-     is the exact bug the outbox is for — whether or not the drop below lands this time. */
-  const deleted = new Set(owedNow.filter((s) => s.op === 'drop').map((s) => s.key))
+  const sender: Sender = {
+    who: uid,
+    box: owed,
+    seen,
+    still,
+    quietly,
+    hold: (s, why) => {
+      if (s.op === 'drop') return
+      const { kind, name } = s.item
+      if (why === null) out.tooBig.push({ kind, name })
+      else {
+        out.failed++
+        out.refused.push({ kind, name, why })
+      }
+    },
+    log: () => {},
+  }
 
-  const named = (Array.isArray(index) ? index : [])
+  /* the owed deletes first: a delete makes room, and the account refuses an add when it is full */
+  const dropped = await sendOwed(
+    owing(owed, seen).filter((s) => s.op === 'drop'),
+    sender,
+  )
+  out.failed += dropped.failed
+
+  const named = listed.data
     .map((v) => v as { kind?: unknown; name?: unknown })
     .filter((v): v is { kind: Kind; name: string } => isKind(v.kind) && typeof v.name === 'string')
-    .filter((v) => !deleted.has(slot(v.kind, v.name)))
 
   /* what is here already decides what is worth asking for */
-  const hereKeys = new Set(hereRows.keys())
-  const want = bodiesWanted(named, hereKeys, (k) => merges(k as Kind))
+  const want = bodiesWanted(named, new Set(seen.keys()), (k) => merges(k as Kind))
 
-  let bodies: unknown = []
+  let bodies: unknown[] = []
   if (want.length) {
     const got = await supabase.rpc('library_bodies', { p_slots: want })
-    if (got.error)
-      return {
-        pulled: 0,
-        pushed: 0,
-        failed: 0,
-        refused: [],
-        tooBig: [],
-        why: got.error.message || 'could not read the account library',
-      }
+    if (got.error || !Array.isArray(got.data)) return unread(got.error?.message)
+    if (!still()) return unread('signed out before it had loaded')
     bodies = got.data
   }
 
-  const remote: Row[] = (Array.isArray(bodies) ? bodies : [])
+  const remote: Row[] = bodies
     .map((v) => v as { kind?: unknown; name?: unknown; body?: unknown })
     .filter((v): v is Row => isKind(v.kind) && typeof v.name === 'string' && !!v.body)
+
+  const came: string[] = []
+  for (const r of remote) {
+    const k = slot(r.kind, r.name)
+    /* ⚠️ ASKED NOW AND NOT BEFORE THE BODIES WERE. They took a moment to come, and somebody may have
+       saved a thing of that name while they did: theirs coming in on top of it was the new work
+       gone.
+
+       ⚠️ A merged kind is never skipped for being present. "I already have one" is the whole
+       test for a song and is no answer at all for a record — theirs may be the quicker time. */
+    if (!merges(r.kind) && seen.has(k)) continue
+    /* ⚠️ DELETED HERE AND NOT YET GONE THERE. Pulling it back is the exact bug the outbox is for,
+       whether it was deleted on an earlier visit or a moment ago, while this was being asked. Unless
+       what it has is something else of that name, which was not deleted and does come in. */
+    if (owed.get(k)?.op === 'drop' && oursOf(uid, owed, k).includes(printOf(r))) continue
+    let took = false
+    quietly(() => (took = adoptLocally(r)))
+    if (took) out.pulled++
+    else if (!merges(r.kind)) out.failed++
+    /* a merged kind that changed nothing is neither a pull nor a failure — it was already level */
+    came.push(k)
+  }
+  level(seen, came)
+  const theirKeys = new Set(named.map((r) => slot(r.kind, r.name)))
+  keepLast(uid, (all) => {
+    for (const k of Object.keys(all)) if (!seen.has(k) && !theirKeys.has(k)) delete all[k]
+    for (const k of came) delete all[k]
+    /* ⚠️ ONLY WHERE NOTHING IS KNOWN YET, because this browser's may have been changed since the
+       account had it. If it had, this is only a print that will match nothing */
+    for (const [k, r] of seen)
+      if (theirKeys.has(k) && !merges(r.kind) && !(k in all)) all[k] = printOf(r)
+  })
 
   /**
    * ⚠️ THE PUSH HALF NEEDS THE NAMES, NOT THE BODIES, and that is why this is two sets. It
    * asks "does the account already have a thing in this slot" to decide whether to send ours —
    * which the index answers for everything, including rows whose bodies were never fetched. Using
-   * `remote` for that would have pushed a copy of every item this browser already had, over the
-   * top of the identical one already there: the exact opposite of the saving.
+   * `remote` for that would have asked the account about every item this browser already had: the
+   * exact opposite of the saving.
    */
-  const theirKeys = new Set(named.map((r) => slot(r.kind, r.name)))
-
-  const out: SyncResult = { pulled: 0, pushed: 0, failed: 0, refused: [], tooBig: [] }
-
-  /* the owed deletes first: a delete makes room, and the account refuses an add when it is full */
-  for (const s of owedNow) {
-    if (s.op !== 'drop') continue
-    const r = await drop(s.kind, s.name)
-    if (r.outcome === 'sent') owed.delete(s.key)
-    else out.failed++
-  }
-
-  const here = hereKeys
-  for (const r of remote) {
-    /* ⚠️ A merged kind is never skipped for being present. "I already have one" is the whole
-       test for a song and is no answer at all for a record — theirs may be the quicker time. */
-    if (!merges(r.kind) && here.has(slot(r.kind, r.name))) continue
-    if (adoptLocally(r)) out.pulled++
-    else if (!merges(r.kind)) out.failed++
-    /* a merged kind that changed nothing is neither a pull nor a failure — it was already level */
-  }
-
-  /* ⚠️ READ AGAIN, AFTER THE MERGE. localRows() was snapshotted above to answer "what is here";
-     the pull has since rewritten the merged kinds, and pushing the pre-merge copy would send
-     back exactly the version we just improved on. */
   const theirs = new Map(remote.map((r) => [slot(r.kind, r.name), r]))
-  for (const r of localRows()) {
-    const k = slot(r.kind, r.name)
+  for (const [k, r] of seen) {
+    const merged = merges(r.kind)
+    /* an edit that never landed: the account has this NAME, and maybe an older body under it — or
+       somebody else's thing */
+    if (owed.has(k) && !merged) continue
+    /* the merge has run, so ours is theirs-or-better; only send it if it is actually better —
+       and not at all if the merge had nowhere to be written, or the half would replace the whole */
     const had = theirs.get(k)
-    const owedEdit = owed.get(k)?.op === 'put'
-    const push = shouldPush({
-      /* ⚠️ asked of the INDEX, so a body we never fetched still counts as present — see above */
-      theyHaveIt: theirKeys.has(k),
-      /* ⚠️ an edit that never landed: the account has this NAME, and an older body under it */
-      owed: owedEdit,
-      merged: merges(r.kind),
-      /* the merge has run, so ours is theirs-or-better; only send it if it is actually better */
-      same: !!had && JSON.stringify(had.body) === JSON.stringify(r.body),
-    })
-    if (!push) {
-      /* already level, so nothing is owed for it any more */
-      if (owedEdit) owed.delete(k)
-      continue
-    }
-    /* ⚠️ MEASURED, NOT ASKED — see SyncResult. Only what is about to be sent is measured: a row
-       the account already holds fitted, or it would not be there. */
-    if (!fitsAccount(r.body)) {
-      out.tooBig.push({ kind: r.kind, name: r.name })
-      noteNotKept(r.kind, r.name, 'too-big', uid)
-      continue
-    }
-    const res = await put(r)
-    if (res.outcome === 'sent') {
-      out.pushed++
+    const same = merged && (mergeMissed() || (!!had && printOf(had) === printOf(r)))
+    if (shouldPush({ theyHaveIt: theirKeys.has(k), merged, same }))
+      owed.set(k, owed.get(k) ?? { op: 'put', kind: r.kind, name: r.name })
+    /* already level, so nothing is owed for it any more */ else if (had && !mergeMissed())
       owed.delete(k)
-      noteKept(r.kind, r.name)
-    } else {
-      out.failed++
-      if (res.outcome === 'refused') {
-        out.refused.push({ kind: r.kind, name: r.name, why: res.why })
-        noteNotKept(r.kind, r.name, whyNot(res.why), uid)
-        /* ⚠️ OWED, WHERE THE WATCHER'S OWN REFUSALS ARE. A new item the account would not take
-           was in no outbox, so "your library is full — delete something first" was a sentence
-           nothing acted on: the delete landed, room was made, and nothing asked about this
-           again until the next load, while the line went on saying the account was full. Owed
-           and held (App hands `refused` to watchLibrary), a delete that lands asks again. */
-        if (!owed.has(k)) owed.set(k, { op: 'put', kind: r.kind, name: r.name })
-      }
-    }
   }
-  keepOwed(uid, owed)
-  return out
+
+  /**
+   * ⚠️ OWED LIKE ANYTHING ELSE, THOUGH THE ACCOUNT HAS JUST SAID IT HAS NO SUCH NAME. These went
+   * straight out on the strength of that list, and there can be hundreds: by the last of them the
+   * list was minutes old, and what another device had saved since was gone.
+   */
+  const r = await sendOwed(
+    owing(owed, seen).filter((s) => s.op === 'put'),
+    sender,
+  )
+  out.pushed += r.sent
+  out.failed += r.failed
 }
 
 /**
@@ -438,7 +1145,8 @@ export async function syncLibrary(uid: string): Promise<SyncResult> {
  * ⚠️ AND IT IS NOT SENT UNTIL THE ACCOUNT SAYS SO. This moved its snapshot on whether or not a
  * put or a drop had landed, so a failed delete was never sent again — and the next load pulled
  * the item back — and a failed edit was never sent again either. A change is now written into
- * the outbox (outbox.ts) the moment it is seen and leaves only when the account confirms it; until
+ * the outbox (outbox.ts) the moment it is seen and leaves only when the account confirms it, or
+ * turns out to have something else under that name; until
  * then it is sent again after a bounded backoff, on the next change, when the network comes back,
  * and by the next load's sync.
  *
@@ -446,14 +1154,16 @@ export async function syncLibrary(uid: string): Promise<SyncResult> {
  * owed to the account that was signed in when the change happened, and while nobody is signed
  * in a change is nobody's to send — which is what happened before, minus the refused requests.
  *
- * ⚠️ `synced` IS WHAT THE LOAD'S SYNC WAS REFUSED, so it waits here exactly as a refusal of the
+ * ⚠️ `synced` IS HOW THE LOAD'S SYNC LEFT THINGS. `refused` waits here exactly as a refusal of the
  * watcher's own does: not asked again on every change, and asked again when a delete makes room.
+ * `seen` and `owed` are what this goes on from, so a save made while the page was syncing is a
+ * change like any other — and is sent straight away, because there may be no other.
  */
 export function watchLibrary(
   signedInAs: () => string | null,
-  synced?: { uid: string; refused: ReadonlyArray<{ kind: string; name: string }> },
+  synced?: { uid: string } & Pick<SyncResult, 'refused' | 'seen' | 'owed'>,
 ): () => void {
-  let last = snapshot()
+  const seen = synced?.seen ?? snapshot()
   let busy = false
   /* a change that arrived while a pass was out — it used to be dropped until the next one */
   let again = false
@@ -463,6 +1173,7 @@ export function watchLibrary(
   /* this visit's copy of each account's outbox, so a disk that will not take it loses nothing
      the tab can still send */
   const boxes = new Map<string, Outbox>()
+  if (synced) boxes.set(synced.uid, synced.owed)
   /* what each account refused this visit; asked again when it changes or room is made */
   const held = new Map<string, Set<string>>()
   if (synced?.refused.length)
@@ -473,51 +1184,30 @@ export function watchLibrary(
     let box = boxes.get(who)
     if (!box) {
       box = owedTo(who)
+      /* ⚠️ A LATER MEMBER'S IS READ LONG AFTER THIS TAB READ ITS STORES, and another tab may have written
+         it. What it owes there and this tab does not hold is not this one's to send: Ann's Rex, still in
+         this tab, went to Bo as the one he had drawn in the other */
+      if (synced)
+        for (const [k, o] of [...box]) {
+          const here = seen.get(k)
+          const same = here ? o.op === 'put' && printOf(here) === o.ours?.at(-1) : o.op === 'drop'
+          if (!same) box.delete(k)
+        }
+      /* not this tab's doing, so nothing is crossed out on the disk */
+      written.set(box, new Map(box))
       boxes.set(who, box)
     }
     return box
   }
 
-  /**
-   * Note what changed since the last look, into the outbox ON DISK, now. Returns who it is owed to.
-   *
-   * ⚠️ ON EVERY CALL, BUSY OR NOT. This used to happen only at the start of a pass, and a change
-   * made while a pass was out waited for that pass's sends to finish — so a tab closed in between
-   * lost it, and the next load pulled the deleted item back (found in review, 28 Nov 2026). Now
-   * settle() records first and only then decides whether a pass can start.
-   *
-   * ⚠️ AND INTO THE LIVE MAP, IN PLACE. noteChanges answers with a new map; swapping it in while a
-   * pass is out would leave that pass deleting from, and writing out, a stale copy.
-   */
+  /** Take down what has changed (see takeDown). Returns who it is owed to. */
   const record = (): string | null => {
-    const now = snapshot()
     const who = signedInAs()
-    /* signed out, nothing is owed — but what changed is still worked out, for the lines below */
-    const noted = noteChanges(who ? boxOf(who) : new Map<string, Owed>(), last, now)
-    last = now
-    /**
-     * ⚠️ THE LINES FOLLOW THE ITEM, SIGNED IN OR NOT, because they outlive a sign-out now (see
-     * notKept.ts noteAccount) and Paint still draws "too big" to somebody signed out.
-     *
-     * Gone from here: there is no longer an item to say anything about. Changed, and now small
-     * enough: "too big" stopped being true when the change was made, not when a send lands — a
-     * send that never gets an answer would have kept it through every retry. If the account then
-     * refuses the new body, the pass says so with the account's own reason. A reason about the
-     * ACCOUNT stays until the account is asked again; the change does not answer that.
-     */
-    for (const k of noted.touched) {
-      const o = noted.box.get(k)!
-      if (o.op === 'drop') noteKept(o.kind, o.name)
-      else if (fitsAccount(now.get(k)!.body)) noteFits(o.kind, o.name)
-    }
+    const touched = takeDown(seen, who ? { who, box: boxOf(who) } : null)
     if (!who) return null
-    const box = boxOf(who)
-    for (const k of noted.touched) box.set(k, noted.box.get(k)!)
     const refused = held.get(who) ?? new Set<string>()
     held.set(who, refused)
-    for (const k of noted.touched) refused.delete(k)
-    /* ⚠️ written down BEFORE anything is sent, so a tab closed mid-send still owes it */
-    keepOwed(who, box)
+    for (const k of touched) refused.delete(k)
     return who
   }
 
@@ -528,75 +1218,33 @@ export function watchLibrary(
     const box = boxOf(who)
     const refused = held.get(who)!
 
-    const { send, stale } = due(box, last, refused)
-    for (const k of stale) box.delete(k)
-    /**
-     * ⚠️ THE ENTRY EACH SEND WAS BUILT FROM, taken now and not beside the send. This read the box
-     * just before each send, which is after every earlier send in the pass has been awaited — and
-     * a delete made during one of those awaits has already replaced the put with a drop. So the
-     * old put went out anyway, the account answered "sent", and the check meant to spare a newer
-     * entry compared the drop with itself and deleted it: the picture was on the account with
-     * nothing owed against it, and the next load pulled the deleted thing back.
-     */
-    const builtFrom = new Map(send.map((s) => [s.key, box.get(s.key)]))
-    let failed = false
-    let roomMade = false
-    for (const s of send) {
-      /* ⚠️ owed to THIS account: if somebody else signed in mid-pass, the rest waits for it */
-      if (signedInAs() !== who) break
-      const owed = builtFrom.get(s.key)
-      /* ⚠️ NO LONGER WHAT IS OWED — deleted or changed while an earlier send was out. Not sent,
-         and not held or said either. The change that replaced it was recorded by settle(), which
-         also asked for another pass, and that pass sends what is owed now. */
-      if (box.get(s.key) !== owed) continue
-      /* ⚠️ TOO BIG IS KNOWN WITHOUT ASKING (see SyncResult): held like a refusal, so it waits
-         for the item to change, and said where the item is drawn. Nothing is sent. */
-      if (s.op === 'put' && !fitsAccount(s.item.body)) {
-        refused.add(s.key)
-        noteNotKept(s.item.kind, s.item.name, 'too-big', who)
-        continue
-      }
-      const r = s.op === 'drop' ? await drop(s.kind, s.name) : await put(s.item)
-      const what = s.op === 'drop' ? `${s.kind} "${s.name}"` : `${s.item.kind} "${s.item.name}"`
-      /* ⚠️ and asked again once it answers: an answer about an entry that has since been replaced
-         is about a body, or an item, that is not here any more — a refusal landing after the
-         picture was deleted used to leave "not on your account" about something in neither place */
-      const current = box.get(s.key) === owed
-      if (r.outcome === 'sent') {
-        /* ⚠️ only the entry that was sent: one recorded while it was out is newer, and still owed */
-        if (current) box.delete(s.key)
-        if (s.op === 'drop') {
-          roomMade = true
-          /* gone from both: whatever is still said about it is about nothing */
-          if (current) noteKept(s.kind, s.name)
-        } else if (current) noteKept(s.item.kind, s.item.name)
-      } else if (r.outcome === 'refused') {
-        /* ⚠️ the watcher cannot show anything itself — it fires long after any button was
-           pressed — so it says it where the item is drawn (library/notKept.ts), and in the
-           console where the account's own sentence is findable */
-        if (current) {
-          refused.add(s.key)
-          if (s.op === 'put') noteNotKept(s.item.kind, s.item.name, whyNot(r.why), who)
-        }
-        console.warn(`[library] ${what} was not kept: ${r.why}`)
-      } else {
-        failed = true
-        if (tries === 0)
-          console.warn(`[library] ${what} has not reached your account yet: ${r.why}`)
-      }
-    }
-    keepOwed(who, box)
+    const r = await sendOwed(owing(box, seen, refused), {
+      who,
+      box,
+      seen,
+      still: () => signedInAs() === who,
+      quietly: stores.quietly,
+      hold: (s) => refused.add(s.key),
+      /* ⚠️ the watcher cannot show anything itself — it fires long after any button was pressed —
+         so a refusal is said where the item is drawn (library/notKept.ts), and here */
+      log: (what, outcome, why) => {
+        if (outcome === 'refused') console.warn(`[library] ${what} was not kept: ${why}`)
+        else if (tries === 0)
+          console.warn(`[library] ${what} has not reached your account yet: ${why}`)
+      },
+    })
+    if (r.more) again = true
     /* a delete that landed may be the room a refused add was waiting for */
-    if (roomMade && refused.size) {
+    if (r.roomMade && refused.size) {
       refused.clear()
       again = true
     }
-    return failed
+    return r.failed > 0
   }
 
   const settle = () => {
     if (stopped) return
-    /* written down first, whatever happens next — see record() */
+    /* written down first, whatever happens next — see takeDown */
     record()
     if (busy) {
       again = true
@@ -641,23 +1289,14 @@ export function watchLibrary(
     tries = 0
     settle()
   }
-  const online = typeof window !== 'undefined' && typeof window.addEventListener === 'function'
-  if (online) window.addEventListener('online', fresh)
+  if (canListen()) window.addEventListener('online', fresh)
 
-  /* ⚠️ The park too, or a record set in this session would sit here until the next sign-in.
-     A win only ever improves the document, so the push half is all that ever fires for it —
-     the drop half needs the slot to disappear, which takes deleting every record you have. */
-  const offs = [
-    subscribeLibrary(fresh),
-    subscribeGallery(fresh),
-    subscribePresets(fresh),
-    subscribePets(fresh),
-    subscribeWins(fresh),
-  ]
+  const stores = watchStores(seen, fresh)
+  if (synced) fresh()
   return () => {
     stopped = true
     if (timer) clearTimeout(timer)
-    if (online) window.removeEventListener('online', fresh)
-    offs.forEach((off) => off())
+    if (canListen()) window.removeEventListener('online', fresh)
+    stores.off()
   }
 }

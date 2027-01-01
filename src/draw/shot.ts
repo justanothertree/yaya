@@ -225,13 +225,13 @@ export function packShot(d: Drawing): { text: string } | { why: string } {
  * ⚠️ A BLANK ONE IS "Shot", NOT "" OR "Untitled". Left blank it is kept as "Untitled", over any
  * other picture called that, and the room reads "Untitled" as having no name at all.
  */
-export function freeName(name: string, taken: string[]): string {
+export function freeName(name: string, taken: string[], most = MAX_NAME): string {
   const has = new Set(taken.map((t) => t.trim().toLowerCase()))
-  const said = name.slice(0, MAX_NAME).trim() || 'Shot'
+  const said = name.slice(0, most).trim() || 'Shot'
   if (!has.has(said.toLowerCase())) return said
   for (let n = 2; ; n++) {
     const tail = ` ${n}`
-    const next = said.slice(0, MAX_NAME - tail.length).trim() + tail
+    const next = said.slice(0, most - tail.length).trim() + tail
     if (!has.has(next.toLowerCase())) return next
   }
 }
