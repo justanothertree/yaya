@@ -6963,6 +6963,7 @@ Defaults taken, each easy to change:
   day, so an old page would find everything it asks for and nobody would see any of this. That is a
   change to the deploy itself (`.github/workflows/deploy.yml`; a build's files are about 6 MB), so it is
   Evan's to decide.
+  ✅ **Built 30 Dec 2026, §99.** What is above still answers for a page more than a day old.
 - `singer-vibe.html`, the unlisted page, can still come up blank in the same way.
 - The Tree of Life (switched off in production) and the visualiser's window are fetched without a
   second try. Both are in folders this change was told to leave alone.
@@ -7122,6 +7123,150 @@ Defaults taken, each easy to change:
 going in the same Games window. Signing in was tried on this machine with a made-up account and a
 stand-in for the server, at 1280 and 390 wide, in Chrome, Firefox and Safari's engine. The canvas, the
 ⚙, the reload and the wrong password were tried in Chrome only.
+
+---
+
+## 99. A build's files stay up for a day after the next one replaces it (30 Dec 2026)
+
+You asked for the last build's files to be kept for a day, so an old page finds what it asks for, and
+for the size and the clearing up to be explained. It is the cure parked in §96.
+
+**What was wrong.** A deploy replaced everything, and most files change name every time, because the
+commit is written into the site's first script. Of 101 files named by one live build, the next had 42.
+A page already open got a 404 for the rest.
+
+**What it does now.** Each deploy publishes a list of its files, `build-files.json`. The next one reads
+that list off the live site, copies over the files it does not have itself, and publishes both. Only
+files with a hash in the name are kept, never a page or the service worker, and a file of the new build
+is never written over. Each copy is checked against the list, so half a file is not published. The
+step is `scripts/keep-old-files.mjs`, between the build and the upload in
+`.github/workflows/deploy.yml`.
+
+**It cannot stop a deploy.** If anything goes wrong it warns, and the site goes out without the old
+files, as before. It stops asking after a minute, after ten files that do not come, or at once if
+GitHub says it is being asked too much, and keeps what had arrived by then.
+
+**How big it gets.** One build is about 6 MB. Each deploy in the last day adds about 5 MB: about 11 MB
+after one, 105 MB after twenty. The old files are held to 200 MB, and past that the oldest go first.
+That is about 40 deploys. The busiest 24 hours so far had 58 (22 Nov), and on a day like that the oldest
+pages lose their files early and load themselves again (§96). GitHub allows a site 1 GB. Each run's own
+page on GitHub says what it kept and how much it weighs.
+
+**How it gets cleaned up.**
+
+- The day starts when a file is replaced, not when it was built. A build that was up for a week is still
+  kept for a day after the next one.
+- Nothing runs on a timer. A file goes at the first deploy that comes a day or more after it was
+  replaced. So after a quiet week the old ones are still there, and they all go at the next deploy.
+- To clear them at once: on GitHub, Actions, "Deploy to GitHub Pages", Run workflow, and tick "Take the
+  old files off the site now, not after a day". It is a whole deploy, so about eight minutes, and up to twelve.
+
+**The first deploy with this keeps nothing**, because the live site has no list yet. It warns, and says
+that is expected. The one after it is the first that helps anybody.
+
+Defaults taken, each easy to change:
+
+- **99a. An old page goes on running the old code for up to a day**, or longer if nothing is deployed
+  after that. It used to be told "The site updated while you were here" when it opened a room that had
+  gone. Now the room opens, as it was. So a fix reaches a tab that is already open later than it did,
+  and a database function the old code calls has to go on answering it for that long. The other choice
+  is a shorter time: `DAY` in the script.
+- **99b. The live site is the only record of what to keep.** The other choices are GitHub's cache or a
+  saved copy of the last run. Either can hold a build that was cancelled and never went out, or have
+  expired by the time it is wanted.
+- **99c. 200 MB.** 300 MB would cover a day of 58 deploys, and 100 MB would mean a quicker upload on any
+  busy day. Nobody knows yet how long GitHub takes to publish a site that size, and it gives up after ten
+  minutes, so this starts in the middle.
+- **99d. A build that should not have gone out stays up for its day too**, for anybody who has a file's
+  address. That is what the tick box is for. A key that went out with one should be changed anyway.
+
+**Left as they are:**
+
+- `CLAUDE.md` says the address of an old first script answers 404 after the next deploy. For a day now
+  it answers with the old code. To check that a deploy landed, start from the live page, as it says.
+- If the live site cannot be read on one deploy, everything kept until then goes, and those pages load
+  themselves again (§96).
+- Running only the deploy job of an older run again puts that older site back, and the newer build's
+  files are gone with it. Run the whole workflow again instead.
+
+**Not checked:** the workflow on GitHub itself. It was tried with four real builds against a pretend
+site on this machine: inside the day every file of every older page came back the same, up to 213 in
+about two seconds, and past it they were gone. GitHub keeps a copy of each file for ten minutes, but it
+dropped the old ones the moment a deploy landed (watched on 30 Dec), so the list read is the last one
+published. Not known: how many files GitHub hands out before it says to slow down, and how long it takes
+to publish a site near 200 MB (6 MB takes 9 seconds, and the limit is ten minutes).
+
+---
+
+## 100. A saved file waits a minute for you (30 Dec 2026)
+
+On `fix/download-link-stays`. A picture, GIF or shot file saved from Paint was let go of after one
+second. An iPhone asks "Do you want to download…?" first and reads the file when you answer, so
+anybody slower than that got nothing. It is held for a minute now, and the link is on the page while
+it is pressed, which some browsers need.
+
+- **100a. The account's backup file goes the same way** — default taken. It had the same second, and it
+  is the one file nobody wants to find missing. Both use one helper now, `src/lib/saveFile.ts`.
+- **100b. Up to a minute of files is kept in memory.** Pressing Save ten times on a big GIF holds ten
+  of them until each one's minute is up. The other choice is a shorter hold, and a slower thumb gets
+  nothing.
+
+**The same second is in other rooms**, left for whoever owns them: Chronicle's copy
+(`src/chronicle/YourCopy.tsx`), the Instrument's MIDI file (`src/instrument/ExportSong.tsx`) and the
+Lab's toys (`src/gpu/*Demo.tsx`, `morphExport.ts`). Each can call `saveFile` instead.
+
+**Not checked:** a real iPhone. What is tested is a browser that reads the file half a minute later.
+
+---
+
+## 101. The Movies card counts ratings again: a draft, not applied (30 Dec 2026)
+
+The 🎬 Movies card ("12 movies rated in your shared circuits") has been missing from every member's
+page since 3 Nov 2026, their own included. §94 parked it, because it needs SQL. The SQL is written
+now. **The site does the same as before until you say yes to it.**
+
+**What was wrong.** `get_member_profile` counted the old map of scores that each review used to carry.
+The map was emptied on 3 Nov, so the answer has been 0 for everybody, and the page draws no card for 0.
+
+**What the draft does.** It counts the rows in `circuit_ratings`, where ratings are kept. That is the
+one statement that changes. Nobody is told of a rating they could not already open, except a suspended
+member, who would see the number as they see the circuits' names today. A page whose Activity setting
+keeps you out still says nothing. The card comes back with no change to the site.
+
+It is `docs/2026-12-30-movies-card-counts-ratings.DRAFT.sql`, with its way back beside it. It refuses
+to run if production's function is not the one it was written from. The first query at the top of it
+(Check A) reads that and changes nothing, so it comes first. On every pull request CI asks today's
+function, which must fail, then the draft, then nine wrong versions of it, then the way back.
+
+Defaults taken, each easy to change:
+
+- **101a. Movies only.** The card says movies, and the 🎬 Movies chip in Ratings counts only those, so a
+  beer or a restaurant is not in the number. The query in §94 would have counted them. The other
+  choice is every kind: take out the one line `and mv.kind = 'movie'`, and "movies rated" on the card
+  would want another word.
+- **101b. Circuits the two of you are in now.** On your own page that is every circuit you are in. A
+  rating left behind in a circuit one of you has left is not counted, and nor is a pick you kept to
+  yourself. The other choice is every rating the reader could open, which takes in films from
+  circuits you do not share.
+- **101c. The same film on two boards counts twice**, if they rated it on both. Each board has its own
+  row and its own score, and only the title says they are one film. The other choice is to count
+  titles, which would make one film of two that share a name.
+- **101d. The public page and the demo are left alone.** They count the rows already, but every kind in
+  every circuit, so somebody signed out can be shown a bigger number than a member is. The other
+  choice is movies only there too, which is two more functions to change.
+- **101e. A rating with only a vibe or a note counts.** It does for the Critic achievement. The Ratings
+  room's own Rated numbers leave those out, so the two can differ by a few. The other choice is one
+  more line in the draft, `and r.score is not null`.
+
+**Parked:**
+
+- With one film the card says "1 movies rated". It always has. One line in `src/sections/Profile.tsx`.
+- Your own profile, left open beside Ratings on the canvas, keeps the old number on the card until it
+  is opened again. A saved rating asks for the achievements again (§94), and not for this.
+
+**Not checked:** production's copy of the function, which nobody has read for this. CI's own database:
+the draft, its test, the way back and that CI step were run here on a small Postgres 17 built from the
+repository's schema. The card on a live page, which needs the draft applied.
 
 ---
 

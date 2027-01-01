@@ -114,10 +114,11 @@
       }
     </script>
     <!--
-      ⚠️ WHEN THE SITE'S OWN FIRST SCRIPT IS GONE, NOTHING ELSE CAN SAY SO. A deploy replaces every
-      file on the host, and a browser may keep its copy of this page for ten minutes, so somebody
-      back inside that time could be handed a page asking for a script that is no longer there: a
-      blank screen until they reloaded (seen in three browsers, 30 Dec 2026). This loads the page
+      ⚠️ WHEN THE SITE'S OWN FIRST SCRIPT IS GONE, NOTHING ELSE CAN SAY SO. A deploy leaves
+      the files it replaces up for a day (scripts/keep-old-files.mjs), but keeps none when it cannot
+      read the live site, and a browser may keep its copy of this page for ten minutes. So somebody
+      back inside that time can still be handed a page asking for a script that is no longer there:
+      a blank screen until they reloaded (seen in three browsers, 30 Dec 2026). This loads the page
       again, once, by itself. If that does not help, it says so and gives them a button.
 
       ⚠️ IT ASKS WHETHER THE FILE IS REALLY GONE, because the browser says "failed" for one that is
