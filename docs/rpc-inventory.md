@@ -240,8 +240,8 @@ Run on 2026-10-15, after eight chronicle migrations, and again on 2027-01-01:
 | tables readable with RLS off            | 0      | 0       | 0          |
 | `set_my_*` / `get_my_*` taking a target | 0      | 0       | 0          |
 
-On 1 Jan 2027 the nine functions `anon` may execute are the eight named in Rule 1 plus
-`lab_catalog`. The 15 Oct snapshot still said 8 because it was taken before that grant.
+On 1 Jan 2027 the nine functions `anon` may execute are the nine named in Rule 1. The 15 Oct
+snapshot says 8 because `lab_catalog` was granted after it, in November.
 
 And the house pattern itself, which had no query here and now does — every table reached only
 through definer RPCs should be RLS on, **zero** policies, **zero** grants:

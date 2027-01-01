@@ -14,18 +14,18 @@ Live at **[evancook.dev](https://evancook.dev)**.
 A single React + TypeScript app that doubles as a portfolio and a real, multi-module
 platform. Instead of describing past work, each nav section is something you can actually use:
 
-- **Home** — tools and toys my friends and family use every day, optionally "exploded" into a
-  draggable canvas of windows.
-- **Feed** — everything happening here in one list: sittings, workouts, ratings, snake scores and
-  trophies, five kinds in one round trip. Defaults to you and your friends, with an All members
-  tab. Members only.
+- **Home** — the front page: things to try, the work behind them, and a bit about me. On a wide
+  screen the rooms can open as windows on a draggable canvas.
+- **Feed** — everything happening here in one list and one round trip: sittings, workouts, ratings,
+  snake scores, trophies, comments, things people made and finished Lab matches. Defaults to you
+  and your friends, with an All members tab. Members only.
 - **Chat** — friends and conversations in one room: last-message previews, unread badges, and
   the thread where you call or challenge someone. One rooms model covers circuit rooms, a
   members-wide lounge, and friend DMs.
 - **The Circuit** — a fitness tracker for me and my friends: daily workout logging, a standings
-  board, and charts. Data syncs in real time across devices, is **owned per user**, and is
-  scoped to private "circuits" (groups). Signed-out visitors get a live public demo board plus
-  a sandbox to play in.
+  board, charts, and a feed of everybody's days with kudos and comments. Data syncs in real time
+  across devices, is **owned per user**, and is scoped to private "circuits" (groups). Signed-out
+  visitors get a live public demo board plus a sandbox to play in.
 - **Ratings** — group reviews of anything, not just movies: each review carries a category tag
   (movie, food, beer, restaurant, game…), so a circle can rate and compare whatever it likes,
   alongside a shared watchlist of things to try.
@@ -41,17 +41,18 @@ platform. Instead of describing past work, each nav section is something you can
 - **Games** — Snake (single-player, an online leaderboard, and room-based multiplayer over
   WebSockets), a playground, and minions you draw in Paint and walk through a park you built.
   The park is members-only and co-op over the same relay as Snake.
-- **Visualiser** — sixteen drawing modes over whatever is making sound: your microphone, the
+- **Visualiser** — dozens of drawing modes over whatever is making sound: your microphone, the
   instrument, a dropped track, or everyone in a call. Colour ramps, mirrors, trails, spin, bloom
   and feedback, and a whole room can watch one person's settings.
-- **Instrument** — a synthesiser you play with the keyboard, a mouse or a phone: eleven voices
+- **Instrument** — a synthesiser you play with the keyboard, a mouse or a phone: dozens of voices
   and a twelve-piece drum kit, a bar-based looper, a piano-roll editor, and songs you can save
-  and put on your profile. What it records is the notes you played, not the audio.
+  and put on your profile. What you play is kept as notes, not audio, and you can record your own
+  voice over it.
 - **Paint** — a drawing space that keeps the strokes you made rather than a picture of them, so a
   drawing stays sharp at any size, reaches a call in a few hundred bytes, and fits on a profile.
   Layers, frames, minions and the map maker live here.
-- **Lab** — a room of WebGPU toys: particles, nature, board and card games, puzzles, and things
-  to poke at. Open to everybody; the catalog is one of the signed-out RPCs.
+- **Lab** — a room of toys: particles, nature, board and card games, puzzles, and things to poke
+  at. About half run on WebGPU and need a recent browser. Open to everybody.
 - **Calls** — voice and screen sharing between members, and the co-presence that rides along with
   it: seeing each other's pointers, playing the instrument together, sharing a window, drawing on
   the same page.
@@ -72,7 +73,8 @@ the showcase, and a UI that explains itself to non-technical friends and family.
   thin typed client, with security-definer RPCs for privileged actions.
 - **State & sync:** a small external store (`useSyncExternalStore`) behind an adapter interface —
   localStorage when signed out, Supabase + realtime when signed in — with 30-step undo/redo.
-- **Multiplayer Snake:** a minimal Node.js `ws` relay (`server/`).
+- **Realtime play:** a Node.js `ws` relay (`server/`) for multiplayer Snake, the park, and the Lab's
+  live tables.
 - **Hosting:** GitHub Pages (custom domain) via GitHub Actions; the WebSocket server runs on any
   Node host.
 - **Tooling:** ESLint, Vitest, Husky + commitlint (Conventional Commits), GitHub Actions for
@@ -135,8 +137,7 @@ src/
   App.tsx            # SPA shell: nav, hash routing, theming, zoom, canvas toggle
   main.tsx           # entry point
   index.css          # global styles + design tokens
-  nav/               # places, groups, and hash aliases (Feed, Chat, Circuit, Ratings,
-                     #   Chronicle, Investments, Games, Visualiser, Instrument, Paint, Lab)
+  nav/               # the one list of places, their groups, and the old addresses that still work
   sections/          # one module per room (EvanCook, Circuit, Ratings, ChatPage, Chronicle,
                      #   Investments, GamesRoom, SnakeGame, AudioVisualizer, InstrumentRoom,
                      #   PaintRoom, GpuLab, Profile, SignIn, AccountSettings, AdminPanel,
@@ -151,17 +152,17 @@ src/
   park/              # the members-only park: creatures, maps, co-op
   pets/              # drawn minions and how they move
   audio/             # synth voices and FX buses, the looper, note editing, song files,
-                     #   the visualiser's sixteen modes and its colour ramps
+                     #   the visualiser's modes and its colour ramps
   instrument/        # the instrument room's own pieces
   draw/              # the paint format: strokes, packing, flood fill, and the local gallery
   gpu/               # Lab toys, WebGPU engines, and their shaders
   lab/               # Lab catalog, feedback, matches, and call-table social
   pictures/          # member photographs: upload, signed URLs, gallery
-  library/           # account sync for drawings, minions, songs, and maps
+  library/           # account sync for drawings, minions, songs, loops, and looks
   voice/             # WebRTC calls and screen sharing: session, presence, RNNoise, ringtone
   party/             # what rides along with a call: pointers, jamming, a shared transport
                      #   and clock, shared windows, drawing together
-  site/              # the home page's text as data, its store, and the admin editor
+  site/              # the home page: its text as data, and the small live demos on it
   theme/             # the three built-in themes plus the custom-palette system
   profile/           # per-member look: derived identity colour and banner styles
   hooks/             # cross-cutting hooks (notifications, reveal-on-scroll, scroll fade)
@@ -171,7 +172,8 @@ src/
   config/site.ts     # site metadata
 scripts/             # maintenance CLIs (broker CSV trade import, public-seed generator)
   fixtures/          #   invented-data broker exports for exercising the importer
-server/              # Node.js WebSocket relay for multiplayer Snake and the park
+server/              # Node.js WebSocket relay for multiplayer Snake, the park, and Lab tables
+supabase/            # migrations, edge functions, and the database guard tests
 docs/                # Supabase contract, RPC inventory, and a dated note per schema change
 public/              # static assets, CNAME, web manifest, sitemap
 .github/workflows/   # lint, typecheck, test, build, database guards, and GitHub Pages deploy
@@ -184,9 +186,9 @@ Prerequisites: Node `>=22.12` and npm. `.nvmrc` pins 22.
 ```bash
 npm install
 npm run dev        # Vite dev server (http://localhost:5173)
-npm run test       # Vitest over the pure modules
+npm run test       # Vitest: logic, components, and the relay
 npm run lint       # ESLint
-npm run typecheck  # tsc -b, the only real typecheck
+npm run typecheck  # tsc -b (plain `tsc --noEmit` checks nothing here)
 npm run build      # type-check + production build to dist/
 npm run preview    # preview the production build
 ```
@@ -204,8 +206,9 @@ Frontend (e.g. `.env.local`, never committed):
 
 Without Supabase configured, the app degrades gracefully to local-only behavior.
 
-WebSocket server (`server/`): `PORT`, plus optional `SUPABASE_URL` / `SUPABASE_ANON_KEY` to
-finalize multiplayer rounds. See [`server/README.md`](server/README.md).
+WebSocket server (`server/`): `PORT`, plus optional `SUPABASE_URL` / `SUPABASE_ANON_KEY` to check
+who is signed in, and `SUPABASE_SERVICE_ROLE_KEY` (server only, never in the browser) to save
+multiplayer rounds. See [`server/README.md`](server/README.md).
 
 ## Deployment
 
