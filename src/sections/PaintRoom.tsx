@@ -127,6 +127,8 @@ import { keptNoteMs, madeNote, stampNext, type Note } from '../pets/madeNote'
 import { PaintNote, StampDoor } from '../pets/PaintNote'
 import { subscribeWins, winsWith } from '../park/records'
 import { backIfSent, type Errand } from '../pets/errand'
+import { comeIntoView, whenShown } from '../nav/comeIntoView'
+import { whenFollowed } from '../nav/followHere'
 import { errandEnds, MINIONS_AT } from '../nav/places'
 import {
   PART_DOES,
@@ -748,7 +750,7 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
    * ⚠️ FOR ONE OPENING. The maker is mounted fresh each time and reads this once, so left set it
    * would choose the same picture the next time somebody pressed 🗺 Make a map for a different
    * reason. It is forgotten as soon as the maker is closed, here rather than in the close button,
-   * so every way of closing it — that button, an errand's way back — forgets it the same.
+   * so every way of closing it — that button, or an errand to make a minion — forgets it the same.
    */
   const [stampFirst, setStampFirst] = useState<string | null>(null)
   if (!making && stampFirst) setStampFirst(null)
@@ -2271,16 +2273,27 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
   }
 
   /**
-   * What the address bar asked this room to OPEN, once, on the way in.
+   * What the address bar asked this room to OPEN: on the way in, and again each time somebody
+   * presses a link that asks.
    *
    * ⚠️ BECAUSE "GO TO PAINT AND THEN PRESS THE BUTTON" IS THE JOURNEY BEING SHORTENED. The games
    * room's Minions page offers Make a minion and Make a map, and a link that only reaches the
    * page leaves you looking for the control — which is most of what was wrong with having these
    * spread over three tabs in the first place.
    *
-   * ⚠️ AN ENTRANCE, NOT A MIRROR, which is the rule GamesRoom's own hash reader states: read
-   * once and never written back, so the room never edits the address bar from under you. The
-   * empty dependency list is the whole of that promise.
+   * ⚠️ AN ENTRANCE, NOT A MIRROR, which is the rule GamesRoom's own hash reader states: never
+   * written back, so the room never edits the address bar from under you.
+   *
+   * ⚠️ AND ON THE CANVAS THE ROOM IS OFTEN OPEN ALREADY, so "Make a minion" pressed in the Games
+   * window only brought Paint to the front (OPEN-DECISIONS §103). It hears PRESSES, and never a
+   * hashchange: after Save minion the step before is the finished errand, so Back lands on it with the
+   * creature still on the page, and a hashchange cannot tell that from somebody asking. Nor is the
+   * press that opens Paint heard twice, because it is sent before the room is there.
+   *
+   * ⚠️ STARTED FROM AN EFFECT ON `sent`, NOT FROM THE LISTENER, the way `wayBack` is below. App moves
+   * the keyboard to the page when the room changes (its effect on `active`), which is this same
+   * commit, and a question opened in it lost the keyboard to that. From here it opens in the next one.
+   * A new object each time, so the same link pressed twice is two presses.
    */
   /**
    * ⚠️ AND WHETHER THERE IS A WAY BACK, which is the other half of the errand. Arriving here from
@@ -2291,28 +2304,51 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
    *
    * ⚠️ ONLY WHEN THEY CAME TO MAKE SOMETHING. Somebody who opened Paint to draw a picture has not
    * asked to be sent to the games room when they are done, and sending them would be worse than
-   * the walk. The outward journey is what earns the return one, which is why this is a ref set on
-   * arrival rather than a setting.
+   * the walk. The outward journey is what earns the return one, which is why this is a ref set by
+   * the link that sent them rather than a setting. Closing the guide does not end it.
    *
    * ⚠️ AND SOMEBODY A GAME SENT GOES BACK TO THAT GAME, with the friend's scrap or park they were
    * on their way to still in the address. `errandTo` is read with the errand, because the bar may
-   * say anything by the time it is finished — see errandEnds.
+   * say anything by the time it is finished — see errandEnds. The newest press wins. A map's button
+   * says Minions, so a map always ends there.
    */
   const errand = useRef<Errand | null>(null)
   const errandTo = useRef<`#${string}`>(MINIONS_AT)
+  /* the one part of it that is drawn: what the map maker's button says it will do */
+  const [mapErrand, setMapErrand] = useState(false)
+  const [sent, setSent] = useState<{ by: string } | null>(null)
+  /* the guide or its question, already open when an errand arrives: brought into view once more */
+  const [again, setAgain] = useState<object | null>(null)
+  useEffect(
+    () =>
+      whenFollowed((to) => {
+        if (to === 'paint') setSent({ by: window.location.hash })
+      }),
+    [],
+  )
   useEffect(() => {
-    const q = new URLSearchParams(window.location.hash.split('?')[1] ?? '')
-    const make = q.get('make')
-    if (make === 'map') {
-      errand.current = 'map'
-      setMaking(true)
-    } else if (make === 'minion') {
-      errand.current = 'minion'
-      errandTo.current = errandEnds(window.location.hash)
-      startPetWizard()
-    }
+    const by = sent?.by ?? window.location.hash
+    const make = new URLSearchParams(by.split('?')[1] ?? '').get('make')
+    if (make !== 'map' && make !== 'minion') return
+    errand.current = make
+    errandTo.current = make === 'minion' ? errandEnds(by) : MINIONS_AT
+    setMapErrand(make === 'map')
+    /* whatever has the room or lies over the guide steps aside, as it does for 〰 Morph. An unsaved
+       map goes the way ✕ Close sends it: a draft on this device, offered when the maker next opens */
+    setMorphing(null)
+    setTrying(false)
+    setSaving(null)
+    setMaking(make === 'map')
+    if (make === 'map') return
+    setToolsHidden(false)
+    if (!guideUp) return startPetWizard()
+    /* ⚠️ NOT startPetWizard OVER A GUIDE THAT IS OPEN: it would put the question on top of it. The step
+       stays as it is, and the question gets the keyboard back — owed only while the question is up, or
+       the next Undo to bring it back would pay it */
+    askTakesFocus.current = petAsk
+    setAgain({})
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
+  }, [sent])
 
   /**
    * ⚠️ THE WIZARD COMES TO YOU WHEN IT OPENS, because on a wide screen it is no longer the first
@@ -2324,13 +2360,29 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
      for both, since only one of them is ever on the page; answering "Keep drawing" swaps the short
      box for the tall one, so the guide is brought into view again when it replaces the question.
      On a phone the pinned Save bar and the nav cover the bottom of the screen, and the stylesheet
-     gives both boxes a scroll margin so `nearest` stops above them — see .paint-pet-guide. */
+     gives both boxes a scroll margin so `nearest` stops above them — see .paint-pet-guide.
+     ⚠️ On the canvas only Paint's own window may scroll, and a minimised one is waited for: see
+     comeIntoView and whenShown. */
   const guideRef = useRef<HTMLDivElement>(null)
   const wizardOn = !!petStep
   useEffect(() => {
-    if (!wizardOn && !petAsk) return
-    guideRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
-  }, [wizardOn, petAsk])
+    const box = guideRef.current
+    if (!box || (!wizardOn && !petAsk)) return
+    return whenShown(box, () => {
+      if (inWindow) comeIntoView(box)
+      else box.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+    })
+  }, [wizardOn, petAsk, again, inWindow])
+
+  /* ⚠️ AND A MAP'S ERRAND COMES IN AT THE TOP OF THE MAP MAKER. On the canvas this window is where the
+     last press left it, which after a minion is down at the guide: the field in view, and the way
+     back, the name and Keep all above it. Nowhere else, because the page App opens starts at its top. */
+  const mapTop = useRef<HTMLButtonElement>(null)
+  useEffect(() => {
+    const top = mapTop.current
+    if (!top || !mapErrand || !inWindow) return
+    return whenShown(top, () => comeIntoView(top))
+  }, [sent, making, mapErrand, inWindow])
 
   /**
    * ⚠️ THE QUESTION TAKES THE KEYBOARD, AND GIVES IT BACK. The guide never needed this, because
@@ -2351,8 +2403,8 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
    * ⚠️ ONLY FOR SOMEBODY WHO ASKED FOR THE GUIDE — the button, or the address that stands for it
    * (#paint?make=minion). Undo can bring the question back as well (see restore), and Undo is the
    * button pressed again and again: taking the focus off it would turn the second press into
-   * nothing. `askTakesFocus` is set by startPetWizard, which both of the first two go through,
-   * and spent here.
+   * nothing. `askTakesFocus` is set by startPetWizard, which both of the first two go through, and
+   * by an errand that finds the question up already (`again`), and spent here.
    *
    * ⚠️ AND IT GOES BACK ONLY WHEN IT WENT WITH THE BOX. ✕ Clear answers the question too, and so
    * can a friend's Clear; somebody who pressed Clear, or is typing a name somewhere else, keeps
@@ -2366,16 +2418,16 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
   useEffect(() => {
     if (petAsk) {
       askWasUp.current = true
-      if (askTakesFocus.current) guideRef.current?.focus({ preventScroll: true })
+      const box = askTakesFocus.current ? guideRef.current : null
       askTakesFocus.current = false
-      return
+      return box ? whenShown(box, () => box.focus({ preventScroll: true })) : undefined
     }
     if (!askWasUp.current) return
     askWasUp.current = false
     const at = document.activeElement
     if (!at || at === document.body || !at.isConnected)
       minionOpener.current?.focus({ preventScroll: true })
-  }, [petAsk])
+  }, [petAsk, again])
 
   /**
    * Back to the games room, once, if that is where the errand started — see errand.ts.
@@ -2392,7 +2444,7 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
    */
   const [wayBack, setWayBack] = useState<{ from: Errand } | null>(null)
   useEffect(() => {
-    if (wayBack) backIfSent(errand, wayBack.from, errandTo.current)
+    if (wayBack && backIfSent(errand, wayBack.from, errandTo.current)) setMapErrand(false)
   }, [wayBack])
   const goBackIfSent = (from: Errand) => setWayBack({ from })
 
@@ -6982,15 +7034,17 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
         <>
           {/* ⚠️ CLOSING IS FINISHING, so an errand that started in the minions room ends back
               there — see goBackIfSent. A map is made to be walked, and the place you walk it is
-              exactly the room the button was pressed in. */}
+              exactly the room the button was pressed in. On the canvas the maker stays open in this
+              window after that, and the button closes it again. */}
           <button
+            ref={mapTop}
             className="btn is-on paint-map-close"
             onClick={() => {
               if (errand.current === 'map') goBackIfSent('map')
               else setMaking(false)
             }}
           >
-            {errand.current === 'map' ? '✓ Done — back to Minions' : '✕ Close the map maker'}
+            {mapErrand ? '✓ Done — back to Minions' : '✕ Close the map maker'}
           </button>
           <MapMaker stamp={stampFirst} />
         </>

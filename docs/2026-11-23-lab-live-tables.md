@@ -1155,6 +1155,10 @@ in at 555, 876, 621 and 250 ms, with the same outcomes for the 390.
   `x-render-origin-server` header on `/health`) a missing close is now a WARN; a local run still
   requires the 1008, and the sentence must land within 1 s early / 4 s late of the timer, measured
   from the `welcome`. The rules are in `scripts/relay-smoke-lab.mjs`, with tests.
+  **1 Jan 2027:** a missing close behind Render is an ordinary pass now, when the socket ends 1006
+  between 15 and 25 s after the sentence, which is what the proxy does. Only an end at another time,
+  or none by 35 s, is a WARN. So the run through Render takes about 33 s, and says so first
+  (`OPEN-DECISIONS.md` §106).
 - **Then Evan reads `/relay-config` himself (his answer, above).** If `has.SUPABASE_URL` or
   `has.SUPABASE_ANON_KEY` is false on Render, every Lab table answers `door-unavailable`, which is
   safe and useless (P2).
