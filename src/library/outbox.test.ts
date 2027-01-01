@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest'
 import { slotKey } from './kept'
 import {
   due,
-  noteChanges,
+  known,
+  noteChanges as noteChangesBy,
   outcomeOf,
   packOutbox,
   readOutbox,
@@ -11,12 +12,18 @@ import {
   shouldPush,
   type Item,
   type Outbox,
+  verdict,
 } from './outbox'
 
 const item = (kind: string, name: string, body: unknown = { v: 1 }): Item => ({ kind, name, body })
 const rows = (...items: Item[]) => new Map(items.map((i) => [slotKey(i.kind, i.name), i]))
 const box = (...e: Array<['put' | 'drop', string, string]>): Outbox =>
   new Map(e.map(([op, kind, name]) => [slotKey(kind, name), { op, kind, name }]))
+/* a print as the body itself, so a test can read what was written down */
+const print = (i: Item) => JSON.stringify(i.body)
+const noteChanges = (
+  ...[owed, before, now]: Parameters<typeof noteChangesBy> extends [...infer A, unknown] ? A : never
+) => noteChangesBy(owed, before, now, print)
 const ops = (b: Outbox) => [...b.values()].map((o) => `${o.op} ${o.kind}:${o.name}`).sort()
 
 describe('what a change here owes the account', () => {
@@ -88,18 +95,41 @@ describe('what is sent', () => {
 
   /**
    * ⚠️ NEVER DELETE FROM THE ACCOUNT WHAT THIS BROWSER STILL HOLDS. A drop for something that is
-   * here again is stale, whatever road it came back by — the copy here is what wins.
+   * here again, whatever road it came back by, means the copy here is what the account should have.
    */
-  it('lets a drop go, unsent, when the thing is here again', () => {
+  it('sends what is here again rather than the delete that was owed for it', () => {
     const r = due(box(['drop', 'art', 'Dawn']), rows(item('art', 'Dawn')))
-    expect(r.send).toEqual([])
-    expect(r.stale).toEqual([slotKey('art', 'Dawn')])
+    expect(r.send).toEqual([{ key: slotKey('art', 'Dawn'), op: 'put', item: item('art', 'Dawn') }])
+    expect(r.stale).toEqual([])
   })
 
   it('lets a put go, unsent, when the thing is no longer here', () => {
     const r = due(box(['put', 'art', 'Dawn']), rows())
     expect(r.send).toEqual([])
     expect(r.stale).toEqual([slotKey('art', 'Dawn')])
+  })
+
+  /* the copy left behind by something that took another name: until the new one is there, it is all
+     the account has of it */
+  it('holds a delete back for the put it comes after, and lets it go with that', () => {
+    const left = (op: 'put' | 'drop'): Outbox =>
+      new Map([
+        ['art:rex', { op: 'drop', kind: 'art', name: 'Rex', after: 'art:rex 2' }],
+        ['art:rex 2', { op, kind: 'art', name: 'Rex 2' }],
+      ])
+    const names = (b: Outbox, now: Map<string, Item>) => {
+      const { send, stale } = due(b, now)
+      return [send.map((s) => `${s.op} ${s.key}`), stale]
+    }
+    const here = rows(item('art', 'Rex 2', 1))
+    expect(names(left('put'), here)).toEqual([['put art:rex 2'], []])
+    /* taken: nothing is owed for it, or it was deleted by hand */
+    const landed = left('put')
+    landed.delete('art:rex 2')
+    expect(names(landed, here)).toEqual([['drop art:rex'], []])
+    expect(names(left('drop'), rows())).toEqual([['drop art:rex', 'drop art:rex 2'], []])
+    /* gone while nobody was watching: the old one is all there is */
+    expect(names(left('put'), rows())).toEqual([[], ['art:rex', 'art:rex 2']])
   })
 
   it('holds back what the account refused this visit, without forgetting it', () => {
@@ -115,7 +145,7 @@ describe('what is sent', () => {
 
   it('matches a name the way the server does', () => {
     const r = due(box(['drop', 'art', '  DAWN ']), rows(item('art', 'dawn')))
-    expect(r.send).toEqual([])
+    expect(r.send.map((s) => s.op)).toEqual(['put'])
   })
 })
 
@@ -165,9 +195,83 @@ describe('when to ask again', () => {
   })
 })
 
+/**
+ * ⚠️ A SEND WENT OVER WHATEVER HAD THE NAME. A list that did not load, a minion saved as Rex, and the
+ * account's own Rex was replaced by it.
+ */
+describe('whether a send may go over what the account has', () => {
+  it('goes when nothing is there, and a delete of nothing has nothing to do', () => {
+    expect(verdict([], null, 'mine')).toBe('send')
+    expect(verdict(['was'], null, null)).toBe('level')
+  })
+
+  it('goes over anything that came from here: the copy before it, or one sent and never heard about', () => {
+    expect(verdict(['was', 'sent'], 'was', 'mine')).toBe('send')
+    expect(verdict(['was', 'sent'], 'sent', 'mine')).toBe('send')
+    expect(verdict(['was'], 'was', null)).toBe('send')
+  })
+
+  it('goes nowhere near anything else', () => {
+    expect(verdict(['was'], 'theirs', 'mine')).toBe('theirs')
+    expect(verdict(['was'], 'theirs', null)).toBe('theirs')
+  })
+
+  it('has nothing to do when the same thing is there, whether or not it was sent from here', () => {
+    expect(verdict([], 'mine', 'mine')).toBe('level')
+    expect(verdict(['was', 'mine'], 'mine', 'mine')).toBe('level')
+  })
+
+  it('knows nothing from an entry written down before any of this was', () => {
+    const [old] = readOutbox('[{"op":"drop","kind":"pet","name":"Rex"}]').values()
+    expect(verdict(old.ours, 'theirs', null)).toBe('theirs')
+    expect(verdict(old.ours, 'theirs', 'mine')).toBe('theirs')
+  })
+})
+
+describe('what is written down about what was here before', () => {
+  const ours = (b: Outbox) => [...b.values()][0].ours
+
+  it('is the copy before the change and the one after it', () => {
+    const was = rows(item('art', 'Dawn', 1))
+    expect(ours(noteChanges(new Map(), was, rows(item('art', 'Dawn', 2))).box)).toEqual(['1', '2'])
+    expect(ours(noteChanges(new Map(), was, rows()).box)).toEqual(['1'])
+    expect(ours(noteChanges(new Map(), rows(), was).box)).toEqual(['1'])
+  })
+
+  it('is the first and the latest of them, when there was no network for a long time', () => {
+    const many = Array.from({ length: 100 }, (_, i) => String(i))
+    const kept = known(many.slice(0, 60), many.slice(40))!
+    expect([kept.length, kept[0], kept[1], kept.at(-1)]).toEqual([24, '0', '77', '99'])
+    expect(known(undefined, [])).toBeUndefined()
+  })
+
+  /* the first is what the account has, and the last is what is owed */
+  it('and one that comes round again is the last, and the first stays the first', () => {
+    expect(known(['a', 'b', 'c'], ['c', 'b'])).toEqual(['a', 'c', 'b'])
+    expect(known(['a', 'b'], ['b', 'a'])).toEqual(['a', 'b', 'a'])
+    expect(known(['a', 'b', 'a'], ['a', 'c'])).toEqual(['a', 'b', 'c'])
+    expect(known(['a'], ['a', 'a'])).toEqual(['a'])
+    let ours = known(['a', 'b'], ['b', 'a'])
+    for (let i = 0; i < 60; i++) ours = known(ours, [`${i}`, `${i + 1}`])
+    expect([ours!.length, ours![0], ours!.at(-1)]).toEqual([24, 'a', '60'])
+  })
+
+  /* ⚠️ the account may be holding any of them: the first, or one sent whose answer was lost */
+  it('is every copy since the account last answered, through edits, a delete and a remake', () => {
+    const at = (n: number) => rows(item('art', 'Dawn', n))
+    let owed: Outbox = new Map()
+    owed = noteChanges(owed, at(1), at(2)).box
+    owed = noteChanges(owed, at(2), at(3)).box
+    owed = noteChanges(owed, at(3), rows()).box
+    owed = noteChanges(owed, rows(), at(4)).box
+    expect(ours(owed)).toEqual(['1', '2', '3', '4'])
+    expect(ours(readOutbox(packOutbox(owed)))).toEqual(['1', '2', '3', '4'])
+  })
+})
+
 describe('whether sync pushes this machine’s copy', () => {
   const ask = (p: Partial<Parameters<typeof shouldPush>[0]>) =>
-    shouldPush({ theyHaveIt: false, owed: false, merged: false, same: false, ...p })
+    shouldPush({ theyHaveIt: false, merged: false, same: false, ...p })
 
   it('pushes what the account does not have', () => {
     expect(ask({})).toBe(true)
@@ -177,18 +281,9 @@ describe('whether sync pushes this machine’s copy', () => {
     expect(ask({ theyHaveIt: true })).toBe(false)
   })
 
-  /** ⚠️ THE HALF THAT WAS MISSING: the account has this name and an older body under it. */
-  it('pushes an edit that never landed, though the account has that name', () => {
-    expect(ask({ theyHaveIt: true, owed: true })).toBe(true)
-  })
-
   it('pushes a merged kind only when ours is different', () => {
     expect(ask({ theyHaveIt: true, merged: true })).toBe(true)
     expect(ask({ theyHaveIt: true, merged: true, same: true })).toBe(false)
-  })
-
-  it('does not push an owed thing that is already level', () => {
-    expect(ask({ theyHaveIt: true, owed: true, same: true })).toBe(false)
   })
 })
 
@@ -204,6 +299,16 @@ describe('an outbox written down and read back', () => {
   it('comes back exactly', () => {
     const back = readOutbox(packOutbox(full))
     expect([...back.entries()]).toEqual([...full.entries()])
+  })
+
+  it('with what it knows of the account, and what it is waiting for', () => {
+    const left: Outbox = new Map([
+      [
+        'art:rex',
+        { op: 'drop', kind: 'art', name: 'Rex', ours: ['1', '2'], after: 'art:rex 2' } as const,
+      ],
+    ])
+    expect([...readOutbox(packOutbox(left)).values()]).toEqual([...left.values()])
   })
 
   it('keys each entry from its own kind and name, not from what it was stored under', () => {

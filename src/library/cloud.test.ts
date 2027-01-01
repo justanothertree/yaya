@@ -17,6 +17,8 @@ import type { Drawing } from '../draw/strokes'
 
 const net = vi.hoisted(() => ({
   calls: [] as Array<{ fn: string; args: Record<string, unknown> }>,
+  /** what the account holds: what a test says it does, and what has landed since */
+  held: new Map<string, { kind: string; name: string; body: unknown }>(),
   answer: (async () => ({ data: null, error: null })) as (
     fn: string,
     args: Record<string, unknown>,
@@ -27,7 +29,25 @@ vi.mock('../finance/client', () => ({
   getSupabaseClient: () => ({
     rpc: async (fn: string, args: Record<string, unknown> = {}) => {
       net.calls.push({ fn, args })
-      return await net.answer(fn, args)
+      const r = await net.answer(fn, args)
+      if (r.error) return r
+      const [kind, name] = [String(args.p_kind), String(args.p_name)]
+      if (fn === 'library_put') net.held.set(`${kind}:${name}`, { kind, name, body: args.p_body })
+      if (fn === 'library_drop') net.held.delete(`${kind}:${name}`)
+      if (fn !== 'library_bodies' && fn !== 'library_index') return r
+      /* the account answers these two with a list — an empty one when there is nothing — and
+         with only the things it was asked for */
+      const rows = (r.data ?? (fn === 'library_bodies' ? [...net.held.values()] : [])) as Array<{
+        kind: string
+        name: string
+      }>
+      const slots = args.p_slots as typeof rows | undefined
+      return {
+        data: slots
+          ? rows.filter((row) => slots.some((s) => s.kind === row.kind && s.name === row.name))
+          : rows,
+        error: null,
+      }
     },
   }),
 }))
@@ -110,6 +130,13 @@ async function load() {
   return { cloud, gallery, strokes, pets }
 }
 
+/** the account has these pictures already */
+const onAccount = async (...items: Array<{ name: string; art: Drawing }>) => {
+  const { packForAccount } = await import('../draw/strokes')
+  for (const { name, art } of items)
+    net.held.set(`art:${name}`, { kind: 'art', name, body: packForAccount(art) })
+}
+
 /* every send is a promise chain with no timers in it, so a long enough run of microtasks
    lets a pass finish without guessing at a delay */
 const drain = async () => {
@@ -122,6 +149,7 @@ beforeEach(() => {
   store.clear()
   vi.stubGlobal('localStorage', fakeStorage)
   net.calls.length = 0
+  net.held.clear()
   answer(() => ok)
 })
 
@@ -133,6 +161,7 @@ describe('a delete that did not reach the account', () => {
   it('is sent again on the next change', async () => {
     const { cloud, gallery } = await load()
     const dawn = gallery.saveArt(drawing('Dawn'))!
+    await onAccount(dawn)
     const stop = cloud.watchLibrary(() => 'u1')
 
     answer((fn) => (fn === 'library_drop' ? offline : ok))
@@ -151,6 +180,7 @@ describe('a delete that did not reach the account', () => {
     vi.useFakeTimers()
     const { cloud, gallery } = await load()
     const dawn = gallery.saveArt(drawing('Dawn'))!
+    await onAccount(dawn)
     const stop = cloud.watchLibrary(() => 'u1')
 
     answer((fn) => (fn === 'library_drop' ? offline : ok))
@@ -168,7 +198,7 @@ describe('a delete that did not reach the account', () => {
   it('does not come back on the next load', async () => {
     const first = await load()
     const dawn = first.gallery.saveArt(drawing('Dawn'))!
-    const body = first.strokes.packDrawing(dawn.art)
+    await onAccount(dawn)
     const stop = first.cloud.watchLibrary(() => 'u1')
     answer((fn) => (fn === 'library_drop' ? offline : ok))
     first.gallery.removeArt(dawn.id)
@@ -178,11 +208,7 @@ describe('a delete that did not reach the account', () => {
     /* the tab closed with the delete still owed; the account still has the row */
     net.calls.length = 0
     answer((fn) =>
-      fn === 'library_index'
-        ? { data: [{ kind: 'art', name: 'Dawn', at: 1 }], error: null }
-        : fn === 'library_bodies'
-          ? { data: [{ kind: 'art', name: 'Dawn', body }], error: null }
-          : ok,
+      fn === 'library_index' ? { data: [{ kind: 'art', name: 'Dawn', at: 1 }], error: null } : ok,
     )
     const next = await load()
     await next.cloud.syncLibrary('u1')
@@ -193,6 +219,7 @@ describe('a delete that did not reach the account', () => {
   it('is owed to the account that made it, not to whoever signs in next', async () => {
     const first = await load()
     const dawn = first.gallery.saveArt(drawing('Dawn'))!
+    await onAccount(dawn)
     const stop = first.cloud.watchLibrary(() => 'u1')
     answer((fn) => (fn === 'library_drop' ? offline : ok))
     first.gallery.removeArt(dawn.id)
@@ -209,6 +236,7 @@ describe('a delete that did not reach the account', () => {
   it('is not sent again once it has landed', async () => {
     const { cloud, gallery } = await load()
     const dawn = gallery.saveArt(drawing('Dawn'))!
+    await onAccount(dawn)
     const stop = cloud.watchLibrary(() => 'u1')
     gallery.removeArt(dawn.id)
     await drain()
@@ -228,6 +256,7 @@ describe('a delete that did not reach the account', () => {
     vi.useFakeTimers()
     const { cloud, gallery } = await load()
     const dawn = gallery.saveArt(drawing('Dawn'))!
+    await onAccount(dawn)
     const stop = cloud.watchLibrary(() => 'u1')
     answer((fn) => (fn === 'library_drop' ? offline : ok))
     gallery.removeArt(dawn.id)
@@ -340,10 +369,7 @@ describe('a change made while a send is still out', () => {
     const first = await load()
     const dawn = first.gallery.saveArt(drawing('Dawn'))!
     const dusk = first.gallery.saveArt(drawing('Dusk', '#7c3f4a'))!
-    const bodies = {
-      Dawn: first.strokes.packDrawing(dawn.art),
-      Dusk: first.strokes.packDrawing(dusk.art),
-    }
+    await onAccount(dawn, dusk)
     const stop = first.cloud.watchLibrary(() => 'u1')
     await drain()
     /* every delete from here on goes out and never answers */
@@ -368,15 +394,7 @@ describe('a change made while a send is still out', () => {
             ],
             error: null,
           }
-        : fn === 'library_bodies'
-          ? {
-              data: [
-                { kind: 'art', name: 'Dawn', body: bodies.Dawn },
-                { kind: 'art', name: 'Dusk', body: bodies.Dusk },
-              ],
-              error: null,
-            }
-          : ok,
+        : ok,
     )
     const next = await load()
     await next.cloud.syncLibrary('u1')
@@ -396,6 +414,7 @@ describe('a change made while a send is still out', () => {
     const { cloud, gallery } = await load()
     gallery.saveArt(drawing('Dawn', '#111111'))
     const dusk = gallery.saveArt(drawing('Dusk', '#222222'))!
+    await onAccount(dusk)
     /* both are edits from an earlier visit that never landed: the account has older copies */
     store.set(
       'library.outbox.v1:u1',
@@ -586,6 +605,7 @@ describe('a picture this browser holds that is bigger than the account takes', (
       ]),
     )
     /* Mural fitted once, under the old measure, so the account has a copy of it */
+    await onAccount(...gallery.gallery())
     const account = holding('Dawn', 'Mural')
     const dawnPut = later()
     net.answer = async (fn, args) =>
@@ -717,19 +737,13 @@ describe('what the account would not take is said, by name', () => {
    * which kept the delete from being sent at all. The Account page then said "In this browser,
    * not on your account" about a picture that was in neither place.
    */
-  it('a refusal that lands after the item was deleted says nothing, and the delete still goes', async () => {
+  it('a refusal that lands after the item was deleted says nothing, and nothing is left owed', async () => {
     const quiet = vi.spyOn(console, 'warn').mockImplementation(() => {})
     const { cloud, gallery } = await load()
     const off = await import('./notKept')
     const stop = cloud.watchLibrary(() => 'u1')
     const putOut = later()
-    const dropOut = later()
-    net.answer = (fn) =>
-      fn === 'library_put'
-        ? putOut.reply
-        : fn === 'library_drop'
-          ? dropOut.reply
-          : Promise.resolve(ok)
+    net.answer = (fn) => (fn === 'library_put' ? putOut.reply : Promise.resolve(ok))
 
     const dawn = gallery.saveArt(drawing('Dawn'))!
     await drain()
@@ -738,11 +752,9 @@ describe('what the account would not take is said, by name', () => {
     putOut.give(full)
     await drain()
     expect(off.notKept()).toEqual([])
-    expect(sent('library_drop')).toEqual(['Dawn'])
-
-    dropOut.give(ok)
-    await drain()
-    expect(off.notKept()).toEqual([])
+    /* the account never had it, so there is nothing to delete, and it was asked before deciding that */
+    expect(sent('library_drop')).toEqual([])
+    expect(store.get('library.outbox.v1:u1')).toBeUndefined()
     stop()
     quiet.mockRestore()
   })
@@ -753,6 +765,7 @@ describe('what the account would not take is said, by name', () => {
     const { cloud, gallery } = await load()
     const off = await import('./notKept')
     const dawn = gallery.saveArt(drawing('Dawn'))!
+    await onAccount(dawn)
     const stop = cloud.watchLibrary(() => 'u1')
     const dropOut = later()
     net.answer = (fn) => (fn === 'library_drop' ? dropOut.reply : Promise.resolve(ok))
@@ -779,6 +792,7 @@ describe('what the account would not take is said, by name', () => {
     const off = await import('./notKept')
     gallery.saveArt(drawing('Dawn', '#111111'))
     const mural = gallery.saveArt(drawing('Mural', '#222222'))!
+    await onAccount(mural)
     /* the account has Mural already, and no room for Dawn */
     answer((fn) =>
       fn === 'library_index'
@@ -790,7 +804,7 @@ describe('what the account would not take is said, by name', () => {
     const sync = await cloud.syncLibrary('u1')
     expect(sync.refused.map((r) => r.name)).toEqual(['Dawn'])
     expect(off.notKept()).toEqual([{ kind: 'art', name: 'Dawn', why: 'full' }])
-    const stop = cloud.watchLibrary(() => 'u1', { uid: 'u1', refused: sync.refused })
+    const stop = cloud.watchLibrary(() => 'u1', { uid: 'u1', ...sync })
 
     /* asked again on any change, it would only hear the same sentence: it waits */
     net.calls.length = 0

@@ -96,6 +96,21 @@ export function makeDrafts(
     write(kind: DraftKind, body: unknown, scope?: string): Promise<boolean> {
       return backend.put(draftKey(kind, who(), scope), { v: 1, at: now(), body }).catch(() => false)
     },
+    /**
+     * Change the draft where it lies, keeping when it was made. `change` is given what is stored
+     * and answers with what should be, or with the same thing to leave it.
+     */
+    async edit(
+      kind: DraftKind,
+      change: (body: unknown) => unknown,
+      scope?: string,
+    ): Promise<boolean> {
+      const key = draftKey(kind, who(), scope)
+      const raw = await backend.get(key).catch(() => null)
+      if (!isStored(raw)) return false
+      const body = change(raw.body)
+      return body === raw.body ? false : backend.put(key, { ...raw, body }).catch(() => false)
+    },
     /** Forget the draft — after it was saved for real, or thrown away on purpose. */
     drop(kind: DraftKind, scope?: string): Promise<boolean> {
       return backend.del(draftKey(kind, who(), scope)).catch(() => false)
