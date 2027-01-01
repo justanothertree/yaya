@@ -229,6 +229,75 @@ export const takenBack = <S extends Kept>(step: S, id: string): S =>
     : step
 
 /**
+ * Your steps, once a friend's picture has become the page.
+ *
+ * They are from the page before it, which has no layer in common with this one. Putting one back took
+ * the layer names and the paper off, and told your friend that their guide sketch was not a guide. So
+ * each becomes the page as it is now with what was yours in that step on it, and one with nothing of
+ * yours to add or take away goes: a press of Undo that does nothing is worse than none to press.
+ *
+ * ⚠️ EVERY LINE GETS A NAME, if `named` gives one to those that have none. One out of a file has never
+ * had one, and a line with no name is never sent: put back, it was on this page and not on theirs.
+ *
+ * ⚠️ A SKETCH STAYS A SKETCH, AND A LINE IN THE PICTURE STAYS IN IT. Your layer 2 may be a guide where
+ * theirs is not, or the other way round, and the line would change which it is by landing on that
+ * number. Then it goes on a layer of its own, on top.
+ *
+ * ⚠️ A LAYER PUT BACK IS THE ONE IT WAS, BY ITS ID, and not the page's next spare. The next one your
+ * friend adds is that spare, and the two were then one layer: your sketch made theirs a guide, and what
+ * they had drawn on it was left out of what either of you kept.
+ */
+export function ontoTheirs<S extends Kept>(
+  steps: S[],
+  page: Board,
+  named: (k: Stroke) => Stroke = (k) => k,
+): S[] {
+  const there = new Set(page.strokes.map((k) => k.id).filter(Boolean))
+  const guides = page.guides ?? []
+  const kept: S[] = []
+  /* from the newest back, because what a step changes is what it has that the one after it has not */
+  let after: Stroke[] = []
+  for (const step of [...steps].reverse()) {
+    const yours = step.strokes.filter((k) => isMine(k) && !(k.id && there.has(k.id))).map(named)
+    if (yours.length === after.length && yours.every((k, i) => k === after[i])) continue
+    const sketches = step.reel?.guides ?? []
+    const fits = (l: number) => sketches.includes(l) === guides.includes(l)
+    const layers = [...new Set(yours.map(at))].sort((a, b) => a - b)
+    const names = [...page.names]
+    const marks = [...guides]
+    const rows = [...page.ids.rows]
+    const own = boardOf(step).ids.rows
+    let top = layersOf(page)
+    /** a layer of yours that theirs has nothing on, with the name it had */
+    const put = (l: number, i: number) => {
+      while (names.length < i) names.push('')
+      names[i] = step.names[l] ?? ''
+      rows[i] = own[l]
+      top = i + 1
+    }
+    for (const l of layers) if (fits(l) && l >= top) put(l, l)
+    const moved = new Map<number, number>()
+    for (const l of layers) {
+      if (fits(l)) continue
+      if (sketches.includes(l)) marks.push(top)
+      moved.set(l, top)
+      put(l, top)
+    }
+    const strokes = [
+      ...page.strokes,
+      ...yours.map((k) => (moved.has(at(k)) ? { ...k, l: moved.get(at(k)) } : k)),
+    ]
+    /* more layers than a page can have, which a friend's would refuse */
+    if (top > MAX_LAYERS) continue
+    after = yours
+    const { holds = {}, poses = {} } = page
+    const ids = { ...page.ids, rows }
+    kept.unshift({ ...step, strokes, names, reel: { guides: marks, holds, poses, ids } })
+  }
+  return kept
+}
+
+/**
  * Putting a step back, on this page and on a friend's.
  *
  * `turn` is the layers and frames going back to where they were, and `news` is everything to say to
