@@ -1,16 +1,14 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!--
-  Two addresses. Every room is a #fragment of the same page, and a fragment is not a different
-  URL to a search engine: the five entries this used to hold were the home page listed five
-  times, two of them under names of rooms that no longer exist (#projects, #resume). /resume is
-  a real path now (public/resume.html), and it is the address a person types, so it is listed.
-  The page itself names https://evancook.dev/ as canonical. No <changefreq> or <priority>.
+  One address, because the site has one. Every room is a #fragment of the same page, and a
+  fragment is not a different URL to a search engine: the five entries this used to hold were the
+  home page listed five times, two of them under names of rooms that no longer exist (#projects,
+  #resume). /resume is a real path now (public/resume.html), but it only sends people on to this
+  address and names it as canonical, so it is not listed. No <changefreq> or <priority> either:
+  nothing reads them for a single URL.
 -->
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
   <url>
     <loc>https://evancook.dev/</loc>
-  </url>
-  <url>
-    <loc>https://evancook.dev/resume</loc>
   </url>
 </urlset>

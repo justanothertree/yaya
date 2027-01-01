@@ -910,6 +910,20 @@ describe('public/resume.html: the address somebody types for the résumé', () =
     ).toEqual([site.url])
   })
 
+  it('carries every share tag index.html does, and wears the clothes 404.html does', () => {
+    const share = (from: string) =>
+      tags('meta', from).filter((t) => /^(og|twitter):/.test(t.property ?? t.name ?? ''))
+    expect(share(page).length).toBeGreaterThan(10)
+    expect(share(page)).toEqual(share(html.replace(/<!--[\s\S]*?-->/g, '')))
+    const css = (from: string) =>
+      (/<style>([\s\S]*?)<\/style>/.exec(from)?.[1] ?? '')
+        .replace(/\/\*[\s\S]*?\*\//g, '')
+        .replace(/\s+/g, ' ')
+        .trim()
+    expect(css(page).length).toBeGreaterThan(100)
+    expect(css(page).replaceAll('.go', '.lost')).toBe(css(notFound))
+  })
+
   it('sends the browser to /#home, which is the résumé, and not to a bare /', () => {
     /* ⚠️ A BARE / IS FEED FOR A MEMBER. landingOf sends a visit with no hash to Feed when Feed
        is offered; #home is the portfolio. Somebody who typed /resume asked for the résumé. */
@@ -939,11 +953,11 @@ describe('public/resume.html: the address somebody types for the résumé', () =
 })
 
 describe('public/: the files read instead of the page', () => {
-  it('lists the front page, and the résumé address somebody types', () => {
+  it('lists the one address the site has', () => {
     const locs = [...sitemap.matchAll(/<loc>([^<]*)<\/loc>/g)].map((m) => m[1])
     /* every room is a #fragment of one page — a sitemap of fragments is one page five times.
-       /resume is a path, not a fragment, and it is the address this finding is about. */
-    expect(locs).toEqual([site.url, `${site.url}resume`])
+       /resume is a path, but it only sends people on to this one and names it as canonical. */
+    expect(locs).toEqual([site.url])
   })
 
   it('points crawlers at that sitemap', () => {
