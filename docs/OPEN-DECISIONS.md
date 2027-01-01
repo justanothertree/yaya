@@ -7258,7 +7258,8 @@ Defaults taken, each easy to change:
   titles, which would make one film of two that share a name.
 - **101d. The public page and the demo are left alone.** They count the rows already, but every kind in
   every circuit, so somebody signed out can be shown a bigger number than a member is. The other
-  choice is movies only there too, which is two more functions to change.
+  choice is movies only there too, which is two more functions to change. That is drafted in §108,
+  and not applied.
 - **101e. A rating with only a vibe or a note counts.** It does for the Critic achievement. The Ratings
   room's own Rated numbers leave those out, so the two can differ by a few. The other choice is one
   more line in the draft, `and r.score is not null`.
@@ -7266,6 +7267,7 @@ Defaults taken, each easy to change:
 **Parked:**
 
 - With one film the card says "1 movies rated". It always has. One line in `src/sections/Profile.tsx`.
+  ✅ Done in §108.
 - Your own profile, left open beside Ratings on the canvas, keeps the old number on the card until it
   is opened again. A saved rating asks for the achievements again (§94), and not for this.
 
@@ -7335,37 +7337,36 @@ Chrome, Firefox 162 and Safari's engine.
 
 ---
 
-## 103. The public Movies card counts films, and one film is "1 movie rated" (1 Jan 2027)
+## 108. The public Movies card counts films: a draft, not applied (1 Jan 2027)
 
 The signed-in Movies card counts films again (`kind = 'movie'`, on circuits the two of you share).
-That SQL is live as `movies_card_counts_ratings` (version 20270101044038); recording it is draft
-PR #640, and this section does not rewrite that record.
+That SQL is live as `movies_card_counts_ratings` (version 20270101044038), recorded in §101.
 
 **What is still wrong.** `get_public_profile` and `get_demo_profile` count every `circuit_ratings`
-row of every kind. Production holds 536 ratings: 505 films and 31 of other kinds. The two
-published pages are `evan` (105 ratings, 83 films) and `gemini` (1, 1). A stranger is shown the
-larger number beside the words "movies rated". And with one film the card says "1 movies rated".
+row of every kind. Production holds 536 ratings: 505 films and 31 of other kinds. The one page a
+stranger can open is `evan`, which is also the demo: 105 ratings, 83 of them films. A stranger is
+shown the larger number beside the words "movies rated". And with one film the card said "1 movies
+rated".
 
 **What this does.** Two functions, one subquery each: join `circuit_movies` and keep
 `kind = 'movie'`. A stranger shares no circuit, so the signed-in "shared circuits" clause is not
 copied here; the signed-out card already says "movies rated" rather than "in your shared
 circuits". A rating with no score still counts, and the same film on two boards still counts
-twice, as for a member. The page's grammar is one line in `src/sections/Profile.tsx`: one film is
-"movie rated".
+twice, as for a member. The page's own words ship without the SQL: one film is "1 movie rated", and
+a member who opens the demo is not told its count is "in your shared circuits".
 
 It is `docs/2027-01-01-public-and-demo-movies-are-films.DRAFT.sql`, with its way back beside it.
 It refuses to run if production's functions are not the ones it was written from (read 1 Jan
-2027; the 4 Nov dump holds the same text). **The site's numbers stay as they are until you say
-yes to the SQL.** The grammar ships with the site.
+2027; the 4 Nov dump holds the same text). It adds no grant and no row policy, and run a second time
+it refuses and changes nothing. **The site's numbers stay as they are until you say yes to the SQL.**
 
 Defaults taken, each easy to change:
 
-- **103a. Films only**, matching the signed-in card and §101a. The other choice is every kind.
-- **103b. Every film that person has rated, on every board.** A stranger shares no circuit. The
+- **108a. Films only**, matching the signed-in card and §101a. The other choice is every kind.
+- **108b. Every film that person has rated, on every board.** A stranger shares no circuit. The
   other choice is only films on boards they are still in, which would drop a film rated and then
-  left; production's published pages currently have none of those.
-- **103c. The member function is left alone.** Changing it again would fight #640's record of
-  what production already ran.
+  left; the published page currently has none of those.
+- **108c. The member function is left alone.** It already counts films (§101).
 
 **Checked here:** the grammar, on the rendered Profile page, and the live signed-out cards for
 `#profile?u=evan` and `#profile?demo=1`. Production still answers 105 beside "movies rated" on
