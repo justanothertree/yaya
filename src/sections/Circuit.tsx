@@ -21,6 +21,7 @@ import { hasJoinCodeInUrl, hasPendingJoinCode, parkJoinCode } from '../circuit/i
 import { useViewGroup } from '../circuit/useViewGroup'
 import { onScreen, watchCanvasHands, windowOfKey } from '../circuit/ui/canvasHands'
 import { dialogIsOpen } from '../ui/dialogContract'
+import { usePersonInk } from '../circuit/usePersonInk'
 
 type Tab = 'board' | 'log' | 'feed' | 'charts' | 'chat' | 'circuits'
 
@@ -107,6 +108,7 @@ export function Circuit({
   onOpenCanvasPane?: (pane: CanvasPane) => void
 } = {}) {
   const [tab, setTabRaw] = useState<Tab>(() => initialTab(authed))
+  usePersonInk()
   /* ⚠️ MEMOISED BECAUSE THE hashchange LISTENER BELOW HOLDS IT, and a plain function here
      would freeze that listener on the FIRST render's `tab`. The scroll-to-top then compares a
      deep link's tab against whatever was open when the component mounted -- so a hash-driven

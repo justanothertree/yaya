@@ -23,6 +23,7 @@ import {
   useMoviesWithRatings,
 } from './movieMeta'
 import { peekPersistedUserId } from '../../finance/auth'
+import { personInk } from '../personInk'
 
 const sectionLabel: React.CSSProperties = {
   fontSize: '0.72rem',
@@ -214,7 +215,7 @@ function RateForm({
     <Modal
       title={
         <span>
-          <span style={{ color }}>{personName}</span>
+          <span style={{ color: personInk(color) }}>{personName}</span>
           <span style={{ opacity: 0.6, fontWeight: 400 }}> · {movie.title}</span>
         </span>
       }
@@ -327,7 +328,7 @@ function RateForm({
                         flex: 1,
                         fontSize: '0.78rem',
                         fontWeight: r.me ? 800 : 400,
-                        color: r.me ? color : 'inherit',
+                        color: r.me ? personInk(color) : 'inherit',
                         overflow: 'hidden',
                         textOverflow: 'ellipsis',
                         whiteSpace: 'nowrap',

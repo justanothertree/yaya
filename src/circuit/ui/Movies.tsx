@@ -15,6 +15,7 @@ import { MovieStats } from './MovieStats'
 import { canRateAs, ratersIn, scoreColor, useMoviesWithRatings } from './movieMeta'
 import { peekPersistedUserId } from '../../finance/auth'
 import { kindEmoji, kindOf, kindsPresent } from '../reviewKinds'
+import { personInk } from '../personInk'
 
 type SortKey = 'avg' | 'alpha' | 'rt' | 'date'
 
@@ -292,10 +293,9 @@ export function Movies({
                 title={on ? `Hide ${p.name}` : `Show ${p.name}`}
                 style={{
                   borderColor: p.color,
-                  color: on ? '#fff' : p.color,
+                  color: on ? '#fff' : personInk(p.color),
                   background: on ? p.color : 'transparent',
                   fontWeight: 700,
-                  opacity: on ? 1 : 0.55,
                   fontSize: '0.8rem',
                 }}
               >
@@ -364,7 +364,10 @@ export function Movies({
                 <th style={{ ...stickyTh, opacity: 0.6, width: 28 }}>#</th>
                 <th style={stickyTh}>{titleCol}</th>
                 {raters.map((p) => (
-                  <th key={p.id} style={{ ...stickyTh, textAlign: 'center', color: p.color }}>
+                  <th
+                    key={p.id}
+                    style={{ ...stickyTh, textAlign: 'center', color: personInk(p.color) }}
+                  >
                     {/* a button like the sorts above the table, and for the same reason as the
                         title below: as a span it could only be pressed with a pointer. On a
                         touch screen it takes the 36px index.css gives every button in this

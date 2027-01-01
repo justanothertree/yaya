@@ -19,6 +19,7 @@ import { addMeToast, readMyClaims, waitingIn, type MyClaim } from '../claims'
 import { BoardLoad } from './BoardLoad'
 import { ClaimableList } from './ClaimableList'
 import { personRow } from './personRow'
+import { personInk } from '../personInk'
 
 type CircuitRow = {
   id: string
@@ -639,7 +640,7 @@ export function CircuitsPanel() {
                 style={{ ...personRow(p.color), flexDirection: 'column', alignItems: 'stretch' }}
               >
                 <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                  <strong style={{ color: p.color }}>{p.name}</strong>
+                  <strong style={{ color: personInk(p.color) }}>{p.name}</strong>
                   <span className="muted" style={{ fontSize: '0.76rem' }}>
                     ✓ yours
                   </span>

@@ -15,6 +15,7 @@ import { setLogPicture } from '../picture'
 import { LogSheet } from './LogSheet'
 import { useLog } from './useLog'
 import { CouldNotLoad } from '../../ui/CouldNotLoad'
+import { personInk } from '../personInk'
 
 export function Log({
   defaultPersonId,
@@ -78,7 +79,7 @@ export function Log({
               onClick={() => setSelPid(p.id)}
               style={{
                 borderColor: p.color,
-                color: on ? '#fff' : p.color,
+                color: on ? '#fff' : personInk(p.color),
                 background: on ? p.color : 'transparent',
                 fontWeight: 700,
               }}
