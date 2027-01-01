@@ -2087,9 +2087,11 @@ export function Profile({ authed, username }: { authed: boolean; username?: stri
             <p style={{ margin: 0 }}>
               <strong style={{ fontSize: '1.6rem' }}>{p.movies_rated}</strong>{' '}
               {/* ⚠️ "your" needs a you. Signed out there is no shared circuit to be counted
-                against, and the number is simply how many they have rated. */}
+                against, and the demo answers a member the same way, so there the number is simply
+                how many they have rated: of every kind, until §108's SQL is applied. */}
               <span className="muted">
-                {authed ? 'movies rated in your shared circuits' : 'movies rated'}
+                {p.movies_rated === 1 ? 'movie' : 'movies'} rated
+                {authed && !demo && ' in your shared circuits'}
               </span>
             </p>
           </div>
