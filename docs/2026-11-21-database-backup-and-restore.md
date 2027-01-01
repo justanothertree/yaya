@@ -21,6 +21,11 @@ backup there is.** Nothing else in this doc is as important as that sentence.
 - **27 Dec: and a restored account has what its owner needs to get back in.** Every account with an
   email comes back confirmed, with an email identity and with dates, as one that signed up with an
   email would be. Without the dates, Supabase's sign-in service can't read the account at all.
+- **1 Jan 2027: post-quantum keys.** age 1.4 (1 Dec 2026) changed what `age-keygen` makes by
+  default, from a 62-character `age1…` key to a 1,959-character `age1pq1…` one. The gate refused
+  that, and Ubuntu's age 1.2.1 on the runner could not have read it. The restore test stayed green
+  because it ran on that same old age. Both jobs now install a pinned age 1.4.0, the script accepts
+  the new key, and the test insists that `age-keygen`'s default is post-quantum.
 - The restore **turns off a fresh project's default grants** first. Without that, it reopens every
   deny-all table: measured, 54 tables `TRUNCATE`-able by anon.
 - **Every backup is restored and compared** with production's own account of itself before it is
@@ -45,6 +50,10 @@ and so is the workflow's log**. Three rules follow, and each one is enforced in 
 - **The bundle is encrypted before upload**, with [age](https://age-encryption.org), to a public
   key. The private key never touches CI.
   - `seal` refuses to finish unless the file's first line is exactly `age-encryption.org/v1`.
+  - The key to use is a post-quantum one. Anyone can download an artifact and keep it, and age's
+    authors [warn](https://age-encryption.org/pq-warning) that the classic X25519 kind may be
+    broken by a future quantum computer. Classic keys are still accepted, so one made earlier
+    keeps working.
   - It removes a half-written file.
   - The upload waits for it.
 - **The weekly log names no value** (`DB_BACKUP_PUBLIC_LOG=1`):
@@ -111,12 +120,15 @@ select pg_size_pretty(pg_database_size(current_database()));
      so a misspelt secret looked exactly like "not switched on".
    - **All set but wrong:** also red. It refuses:
      - a private key, or a whole key file;
+     - a public key of the wrong shape, such as one cut short or wrapped across lines;
      - the IPv6-only direct host, or any host that isn't the pooler;
      - a pooler user with no `.project_ref`, or the owner's `postgres.<ref>`;
      - a value with whitespace around it;
      - a CA certificate that isn't PEM;
      - a run anywhere but `main` that holds the secrets.
-2. **Install** the Postgres 17 client and age. Every Postgres tool is called by path from
+2. **Install** the Postgres 17 client and age. age comes from
+   `scripts/db-backup/install-age.sh`, which downloads a pinned release and refuses it unless its
+   SHA-256 matches. Every Postgres tool is called by path from
    `/usr/lib/postgresql/17/bin`. The runner image ships a newer client, and `pg_wrapper` picks a
    version from a connection string it never sees here.
 3. **Dump** (`db-backup.sh dump`).
@@ -187,8 +199,9 @@ the stand-in gives an account. The scratch server in the second restore keeps th
 
 **The procedure** is the weekly job's own, through the same subcommands:
 
-1. Dump, then seal and open with a throwaway age key. Dump and seal again with the weekly job's
-   public log.
+1. Dump, then seal and open with a throwaway age key made by plain `age-keygen`. That key must be
+   post-quantum, and so must the scheme named in the ciphertext's header. A classic key gets a
+   round trip too. Dump and seal again with the weekly job's public log.
 2. Restore three times: with a private log, as a superuser that isn't `postgres`, and the public
    dump with the public log.
 3. Ask the grants and row counts again with `has_*_privilege()` and `count(*)`, which share no
@@ -211,8 +224,8 @@ refused, for its own reason, or the run is red. The faults cover:
 | part             | faults                                                                                                                                                                                                                                                                                                                                                            |
 | ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | the dump         | as the owner; as the role missing one grant; inside the checkout; with a pg_dump older than the server; with a table's rows left out; from a source with no tables; from a source with no accounts                                                                                                                                                                |
-| the gate         | half configured; a private key; a whole key file; a malformed recipient; the direct host; a host that isn't the pooler; no project ref; the owner's user; a password with a newline; a certificate that isn't PEM; secrets on a branch                                                                                                                            |
-| the seal         | a private key or key file as the recipient (and neither printed); half a bundle; plaintext or a raw dump as the upload; opening inside the checkout                                                                                                                                                                                                               |
+| the gate         | half configured; a private key; a whole key file; a malformed recipient; a post-quantum one cut short or wrapped; the direct host; a host that isn't the pooler; no project ref; the owner's user; a password with a newline; a certificate that isn't PEM; secrets on a branch                                                                                   |
+| the seal         | a private key or key file as the recipient (and neither printed); a post-quantum recipient cut short, wrapped, or with a bad checksum; half a bundle; plaintext or a raw dump as the upload; opening inside the checkout                                                                                                                                          |
 | the target       | missing the roles the grants name; holding a database-wide default grant; already holding a `finance` schema; already holding tables (for each of the steps that change it); a real project given the stand-ins                                                                                                                                                   |
 | the restore      | without its grants (the first version); into the default grants; without the accounts (the first version's other gap); the same in a public log, which must name the constraint and print no member id or email; an email already taken in the target, in a public log, which must load nothing and print no address; a dump with no `public` schema to leave out |
 | what is compared | a row, a constraint, a grant, a default privilege, a policy, a sequence, a column default, a trigger, a type, a column comment, a function and a schema grant, each changed after a good restore and each named; and the moved-table skip, which must skip only what moved                                                                                        |
@@ -256,7 +269,9 @@ this trap, sprung on purpose.
 
 **What you need:**
 
-- `age` (on Windows: `winget install FiloSottile.age`);
+- `age` 1.4 or later (on Windows: `winget install FiloSottile.age`; check `age --version`, and if
+  your package manager has an older one, take it from
+  [age's releases](https://github.com/FiloSottile/age/releases));
 - `bash` and `tar` (Git Bash has both);
 - for a restore, the Postgres 17 client;
 - the passphrase-protected key.
@@ -355,12 +370,15 @@ password. That way they keep their id, and with it everything they made. Two thi
 
 All of these are yours, and none has been done.
 
-1. **A key pair, made offline**, never in CI. The plaintext key should never touch a disk:
+1. **A key pair, made offline**, never in CI. The plaintext key should never touch a disk. Check
+   that `age-keygen --version` says `v1.4.0` or later first.
 
    ```bash
-   age-keygen | age -p > yaya-backup.key.age   # prints "Public key: age1…"; asks for a passphrase
+   age-keygen | age -p > yaya-backup.key.age   # prints "Public key: age1pq1…"; asks for a passphrase
    ```
 
+   - The public key starts with `age1pq1` and is 1,959 characters on one line. Paste it whole,
+     with no line breaks. To get it again later: `age -d yaya-backup.key.age | age-keygen -y`.
    - `yaya-backup.key.age` is the private key under a passphrase.
      `age -d -i yaya-backup.key.age …` asks for the passphrase.
    - Keep **two copies**, in two places that don't sync to the cloud, with the passphrase in your
@@ -405,11 +423,10 @@ All of these are yours, and none has been done.
    | `DB_BACKUP_PGHOST`        | the **Session pooler** host, from the project's Connect panel (`aws-0-<region>.pooler.supabase.com`). The direct host is IPv6-only, and GitHub's runners are not. |
    | `DB_BACKUP_PGUSER`        | `yaya_backup.<project-ref>`. Not the `postgres.<ref>` the Connect panel shows: the gate refuses that one                                                          |
    | `DB_BACKUP_PGPASSWORD`    | the role's password                                                                                                                                               |
-   | `DB_BACKUP_AGE_RECIPIENT` | the `age1…` public key from step 1                                                                                                                                |
+   | `DB_BACKUP_AGE_RECIPIENT` | the `age1pq1…` public key from step 1                                                                                                                             |
    | `DB_BACKUP_CA_CERT`       | the contents of the CA certificate from Database Settings → SSL Configuration                                                                                     |
 
-5. **Merge PR #439** (mark it ready first). Run workflow only appears once the workflow is on
-   `main`.
+5. **Merge PR #439.** Done on 27 Dec 2026; the workflow is on `main`.
 6. **Run it by hand:** Actions → **db backup** → Run workflow → `main`. Check for:
    - a green run;
    - the line `the restore matches the source in all … items`;
@@ -420,7 +437,8 @@ All of these are yours, and none has been done.
    line, so make sure Actions notifications are on for your account. Remember the two silent
    stops above.
 
-The first scheduled run after a merge on Sat 28 Nov would be **Sun 29 Nov, 4:23 AM EST**.
+The first scheduled run was due Sun 3 Jan 2027, 4:23 AM EST. Without the five secrets it ends
+green and backs nothing up.
 
 ## Cost
 
