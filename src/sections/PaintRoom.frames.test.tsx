@@ -468,6 +468,7 @@ describe('Guide layer', () => {
       ids: [],
       hidden: [],
       since: new Set<string>(),
+      framed: false,
       speed: null,
     }
 

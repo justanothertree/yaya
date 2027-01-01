@@ -72,6 +72,7 @@ const answer = (d: Drawing, ids: (string | null)[], hid: number[] = []) => ({
   ids,
   hid,
   q: { bo: lastAsk },
+  h: 1e12,
 })
 /** Ann's answer: a red line and a green one on a layer called hat, as a room packs its own page */
 const picture = () => {
@@ -836,11 +837,11 @@ it('nor when it was you who said it', async () => {
 })
 
 /* ⚠️ the drawing was on its way by then and had not heard of it: you went back to the old speed by yourself */
-it('and a speed somebody said in that time is the one you have', async () => {
+it('and a speed somebody else said in that time is the one you have', async () => {
   await open()
   fireEvent.click(button())
   await settle()
-  await says({ reel: { f: null, fps: 13 } })
+  await says({ reel: { f: null, fps: 13 } }, 'cy', 'Cy')
   await says(
     answer({ ...PLAIN, fps: 12, strokes: [line(RED, { f: 0 }), line(BLUE, { f: 1 })] }, []),
   )

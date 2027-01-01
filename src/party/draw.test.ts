@@ -89,6 +89,7 @@ async function person(id: string, name: string) {
   let fps = 8
   let undone: Stroke | null = null
   let landed = 0
+  let framed: boolean | null = null
   const layer = (op: LayerOp) => {
     const tall = Math.max(names.length, 1, ...strokes.map((s) => (s.l ?? 0) + 1))
     const next = applyLayerOp({ strokes, names, hidden, layer: 0 }, op, tall)
@@ -101,6 +102,7 @@ async function person(id: string, name: string) {
     names = []
     hidden = []
     bg = null
+    fps = 8
   }
   drawParty.start()
   drawParty.setHandler((s) => {
@@ -116,6 +118,7 @@ async function person(id: string, name: string) {
     const d = readDrawing(pic.packed)
     if (!d || strokes.some((s) => !s.id || !pic.since.has(s.id))) return
     landed++
+    framed = pic.framed
     strokes = [
       ...d.strokes.map((s, i) => (pic.ids[i] ? { ...s, id: pic.ids[i] } : s)),
       ...strokes.filter((s) => !pic.ids.includes(s.id)),
@@ -183,7 +186,8 @@ async function person(id: string, name: string) {
       for (const fn of call.changed) fn()
     },
     /** a drawing of your own off the shelf: no stroke of it is named or sent, as in PaintRoom */
-    openOwn(c: string) {
+    openOwn(c: string, at = fps) {
+      fps = at
       strokes = [{ t: 'brush', c, a: 1, w: 0.01, p: [0, 0, 1, 1] }]
     },
     /** off the call, as Leave is */
@@ -197,6 +201,8 @@ async function person(id: string, name: string) {
     asked: () => call.sent.filter((b) => b.want === 1).length,
     /** how many times a friend's page has been put on this one */
     landed: () => landed,
+    /** was the last of them told that somebody has said which frame to be on */
+    framed: () => framed,
   }
 }
 type Person = Awaited<ReturnType<typeof person>>
@@ -1632,6 +1638,69 @@ describe('a page set up before anybody else is there', () => {
     expect(ann.page().names).toEqual(['', 'body', 'wing'])
   })
 
+  /* ⚠️ nor by way of a drawing. Whoever was sent one counted as having been there for ever, and a friend
+     who draws as soon as they come has one with nobody's paper on it */
+  it.each([
+    ['a line', 300, [1], 2],
+    ['a line', 1000, [1], 2],
+    ['what comes in pieces', 300, [1, 2, 3, 4, 5, 6], 1900],
+  ])('nor by a friend who draws %s at once (after %i)', async (_what, ms, lines, points) => {
+    const cy = await person('cy', 'Cy')
+    cy.drawParty.setOn(true)
+    pass(500)
+    cy.lay({ k: 'add', name: 'wing' })
+    cy.paper('#112233')
+    pass(2000)
+    ann.drawParty.setOn(true)
+    pass(ms)
+    bo.drawParty.setOn(true)
+    pass(20)
+    for (const n of lines) bo.draw(nth(n), 0, points)
+    pass(LONG)
+    const pieces = bo.call.sent.filter((b) => 'pic' in b).map((b) => Number(b.of))
+    expect(Math.max(...pieces) > 1).toBe(lines.length > 1)
+    expect(cy.page().names).toEqual(['', 'wing'])
+    expect(cy.page().bg).toBe('#112233')
+    for (const p of [ann, bo, cy]) expect(p.colours()).toEqual(lines.map(nth))
+  })
+
+  /* ⚠️ a drawing goes over what was set up, and from a friend on the old code it is on no other page */
+  it('but a drawing from a friend on the old code is, when they have gone', async () => {
+    const cy = await person('cy', 'Cy')
+    cy.drawParty.setOn(true)
+    pass(200)
+    cy.lay({ k: 'add', name: 'wing' })
+    pass(200)
+    bo.drawParty.setOn(true)
+    pass(300)
+    comes(bo, oldPage('#123456', [nth(1)]), 'dee')
+    pass(LONG)
+    expect(cy.colours()).toEqual([nth(1)])
+  })
+
+  /* ⚠️ a page that was a drawing is as old as the drawing, whatever you picked as it came */
+  it('and so is what is left of a drawing, to somebody who was cut off as it was sent', async () => {
+    const cy = await person('cy', 'Cy')
+    ann.draw(nth(1))
+    ann.lay({ k: 'add', name: 'wing' })
+    ann.drawParty.setOn(true)
+    pass(LONG)
+    cy.drawParty.setOn(true)
+    cy.call.joining = true
+    pass(300)
+    bo.drawParty.setOn(true)
+    pass(30)
+    bo.paper('#abcdef')
+    for (let t = 0; t < 5000 && !bo.colours().length; t += 10) pass(10)
+    ann.undo(nth(1))
+    pass(100)
+    ann.leave()
+    expect([bo.colours(), bo.page().names]).toEqual([[], ['', 'wing']])
+    cy.call.joining = false
+    pass(LONG)
+    expect(cy.page().names).toEqual(['', 'wing'])
+  })
+
   /* and a friend on the old code does not say how long they have been there */
   it('nor when it came from a friend on the old code', () => {
     bo.drawParty.setOn(true)
@@ -1786,6 +1855,90 @@ describe('a page set up before anybody else is there', () => {
     expect(ann.call.sent.filter((b) => 'pic' in b)).toHaveLength(1)
   })
 
+  /* ⚠️ opening Frames says 8, and that was put on the animation a friend brought after it, on your page and
+     then on theirs at your next frame */
+  it.each([
+    ['an animation', () => ann.openOwn(nth(1), 12)],
+    ['a paper and a speed', () => (ann.speed(12), ann.paper('#abcdef'))],
+  ])('and %s comes with the speed it has, and not with one said before', async (_what, bring) => {
+    const cy = await person('cy', 'Cy')
+    bring()
+    bo.drawParty.setOn(true)
+    cy.drawParty.setOn(true)
+    pass(500)
+    bo.speed(8)
+    pass(100)
+    cy.speed(9)
+    pass(1000)
+    ann.drawParty.setOn(true)
+    pass(LONG)
+    expect([bo.page().fps, cy.page().fps, ann.page().fps]).toEqual([12, 12, 12])
+  })
+
+  /* whoever was there to hear it is on that frame, and anybody else begins at the first */
+  it('and the room is told whether somebody said which frame to be on since', () => {
+    ann.paper('#abcdef')
+    ann.drawParty.setOn(true)
+    pass(LONG)
+    bo.drawParty.setOn(true)
+    pass(50)
+    bo.speed(8)
+    for (let t = 0; t < 5000 && !bo.landed(); t += 10) pass(10)
+    expect(bo.framed()).toBe(true)
+    ann.openOwn(nth(1))
+    bo.forget()
+    bo.drawParty.setOn(false)
+    pass(300)
+    bo.drawParty.setOn(true)
+    pass(LONG)
+    expect([bo.colours(), bo.framed()]).toEqual([[nth(1)], false])
+  })
+
+  it('nor with one of a friend’s from before the page was cleared', async () => {
+    const cy = await person('cy', 'Cy')
+    cy.drawParty.setOn(true)
+    ann.drawParty.setOn(true)
+    pass(300)
+    ann.draw(nth(0))
+    pass(LONG)
+    wait = 1
+    bo.drawParty.setOn(true)
+    pass(100)
+    cy.speed(13)
+    pass(100)
+    ann.clear()
+    ann.draw(nth(1))
+    pass(900)
+    expect(bo.asked()).toBe(1)
+    expect([bo.page().fps, ann.page().fps]).toEqual([8, 8])
+    expect(bo.colours()).toEqual([nth(1)])
+  })
+
+  /* ⚠️ twenty messages a second are heard from one person, so the last you hear of a drag is not its end */
+  it('nor with one that the friend who sends it has said', () => {
+    ann.openOwn(nth(1))
+    ann.drawParty.setOn(true)
+    pass(LONG)
+    bo.drawParty.setOn(true)
+    pass(50)
+    for (let n = 0; n < 30; n++) ann.speed(n < 29 ? 20 : 10)
+    pass(LONG)
+    expect([bo.page().fps, ann.page().fps]).toEqual([10, 10])
+  })
+
+  it('nor is one on the old code given a speed it may have had since', () => {
+    bo.drawParty.setOn(true)
+    pass(50)
+    bo.speed(13)
+    pass(1600)
+    comes(bo, oldPage('#123456'))
+    expect([bo.page().bg, bo.page().fps]).toEqual(['#123456', 8])
+    bo.speed(13)
+    pass(200)
+    comes(bo, oldPage('#123456', [nth(1)]))
+    expect([bo.colours(), bo.page().fps]).toEqual([[nth(1)], 8])
+  })
+
   it('and a page that is the same but for a speed said since is not put on again', () => {
     ann.drawParty.setOn(true)
     pass(300)
@@ -1794,15 +1947,18 @@ describe('a page set up before anybody else is there', () => {
     const sends = () => ann.call.sent.filter((b) => 'pic' in b).length
     /* slower than the next, which looks the older of the two for it */
     late = (body) => ('pic' in body && sends() === 1 ? 100 : 0)
-    lost = (body) => 'reel' in body
     bo.drawParty.setOn(true)
     for (let t = 0; t < 5000 && !sends(); t++) pass(1)
     /* and it does not take the speed with it that was said as it was on its way */
     bo.speed(13)
     pass(200)
     expect([bo.page().bg, bo.page().fps, bo.landed()]).toEqual(['#abcdef', 13, 1])
+    for (let t = 0; t < 5000 && sends() < 2; t++) pass(1)
+    bo.speed(14)
+    pass(200)
+    expect([bo.page().fps, bo.landed()]).toEqual([14, 1])
+    bo.speed(13)
     pass(LONG)
-    expect(sends()).toBeGreaterThan(1)
     expect([bo.page().fps, bo.landed()]).toEqual([13, 1])
   })
 
