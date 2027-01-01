@@ -5,6 +5,7 @@ import {
   getSupabaseClient,
   getSupabaseClientOrNull,
   isSessionDefinitelyDead,
+  makePassingClient,
   wasNotAnswered,
 } from './client'
 
@@ -157,17 +158,29 @@ export async function updateUserPassword(password: string): Promise<User> {
   return data.user
 }
 
+/** what the link came to, kept because asking may have used the link up */
+let good: Session | null = null
+
 /**
  * Sign in with what a reset email left in the address.
  *
  * `unanswered` is the one worth trying again. `spent` is the server saying no.
+ *
+ * ⚠️ ASKED ON A CLIENT OF ITS OWN FIRST. Given a sign-in the server will not have, the library throws
+ * away the one this browser already holds, so an old link opened again signed somebody out of a
+ * perfectly good one.
  */
 export async function openResetLink(link: ResetLink): Promise<'in' | 'spent' | 'unanswered'> {
   try {
-    const { data, error } = await getSupabaseClient().auth.setSession({
-      access_token: link.access,
-      refresh_token: link.refresh,
-    })
+    if (!good) {
+      const { data, error } = await makePassingClient().auth.setSession({
+        access_token: link.access,
+        refresh_token: link.refresh,
+      })
+      if (!data.session) return wasNotAnswered(error) ? 'unanswered' : 'spent'
+      good = data.session
+    }
+    const { data, error } = await getSupabaseClient().auth.setSession(good)
     if (data.session) return 'in'
     return wasNotAnswered(error) ? 'unanswered' : 'spent'
   } catch {
@@ -202,7 +215,10 @@ export async function sendPasswordReset(email: string): Promise<void> {
   const redirectTo = `${window.location.origin}${window.location.pathname}?reset=1`
   const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo })
   // Rate limiting and genuinely broken configuration are worth surfacing; "no such user" is not,
-  // and Supabase does not report it here anyway.
+  // and Supabase does not report it here anyway. With no answer at all the library's own words are
+  // `{}` or "Failed to fetch".
+  if (error && !isSessionDefinitelyDead(error))
+    throw new Error('No answer. Check your connection and try again.')
   if (error) throw error
 }
 

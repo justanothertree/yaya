@@ -8986,6 +8986,10 @@ a.cz-msg-author:focus-visible {
   margin: 0;
   line-height: 1.5;
 }
+/* there before it has anything to say, so it is heard when it does; it takes no room until then */
+.reset-body [role='status']:empty {
+  margin-top: -14px;
+}
 .reset-body h1 {
   margin: 0;
 }
@@ -9006,6 +9010,7 @@ a.cz-msg-author:focus-visible {
 }
 .reset-refused {
   color: var(--accent-2);
+  overflow-wrap: anywhere;
 }
 /* The Board's person name is a <button> so it can be reached by keyboard, but it has to read as
    the plain coloured name it always was — so the button chrome comes off. The focus ring stays:

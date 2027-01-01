@@ -20,9 +20,9 @@ export function getSupabaseClient(): SupabaseClient {
       // For an app/dashboard, keep sessions across refresh so the JWT is present.
       persistSession: true,
       autoRefreshToken: true,
-      /* ⚠️ EXCEPT A PASSWORD-RESET LINK, WHICH THE GATE OPENS (auth/ResetGate.tsx). The library signs
-         the person in and then empties the address, and the browser reports that a moment later as a
-         step somebody took. App had chosen the page with the password form by then, and the late
+      /* ⚠️ EXCEPT A PASSWORD-RESET LINK, WHICH THE GATE OPENS (auth/ResetGate.tsx). The library empties
+         the address as it signs the person in, and the browser reports that a moment later as a step
+         somebody took. App had chosen the page with the password form by then, and the late
          report put it back: from 14 Sept to the end of Dec 2026 no reset link ever got there. */
       detectSessionInUrl: !ARRIVED,
     },
@@ -116,13 +116,30 @@ export function isSessionDefinitelyDead(error: unknown): boolean {
 }
 
 /**
- * Nobody answered, or the server fell over or had too much to do. What was asked is neither done
- * nor refused, as far as anybody here can tell.
+ * Nothing that amounts to a no: nobody answered, or the server fell over, or had too much to do, or
+ * the browser could not keep the answer. What was asked may have been done and may not.
+ *
+ * ⚠️ IT ASKS FOR A CLEAR REFUSAL, NOT FOR A KNOWN KIND OF FAILURE. A page of HTML from something in
+ * front of the server, and storage that is full, are errors nobody here has a name for, and both
+ * were taken for the server saying no.
  */
 export function wasNotAnswered(error: unknown): boolean {
   if (!error) return false
   const status = (error as { status?: number }).status ?? 0
-  return !isSessionDefinitelyDead(error) || status >= 500 || status === 429
+  return !(status >= 400 && status < 500) || status === 429
+}
+
+/** One that keeps nothing and tells no other tab, for asking about a sign-in before taking it. */
+export function makePassingClient(): SupabaseClient {
+  const { supabaseUrl, supabaseAnonKey } = getFinanceEnv()
+  return createClient(supabaseUrl, supabaseAnonKey, {
+    auth: {
+      persistSession: false,
+      autoRefreshToken: false,
+      detectSessionInUrl: false,
+      storageKey: 'passing',
+    },
+  })
 }
 
 /**

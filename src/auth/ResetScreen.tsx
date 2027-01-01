@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { flushSync } from 'react-dom'
 import { site } from '../config/site'
 import { sendPasswordReset } from '../finance/auth'
 import { passwordProblem } from './newPassword'
@@ -17,6 +18,8 @@ type Props = {
   phase: Exclude<Phase, 'site'>
   /** whose account this browser is signed in to, if anybody's */
   email: string | null
+  /** the site is open underneath, and leaving here goes back to it as it was */
+  open: boolean
   /** what to say about a password that was not saved, or null when that is settled */
   onSave: (password: string) => Promise<string | null>
   onRetry: () => void
@@ -25,8 +28,9 @@ type Props = {
 }
 
 /** The page a password-reset link opens. What each screen means is in ResetGate.tsx. */
-export function ResetScreen({ phase, email, onSave, onRetry, onSignOut, onLeave }: Props) {
+export function ResetScreen({ phase, email, open, onSave, onRetry, onSignOut, onLeave }: Props) {
   const title = TITLES[phase]
+  const out = <WayOut in={!!email || open} onLeave={onLeave} />
   const heading = useRef<HTMLHeadingElement>(null)
   useEffect(() => {
     const was = document.title
@@ -44,16 +48,19 @@ export function ResetScreen({ phase, email, onSave, onRetry, onSignOut, onLeave 
   return (
     <main className="reset-body">
       <p className="muted reset-site">{site.domain}</p>
-      <section className="card" aria-busy={phase === 'checking'}>
-        <h1 className="section-title" id="reset-title" ref={heading} tabIndex={-1}>
+      <section className="card">
+        {/* a new one for each screen, or moving to it moves nowhere and nothing is read out */}
+        <h1 key={phase} className="section-title" id="reset-title" ref={heading} tabIndex={-1}>
           {title}
         </h1>
+        {phase === 'checking' && <IfSlow>{out}</IfSlow>}
         {phase === 'unanswered' && (
           <>
             <p>That may be your connection. Keep this page open and try again.</p>
             <button className="btn" type="button" onClick={onRetry}>
               Try again
             </button>
+            {out}
           </>
         )}
         {phase === 'choose' && <Choose email={email} onSave={onSave} onSignOut={onSignOut} />}
@@ -68,9 +75,36 @@ export function ResetScreen({ phase, email, onSave, onRetry, onSignOut, onLeave 
             </button>
           </>
         )}
-        {phase === 'spent' && <Spent email={email} onLeave={onLeave} />}
+        {phase === 'spent' && (
+          <>
+            <Spent email={email} />
+            {out}
+          </>
+        )}
       </section>
     </main>
+  )
+}
+
+/** To the site for anybody who has it, and to Sign in for anybody who has not. */
+const WayOut = ({ in: there, onLeave }: { in: boolean; onLeave: Props['onLeave'] }) => (
+  <button className="btn btn-ghost" type="button" onClick={() => onLeave(there ? '' : '#signin')}>
+    {there ? 'Go to the site' : 'Sign in'}
+  </button>
+)
+
+/** Nothing for five seconds, which is longer than an answer takes, and then a way on. */
+function IfSlow({ children }: { children: ReactNode }) {
+  const [slow, setSlow] = useState(false)
+  useEffect(() => {
+    const t = setTimeout(() => setSlow(true), 5000)
+    return () => clearTimeout(t)
+  }, [])
+  return (
+    <>
+      <p role="status">{slow && 'This is taking longer than it should. Keep waiting, or go on.'}</p>
+      {slow && children}
+    </>
   )
 }
 
@@ -123,8 +157,13 @@ function Choose({ email, onSave, onSignOut }: Pick<Props, 'email' | 'onSave' | '
     say(wrong)
     if (wrong) return
     setBusy(true)
-    say(await onSave(first))
-    setBusy(false)
+    const refused = await onSave(first)
+    /* the fields were switched off, which drops the keyboard out of the form */
+    flushSync(() => {
+      say(refused)
+      setBusy(false)
+    })
+    if (refused) field.current?.focus()
   }
   const out = async () => {
     setBusy(true)
@@ -188,7 +227,7 @@ function Choose({ email, onSave, onSignOut }: Pick<Props, 'email' | 'onSave' | '
   )
 }
 
-function Spent({ email, onLeave }: Pick<Props, 'email' | 'onLeave'>) {
+function Spent({ email }: Pick<Props, 'email'>) {
   const [to, setTo] = useState('')
   const [sent, setSent] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -215,9 +254,8 @@ function Spent({ email, onLeave }: Pick<Props, 'email' | 'onLeave'>) {
         A reset link works once, and only for a short while. If you asked for more than one, only
         the newest works.
       </p>
-      {sent ? (
-        <ResetSent />
-      ) : (
+      <div role="status">{sent && <ResetSent />}</div>
+      {!sent && (
         <form onSubmit={(e) => void send(e)} noValidate>
           <Field label="Email">
             <input
@@ -241,13 +279,6 @@ function Spent({ email, onLeave }: Pick<Props, 'email' | 'onLeave'>) {
           <Named email={email} />.
         </p>
       )}
-      <button
-        className="btn btn-ghost"
-        type="button"
-        onClick={() => onLeave(email ? '' : '#signin')}
-      >
-        {email ? 'Go to the site' : 'Sign in'}
-      </button>
     </>
   )
 }

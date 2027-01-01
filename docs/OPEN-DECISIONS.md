@@ -6966,3 +6966,54 @@ Defaults taken, each easy to change:
 **Not checked:** a real iPhone, a real deploy, or anybody signed in or in a call. The call has a test
 that reads the rule, and was not driven. It also helps only from the deploy after the one that brings
 it, since the page somebody already has does not have these lines in it.
+
+## 102. A reset link asks for a new password, and nothing else (31 Dec 2026)
+
+**What was wrong.** A link from a password-reset email signed you in and left you on Feed. Your old
+password was still your password, and nothing asked for a new one.
+
+**It was not 11 December.** That is what #637 and section 98 first said, and it was wrong. Measured on
+builds from before and after: a working reset link has never reached the password form since it was
+written on 14 Sept 2026. Before 11 December it left you on Home. The change that day only moved the
+wrong landing to Feed. The cause is that the Supabase library signs you in and then empties the address,
+and the browser reports that a moment later as a step somebody took. The site had already chosen the
+page with the password form, and the late report put it back.
+
+**What it does now.**
+
+- The link opens one page: "Choose a new password", typed twice, at least 8 characters, with the
+  address of the account it is for. There is no menu and no site behind it.
+- "Your new password is saved", and a button to the site.
+- The site stays shut until that is done. A reload, a new tab, a room's own address or coming back
+  tomorrow all open the same page.
+- A link that is too old or was opened before says "This link has run out", why, and sends a new one.
+  Somebody still signed in was told nothing at all before.
+- No answer from the server is not called run out. It says the link could not be checked, keeps it, and
+  offers both "Try again" and a way on, so nobody is stuck on it.
+- An old link opened again does not sign out somebody who is signed in.
+
+It is in `src/auth/`, in front of the whole site (`ResetGate.tsx`). Nothing changed in Supabase. Signing
+in, magic links and sign-up links do what they did.
+
+Defaults taken, each easy to change:
+
+- **102a. "Not now, sign out" is there.** Somebody who remembers their old password can sign out and use
+  it. It signs out this browser only. Signing in the ordinary way afterwards asks for nothing.
+- **102b. A tab that already has the site open is covered, not cleared**, because it may have a drawing in
+  it. It is uncovered when the password is saved.
+- **102c. It is a screen and not a lock.** Whoever can open the email can already get into the account, and
+  the database checks every request either way. The page makes sure the person is asked.
+- **102d. A link sent from the Supabase dashboard is treated the same way**, by the word "recovery" in it.
+- **102e. An expired magic link or sign-up link is as it was.** It opens the site signed out and says
+  nothing. That was asked to stay the same, and could say why too. An expired reset link sent from the
+  Supabase dashboard looks exactly the same as those, so it says nothing either.
+
+Three reviewers who had not written it tried to get past it, and found two ways: closing the tab just
+after "Not now, sign out", and opening a second link with the first one unfinished. Both left somebody
+signed in and never asked again. Both are closed, with a test each, and so is everything else they found
+that came from this change. Walked in Chrome, Firefox 162 and Safari's engine.
+
+**Left alone, and there before:** a magic link opened by somebody already signed in ends on Home and not
+Feed, and the site's main buttons have no edge in Windows high contrast.
+
+**Not checked:** a real email, a real iPhone, or a real screen reader.

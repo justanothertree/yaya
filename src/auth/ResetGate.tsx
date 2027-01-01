@@ -18,7 +18,7 @@ import {
 import { forgetPersistedSession, wasNotAnswered } from '../finance/client'
 import { hasFinanceSupabaseEnv } from '../finance/env'
 import { lazyRetry } from '../lazyRetry'
-import { ARRIVED, owe, owed, owes } from './reset'
+import { ARRIVED, owe, owed, settle } from './reset'
 import { whoIn, type Who } from './resetLink'
 
 const ResetScreen = lazyRetry(
@@ -51,6 +51,22 @@ const isGone = (e: unknown) => {
   const { name, code } = (e ?? {}) as { name?: string; code?: string }
   return name === 'AuthSessionMissingError' || (!!code && GONE.has(code))
 }
+
+/** how long a press waits for an answer before it says there was none */
+const LONG_ENOUGH = 20_000
+
+/** An answer, or an error that counts as none. What was asked may still be done later on. */
+function answered<T>(asked: Promise<T>): Promise<T> {
+  let timer: ReturnType<typeof setTimeout>
+  const late = new Promise<never>((_, give) => {
+    timer = setTimeout(() => give(new Error('nobody answered')), LONG_ENOUGH)
+  })
+  return Promise.race([asked, late]).finally(() => clearTimeout(timer))
+}
+
+/** the same page and the same step in the history, with this after its path */
+const setAddress = (rest: string) =>
+  window.history.replaceState(window.history.state, '', window.location.pathname + rest)
 
 /**
  * The whole window, in front of whatever is in it.
@@ -110,30 +126,40 @@ export function ResetGate({ children }: { children: ReactNode }) {
   const [phase, setPhase] = useState<Phase>(() => {
     if (!hasFinanceSupabaseEnv()) return 'site'
     if (ARRIVED?.link) return 'checking'
-    if (owes(peekPersistedSession())) return 'choose'
+    if (owed(peekPersistedSession())) return 'choose'
     return ARRIVED ? 'spent' : 'site'
   })
   const [opened, setOpened] = useState(phase === 'site')
   if (phase === 'site' && !opened) setOpened(true)
 
+  /** whose password this page is asking for */
+  const asking = useRef<Who | null>(null)
+  useEffect(() => {
+    if (phase !== 'choose') return
+    asking.current = now()
+    /* ⚠️ THE ADDRESS HAS SAID WHAT IT HAD TO. Left there, a reload after the password is saved reads
+       it again and says the link has run out. It is the session too, which is not for the history. */
+    if (ARRIVED && !opened) setAddress('')
+  }, [phase, opened, now])
+
   /** set while this page is the one ending the session, so its own news is not news */
   const ending = useRef(false)
+  /** they went on to the site without waiting for the answer */
+  const left = useRef(false)
 
   const check = useCallback(async () => {
     const link = ARRIVED?.link
-    if (!link) return
+    if (!link || !hasFinanceSupabaseEnv()) return
     setPhase('checking')
     /* ⚠️ OWED BEFORE IT IS SIGNED IN. The other way round, a page closed between the two is signed in
-       and owes nothing. If the link is no good, whatever was owed before is owed still. */
-    const before = owed()
-    owe({ uid: link.uid, sid: link.sid })
+       and owes nothing. */
+    owe(link)
     const how = await openResetLink(link)
-    if (how !== 'in') owe(before)
-    /* the session is out of the address, and the next reload is an ordinary one */
-    if (how === 'in')
-      window.history.replaceState(window.history.state, '', window.location.pathname)
-    if (how === 'in' || owes(now())) setPhase('choose')
-    else setPhase(how)
+    if (how === 'in' || owed(now())) return setPhase('choose')
+    if (left.current) return
+    /* not to be asked about again, and still enough for a reload to say what this one does */
+    if (how === 'spent') setAddress('?reset=1')
+    setPhase(how)
   }, [now])
 
   const started = useRef(false)
@@ -149,15 +175,16 @@ export function ResetGate({ children }: { children: ReactNode }) {
     if (!hasFinanceSupabaseEnv()) return
     const look = (signedOut = false) => {
       if (ending.current) return
-      const due = owes(now())
-      const mark = owed()
+      const who = signedOut ? null : now()
+      const due = !!owed(who)
+      if (due) asking.current = who
+      const mark = owed(asking.current)
       setPhase((was) => {
         if (was === 'checking' || was === 'unanswered') return was
-        if (due && !signedOut) return 'choose'
+        if (due) return 'choose'
         if (was !== 'choose') return was
         /* paid or let go of in another tab, or somebody else is signed in here now */
-        if (!mark || (now() && !signedOut)) return 'site'
-        return 'spent'
+        return !mark || mark.leaving || who ? 'site' : 'spent'
       })
     }
     const { data } = onAuthStateChange((event, session) => {
@@ -179,10 +206,15 @@ export function ResetGate({ children }: { children: ReactNode }) {
     }
   }, [now])
 
-  /** Out of here, to the room named. A tab with the site already open stays where it was. */
+  /**
+   * Out of here, to the site or to Sign in. A tab with the site already open stays where it was, and
+   * so does one that was opened at a room and asked there.
+   */
   const leave = (to: '' | '#signin') => {
-    if (!opened)
-      window.history.replaceState(window.history.state, '', window.location.pathname + to)
+    /* the way out of a link that is not answering is no way out of a password that is owed */
+    if (owed(now())) return setPhase('choose')
+    left.current = true
+    if (!opened && (to || ARRIVED)) setAddress(to)
     setPhase('site')
   }
 
@@ -191,18 +223,22 @@ export function ResetGate({ children }: { children: ReactNode }) {
 
   /** What to say about a password that was not saved, or null when that is settled. */
   const save = async (password: string): Promise<string | null> => {
-    if (!owes(now())) {
+    const who = now()
+    /* ⚠️ NEVER SENT FOR ANYBODY BUT THE ONE WHO OWES IT. Somebody else may be signed in here by now,
+       and it would be their password that changed. */
+    if (!owed(who)) {
+      if (owed(asking.current)) return 'That was not saved. Reload this page and try again.'
       setPhase('site')
       return null
     }
     try {
-      await updateUserPassword(password)
+      await answered(updateUserPassword(password))
     } catch (e) {
       const code = (e as { code?: string } | null)?.code
       if (isGone(e)) {
         await end().catch(() => {
           forgetPersistedSession()
-          owe(null)
+          settle(who)
         })
         setPhase('spent')
         return null
@@ -217,26 +253,30 @@ export function ResetGate({ children }: { children: ReactNode }) {
         return (e as { message?: string } | null)?.message || 'That did not work. Try again.'
       }
     }
-    owe(null)
+    unheard.current = null
+    settle(who)
     setPhase('saved')
     return null
   }
 
   /** Ends this sign-in, here only, and with it what it owes. */
   const end = async () => {
-    const who = owed()
+    const who = now()
     ending.current = true
     try {
-      /* first, so another tab hears of it as let go and not as run out */
-      owe(null)
-      await signOut('local')
-      heard.current = null
+      /* ⚠️ SAID, AND NOT LET GO OF, UNTIL IT IS DONE. Let go of first, closing the tab in between was
+         a way in: signed in, nothing owed, and never asked again. */
+      if (owed(who)) owe(who!, true)
+      await answered(signOut('local'))
     } catch (e) {
-      owe(who)
-      throw e
+      /* there was nothing left to sign out of */
+      if (!isGone(e)) throw e
     } finally {
       ending.current = false
     }
+    settle(who)
+    heard.current = null
+    unheard.current = null
   }
 
   return (
@@ -250,6 +290,7 @@ export function ResetGate({ children }: { children: ReactNode }) {
               <ResetScreen
                 phase={phase}
                 email={now()?.email ?? null}
+                open={opened}
                 onSave={save}
                 onRetry={() => void check()}
                 onSignOut={async () => {
