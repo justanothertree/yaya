@@ -7329,3 +7329,40 @@ Chrome, Firefox 162 and Safari's engine.
   site's main buttons have no edge in Windows high contrast.
 
 **Not checked:** a real email, a real iPhone, or a real screen reader.
+
+---
+
+## 106. The relay check after a deploy no longer warns about Render's own way of hanging up (1 Jan 2027)
+
+`scripts/relay-smoke.mjs` is the check run by hand once the relay has deployed. One step knocks on a Lab
+table with no sign-in, and waits for the door to refuse it and close. Nothing in `server/` changed, so the
+relay itself is the same build.
+
+**What it said.** "no close frame (Render)", then a warning that none came within 5 seconds, then "ok,
+with 1 warning", on every healthy run. Render's proxy keeps the relay's close to itself and hangs up
+about 20 seconds after the door has spoken. The check stopped listening after 5.
+
+**What it says now.** It gives the wait first, about 32 seconds through Render, and listens for the end.
+A healthy run reads "then the socket ended 20.0 s later with no close frame, which is how Render's proxy
+ends a refused one", and then plain "ok". The top of the script shows a whole run. Against a relay with
+no proxy in front it is as strict as before: the relay's own close, within 5 seconds, or it fails.
+
+Defaults taken, each easy to change:
+
+- **106a. 15 to 25 seconds counts as Render's usual 20.** Any other time passes with a warning that gives
+  the time. Two readings are behind the 20, both 20.0 seconds: 27 Nov 2026 and 1 Jan 2027. A healthy run
+  that warns means this is too narrow.
+- **106b. Still open after 35 seconds passes, with a warning.** The door's own sentence has already shown
+  that the new code is running. The other choice is to fail, because a relay that forgot to close would
+  look the same.
+- **106c. The run through Render takes about 33 seconds, up from 18.** The other choice is not to listen
+  for the end there at all, which is about 13 seconds and sees less.
+- **106d. An end before the door has spoken still fails, and now says when.** In the first minute after a
+  deploy that can be the old relay being switched off, and the check is worth running again.
+
+**Checked** on the live relay on 1 Jan 2027: the sentence at 12.0 seconds, the end 20.0 seconds later, and
+"ok" with no warning. Also against the real relay on one machine, and through a small stand-in for
+Render's proxy that hung up after 20 seconds, after 3, and never.
+
+**Not checked:** what Render does to a socket nobody refused. So the 20 seconds alone does not prove that
+the relay closed it. The run on one machine does, and so does a test now.
