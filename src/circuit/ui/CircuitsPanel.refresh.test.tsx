@@ -329,3 +329,38 @@ describe('the counts on the Circuits tab', () => {
     expect(pieces(screen.getByText('Your Circuits'))).toEqual(['Your Circuits'])
   })
 })
+
+/* 1 Jan 2027: the names here are in each person's own colour, darkened on a light page. This tab is
+   the one view personInk.rooms.test.tsx does not draw, for want of this file's stand-ins. */
+describe('the names on the Circuits tab, when the theme is switched', () => {
+  const YELLOW = '#f5c842'
+  const wear = (bg: string) =>
+    act(async () => {
+      document.documentElement.style.setProperty('--bg', bg)
+      await new Promise((r) => setTimeout(r, 0))
+    })
+  const person = (id: string, name: string, ownerUserId?: string): Person => ({
+    id,
+    name,
+    color: YELLOW,
+    exercises: [],
+    colLabels: [],
+    ownerUserId,
+    groupIds: ['g1'],
+  })
+  afterEach(() => document.documentElement.removeAttribute('style'))
+
+  it('are drawn again, yours and the ones nobody has claimed', async () => {
+    board.now = { ...NO_BOARD, people: [person('a', 'Quill', 'u1'), person('b', 'Pen')] }
+    await wear('#ffffff')
+    await open()
+    fireEvent.click(screen.getByRole('button', { name: /Claim your Circuit/ }))
+    const inks = () => ['Quill', 'Pen'].map((n) => screen.getByText(n).style.color)
+    const light = inks()
+    for (const ink of light) expect(ink).not.toBe(YELLOW)
+    await wear('#08080f')
+    expect(inks()).toEqual([YELLOW, YELLOW])
+    await wear('#ffffff')
+    expect(inks()).toEqual(light)
+  })
+})

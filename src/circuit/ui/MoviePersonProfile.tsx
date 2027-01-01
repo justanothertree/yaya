@@ -4,6 +4,7 @@ import { useMemo } from 'react'
 import { useCircuit } from '../store'
 import { Modal } from './Modal'
 import { ratersIn, scoreColor, useMoviesWithRatings } from './movieMeta'
+import { personInk } from '../personInk'
 
 const mean = (a: number[]) => (a.length ? a.reduce((x, y) => x + y, 0) / a.length : 0)
 
@@ -131,14 +132,14 @@ export function MoviePersonProfile({
   const bColors = ['#f46b6b', '#fb923c', '#f5c060', '#7c6af7', '#5b9cf6', '#22cc78']
 
   return (
-    <Modal title={<span style={{ color }}>{personName}</span>} onClose={onClose}>
+    <Modal title={<span style={{ color: personInk(color) }}>{personName}</span>} onClose={onClose}>
       {n === 0 ? (
         <p className="muted">No ratings yet.</p>
       ) : (
         <>
           <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap' }}>
-            <Tile label="Rated" value={String(n)} color={color} />
-            <Tile label="Avg" value={(avg ?? 0).toFixed(1)} color={color} />
+            <Tile label="Rated" value={String(n)} color={personInk(color)} />
+            <Tile label="Avg" value={(avg ?? 0).toFixed(1)} color={personInk(color)} />
             <Tile label="Highest" value={String(hi)} />
             <Tile label="Lowest" value={String(lo)} />
             {generosity != null && (

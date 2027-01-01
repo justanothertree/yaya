@@ -48,16 +48,17 @@ order by 1;
 
 Each one exists because somebody who is not signed in genuinely needs it:
 
-| function                 | why anon                                                                                                                                 |
-| ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| `circuit_public`         | the public board. Filtered to `visibility = 'public'` inside the function.                                                               |
-| `get_demo_profile`       | one profile anybody may look at. Takes no argument, so nothing can be pointed at.                                                        |
-| `get_public_profile`     | a page its owner published. Requires `public_page` on that row.                                                                          |
-| `get_public_activity`    | the same, for activity. Requires `public_page` **and** `activity_visibility = 'public'`.                                                 |
-| `get_invite_by_token`    | you read an invite before you have an account. Needs the uuid already.                                                                   |
-| `submit_score`           | a stranger finishes a game of Snake. Bounded and rate limited.                                                                           |
-| `submit_contact_message` | a visitor uses the contact form. Validated and rate limited.                                                                             |
-| `is_admin`               | called inside policies, so anon needs execute for `public`-tier rows to resolve. Returns **false** for a stranger — verified 2026-09-15. |
+| function                 | why anon                                                                                                                                                                 |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `circuit_public`         | the public board. Filtered to `visibility = 'public'` inside the function.                                                                                               |
+| `get_demo_profile`       | one profile anybody may look at. Takes no argument, so nothing can be pointed at.                                                                                        |
+| `get_public_profile`     | a page its owner published. Requires `public_page` on that row.                                                                                                          |
+| `get_public_activity`    | the same, for activity. Requires `public_page` **and** `activity_visibility = 'public'`.                                                                                 |
+| `get_invite_by_token`    | you read an invite before you have an account. Needs the uuid already.                                                                                                   |
+| `submit_score`           | a stranger finishes a game of Snake. Bounded and rate limited.                                                                                                           |
+| `submit_contact_message` | a visitor uses the contact form. Validated and rate limited.                                                                                                             |
+| `is_admin`               | called inside policies, so anon needs execute for `public`-tier rows to resolve. Returns **false** for a stranger — verified 2026-09-15.                                 |
+| `lab_catalog`            | a signed-out visitor opening the Lab. Guests get flags only; totals and votes are for a member. A hidden toy reaches anybody but the admin as its id and `hidden: true`. |
 
 ⚠️ **The standing rule is "don't grant what cannot be used."** Four functions were revoked on
 2026-09-04 that already refused anon on their own first line, precisely so this list stays short
@@ -227,17 +228,20 @@ union all select 'set_my_* / get_my_* taking a target', count(*)::text from f
     and args ilike '%user%';
 ```
 
-Run on 2026-10-15, after eight chronicle migrations:
+Run on 2026-10-15, after eight chronicle migrations, and again on 2027-01-01:
 
-|                                         | 15 Sep | 15 Oct  |
-| --------------------------------------- | ------ | ------- |
-| functions in `public`                   | 152    | **202** |
-| `SECURITY DEFINER`                      | 144    | **194** |
-| executable by `authenticated`           | 142    | **190** |
-| executable by `anon`                    | 8      | 8       |
-| definers without a pinned `search_path` | 0      | 0       |
-| tables readable with RLS off            | 0      | 0       |
-| `set_my_*` / `get_my_*` taking a target | 0      | 0       |
+|                                         | 15 Sep | 15 Oct  | 1 Jan 2027 |
+| --------------------------------------- | ------ | ------- | ---------- |
+| functions in `public`                   | 152    | **202** | **370**    |
+| `SECURITY DEFINER`                      | 144    | **194** | **345**    |
+| executable by `authenticated`           | 142    | **190** | **294**    |
+| executable by `anon`                    | 8      | 8       | **9**      |
+| definers without a pinned `search_path` | 0      | 0       | 0          |
+| tables readable with RLS off            | 0      | 0       | 0          |
+| `set_my_*` / `get_my_*` taking a target | 0      | 0       | 0          |
+
+On 1 Jan 2027 the nine functions `anon` may execute are the nine named in Rule 1. The 15 Oct
+snapshot says 8 because `lab_catalog` was granted after it, in November.
 
 And the house pattern itself, which had no query here and now does — every table reached only
 through definer RPCs should be RLS on, **zero** policies, **zero** grants:
