@@ -6,6 +6,7 @@ import { peopleInGroup } from '../groupFilter'
 import { isImportedTotal, logPoints } from '../scoring'
 import { catColor } from '../catColors'
 import { personInk } from '../personInk'
+import { usePersonInk } from '../usePersonInk'
 import { GoalBar } from './GoalBar'
 import { dayOfMonth, todayISO as isoToday, localISO } from '../dates'
 import {
@@ -533,6 +534,7 @@ export function Feed({
   authed?: boolean
   viewGroup?: string
 } = {}) {
+  usePersonInk()
   const state = useCircuit()
   const social = useFeedSocial(authed)
   // people scoped to the viewed circuit (shared filter); keying the feed off this map

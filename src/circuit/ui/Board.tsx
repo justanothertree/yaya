@@ -8,6 +8,7 @@ import { peopleInGroup } from '../groupFilter'
 import { CircuitPersonProfile } from './CircuitPersonProfile'
 import type { Person } from '../types'
 import { personInk } from '../personInk'
+import { usePersonInk } from '../usePersonInk'
 
 export function Board({
   onLogToday,
@@ -22,6 +23,7 @@ export function Board({
   /** the signed-out sandbox, where the bundled snapshot is all the data there will ever be */
   demo?: boolean
 } = {}) {
+  usePersonInk()
   const state = useCircuit()
   const [profile, setProfile] = useState<Person | null>(null)
   const visiblePeople = useMemo(

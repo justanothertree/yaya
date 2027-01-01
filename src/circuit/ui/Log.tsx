@@ -16,6 +16,7 @@ import { LogSheet } from './LogSheet'
 import { useLog } from './useLog'
 import { CouldNotLoad } from '../../ui/CouldNotLoad'
 import { personInk } from '../personInk'
+import { usePersonInk } from '../usePersonInk'
 
 export function Log({
   defaultPersonId,
@@ -26,6 +27,7 @@ export function Log({
   defaultDate?: string
   viewGroup?: string
 } = {}) {
+  usePersonInk()
   /** everything the log holds — see useLog */
   const log = useLog({ defaultPersonId, defaultDate, viewGroup })
   const {

@@ -20,6 +20,7 @@ import { BoardLoad } from './BoardLoad'
 import { ClaimableList } from './ClaimableList'
 import { personRow } from './personRow'
 import { personInk } from '../personInk'
+import { usePersonInk } from '../usePersonInk'
 
 type CircuitRow = {
   id: string
@@ -53,6 +54,7 @@ const subscribeRereads = (heard: () => void) => {
 const rereadsOut = () => rereads
 
 export function CircuitsPanel() {
+  usePersonInk()
   const state = useCircuit()
   const sb = useMemo(() => getSupabaseClient(), [])
   const [rows, setRows] = useState<CircuitRow[] | null>(null)

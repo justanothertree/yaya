@@ -7,6 +7,7 @@ import { dayTotal, monthLabel, monthTotal } from '../scoring'
 import { addMonths, dayOfMonth, monthAxis, monthNumber, monthsHeld, todayMonth } from '../dates'
 import { catColor } from '../catColors'
 import { personInk } from '../personInk'
+import { usePersonInk } from '../usePersonInk'
 import type { Person } from '../types'
 
 type HoverDay = { day: number } | null
@@ -15,6 +16,7 @@ export function Charts({
   onDayClick,
   viewGroup = '',
 }: { onDayClick?: (personId: string, date: string) => void; viewGroup?: string } = {}) {
+  usePersonInk()
   const state = useCircuit()
   /**
    * ⚠️ Measures THIS CHART, not the browser window.

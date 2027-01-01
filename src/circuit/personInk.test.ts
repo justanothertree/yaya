@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { contrastRatio, hueOf, inkOn, over, personInk } from './personInk'
+import { contrast, hexToHsl } from '../theme/customTheme'
+import { inkOn, over, personInk } from './personInk'
 
 /**
  * The eight colours production actually stores (11 people, 1 Jan 2027), plus the two the
@@ -34,11 +35,11 @@ function washGrounds(fill: string): string[] {
 
 describe('the stored identity colours as they arrive', () => {
   it('every stored colour fails 4.5:1 on white, which is the finding', () => {
-    for (const c of STORED) expect(contrastRatio(c, '#ffffff'), c).toBeLessThan(4.5)
+    for (const c of STORED) expect(contrast(c, '#ffffff'), c).toBeLessThan(4.5)
   })
 
   it('and every stored colour already clears 4.5:1 on black', () => {
-    for (const c of STORED) expect(contrastRatio(c, BLACK), c).toBeGreaterThanOrEqual(4.5)
+    for (const c of STORED) expect(contrast(c, BLACK), c).toBeGreaterThanOrEqual(4.5)
   })
 })
 
@@ -47,7 +48,7 @@ describe('inkOn, on the light theme', () => {
     for (const c of STORED) {
       const ink = inkOn(c, washGrounds(c))
       for (const g of washGrounds(c))
-        expect(contrastRatio(ink, g), `${c} → ${ink} on ${g}`).toBeGreaterThanOrEqual(4.5)
+        expect(contrast(ink, g), `${c} → ${ink} on ${g}`).toBeGreaterThanOrEqual(4.5)
     }
   })
 
@@ -55,15 +56,15 @@ describe('inkOn, on the light theme', () => {
     for (const c of DEMO) {
       const ink = inkOn(c, washGrounds(c))
       for (const g of washGrounds(c))
-        expect(contrastRatio(ink, g), `${c} → ${ink} on ${g}`).toBeGreaterThanOrEqual(4.5)
+        expect(contrast(ink, g), `${c} → ${ink} on ${g}`).toBeGreaterThanOrEqual(4.5)
     }
   })
 
   it('keeps the hue, within a degree of rounding', () => {
     for (const c of STORED) {
       const ink = inkOn(c, washGrounds(c))
-      const before = hueOf(c)!
-      const after = hueOf(ink)!
+      const before = hexToHsl(c).h
+      const after = hexToHsl(ink).h
       const delta = Math.min(Math.abs(after - before), 360 - Math.abs(after - before))
       expect(delta, `${c} → ${ink}`).toBeLessThan(2)
     }
@@ -85,7 +86,7 @@ describe('inkOn, on the light theme', () => {
       /* Nudge toward the stored colour by mixing 8% of it back in — a coarser stand-in for
          "one step lighter" that 8-bit hex can actually express. */
       const mixed = over(c, 0.08, rgb)!
-      const fails = washGrounds(c).some((g) => contrastRatio(mixed, g) < 4.5)
+      const fails = washGrounds(c).some((g) => contrast(mixed, g) < 4.5)
       expect(fails, `${c} ink ${ink} mixed ${mixed}`).toBe(true)
     }
   })
