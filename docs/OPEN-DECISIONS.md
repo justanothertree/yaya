@@ -6714,7 +6714,7 @@ Five things you noted about Ratings, on `fix/ratings-polish`.
 
 **The profile.** The line under your own page said "no ratings yet" to everybody signed in, however
 much they had rated. The number it read (`movies_rated`, from `get_member_profile`) is counted from
-an old map of scores that was emptied on 3 Nov 2026, so it is 0 for every member. The page already
+an old map of scores that was emptied on 3 Nov 2026, so it was 0 for every member. The page already
 gets a right count from another read, for the Critic achievement, and the line goes by that now. On
 the canvas your own profile, left open beside Ratings, also asks again when you save a rating. If that
 does not get through, the page stays as it was.
@@ -6768,8 +6768,8 @@ Defaults taken, each easy to change:
 - **94i. A pool's settings close without a word when the pool goes.** The other choice is a line
   saying the pool was deleted, or is not shared with you now.
 
-**Parked, because it needs SQL.** `get_member_profile` should count rows in `circuit_ratings`. Until
-it does, the 🎬 Movies card ("12 movies rated in your shared circuits") is missing from every
+**Parked, because it needs SQL. ✅ Done in §101, 31 Dec 2026.** `get_member_profile` should count rows
+in `circuit_ratings`. Until it does, the 🎬 Movies card ("12 movies rated in your shared circuits") is missing from every
 member's page, their own included. One way, where the old count is now:
 
 ```sql
@@ -7220,24 +7220,29 @@ Lab's toys (`src/gpu/*Demo.tsx`, `morphExport.ts`). Each can call `saveFile` ins
 
 ---
 
-## 101. The Movies card counts ratings again: a draft, not applied (30 Dec 2026)
+## 101. The Movies card counts ratings again: applied (30 to 31 Dec 2026)
 
-The 🎬 Movies card ("12 movies rated in your shared circuits") has been missing from every member's
-page since 3 Nov 2026, their own included. §94 parked it, because it needs SQL. The SQL is written
-now. **The site does the same as before until you say yes to it.**
+The 🎬 Movies card ("12 movies rated in your shared circuits") was missing from every member's page
+from 3 Nov 2026, their own included. §94 parked it, because it needed SQL. **It was applied to
+production on 31 Dec 2026 at 11:40 PM EST, with your yes that day,** as `movies_card_counts_ratings`
+(version 20270101044038).
 
 **What was wrong.** `get_member_profile` counted the old map of scores that each review used to carry.
-The map was emptied on 3 Nov, so the answer has been 0 for everybody, and the page draws no card for 0.
+The map was emptied on 3 Nov, so the answer was 0 for everybody, and the page draws no card for 0.
 
-**What the draft does.** It counts the rows in `circuit_ratings`, where ratings are kept. That is the
+**What it does now.** It counts the rows in `circuit_ratings`, where ratings are kept. That is the
 one statement that changes. Nobody is told of a rating they could not already open, except a suspended
 member, who would see the number as they see the circuits' names today. A page whose Activity setting
 keeps you out still says nothing. The card comes back with no change to the site.
 
-It is `docs/2026-12-30-movies-card-counts-ratings.DRAFT.sql`, with its way back beside it. It refuses
-to run if production's function is not the one it was written from. The first query at the top of it
-(Check A) reads that and changes nothing, so it comes first. On every pull request CI asks today's
-function, which must fail, then the draft, then nine wrong versions of it, then the way back.
+The draft is `docs/applied/2026-12-30-movies-card-counts-ratings.DRAFT.sql`, and the way back is
+`docs/2026-12-30-movies-card-counts-ratings.ROLLBACK.sql`. On every pull request CI asks the function
+as it was, which must fail, then the migration, then nine wrong versions of it, then the way back.
+
+**Read in production, before and after.** Before, the function was the text the draft was written from,
+to the character. After, it is the text CI gets. Who may call it, its owner, the 103 row policies and
+the 536 ratings are as they were. Nobody was simulated there. Counted with a SELECT just after, six
+members have films to show on their own page.
 
 Defaults taken, each easy to change:
 
@@ -7265,9 +7270,7 @@ Defaults taken, each easy to change:
 - Your own profile, left open beside Ratings on the canvas, keeps the old number on the card until it
   is opened again. A saved rating asks for the achievements again (§94), and not for this.
 
-**Not checked:** production's copy of the function, which nobody has read for this. CI's own database:
-the draft, its test, the way back and that CI step were run here on a small Postgres 17 built from the
-repository's schema. The card on a live page, which needs the draft applied.
+**Not checked:** the card on a live page, which needs somebody signed in.
 
 ---
 
@@ -7390,3 +7393,48 @@ Defaults taken, each easy to change:
 
 **Not checked:** Firefox or Safari, a real phone or screen reader, and "Draw one" in a real park, which
 needs an account. It was walked in Chrome with Paint behind Games, off the screen and minimised.
+
+---
+
+## 106. The relay check after a deploy no longer warns about Render's own way of hanging up (1 Jan 2027)
+
+`scripts/relay-smoke.mjs` is the check run by hand once the relay has deployed. One step knocks on a Lab
+table with no sign-in, and waits for the door to refuse it and close. Nothing in `server/` changed, so the
+relay itself is the same build.
+
+**What it said.** "no close frame (Render)", then a warning that none came within 5 seconds, then "ok,
+with 1 warning", on every healthy run. Render's proxy keeps the relay's close to itself and hangs up
+about 20 seconds after the door has spoken. The check stopped listening after 5.
+
+**What it says now.** It gives the wait first, about 32 seconds through Render, and listens for the end.
+A healthy run reads "then the socket ended 20.0 s later with no close frame, which is how Render's proxy
+ends a refused one", and then plain "ok". The top of the script shows a whole run. Against a relay with
+no proxy in front it is as strict as before: the relay's own close, within 5 seconds, or it fails.
+
+Defaults taken, each easy to change:
+
+- **106a. 15 to 25 seconds counts as Render's usual 20.** Any other time passes with a warning that gives
+  the time. Two readings are behind the 20, both 20.0 seconds: 27 Nov 2026 and 1 Jan 2027. A healthy run
+  that warns means this is too narrow.
+- **106b. Still open after 35 seconds passes, with a warning.** The door's own sentence has already shown
+  that the new code is running. The other choice is to fail, because a relay that forgot to close would
+  look the same.
+- **106c. The run through Render takes about 33 seconds, up from 18.** The other choice is not to listen
+  for the end there at all, which is about 13 seconds and sees less.
+- **106d. An end before the door has spoken still fails, and now says when.** In the first minute after a
+  deploy that can be the old relay being switched off, and the check is worth running again.
+
+**Checked** on the live relay on 1 Jan 2027: the sentence at 12.0 seconds, the end 20.0 seconds later, and
+"ok" with no warning. Also against the real relay on one machine, and through a small stand-in for
+Render's proxy that hung up after 20 seconds, after 3, and never.
+
+**Not checked:** what Render does to a socket nobody refused. So the 20 seconds alone does not prove that
+the relay closed it. The run on one machine does, and so does a test now.
+
+---
+
+## 107. Paint perspective shifting: an idea, nothing built (1 Jan 2027)
+
+Paint perspective shifting (Evan, 1 Jan 2027): use Paint's in-between drawing motion to shift viewpoint,
+e.g. walking round a corner or riding a train, with keyframes from two angles and parallax so near layers
+move faster than far ones. Idea only; a concept mockup comes first.
