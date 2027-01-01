@@ -1,4 +1,4 @@
-import { resumeAudio, sharedCtx } from './context'
+import { sharedCtx } from './context'
 import { hasLyrics } from './lyricLines'
 import {
   endPassAt,
@@ -15,6 +15,7 @@ import {
 import { roomVisit } from './roomVisit'
 import { outputTap, wakeSynth } from './synth'
 import { takeBus } from './takeBus'
+import { clockWaker } from './wakeClock'
 import { toWav } from './wav'
 import { holdBench } from './workbench'
 
@@ -100,12 +101,13 @@ function capture(
      So it waits for the song to have been played, and asks for the clock back while it is stopped,
      because nobody is pressing anything during a bounce that would. */
   const until = ctx.currentTime + seconds + 0.12
+  const wake = clockWaker()
   return new Promise((done) => {
     let timer = 0
     const wait = () => {
       const left = until - ctx.currentTime
       if (left <= 0) return finish()
-      if (ctx.state !== 'running') resumeAudio()
+      wake(ctx)
       timer = window.setTimeout(wait, Math.min(250, left * 1000 + 5))
     }
     const finish = () => {

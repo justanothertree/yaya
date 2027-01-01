@@ -447,6 +447,61 @@ describe('the note editor, in a part’s menu', () => {
   })
 })
 
+/* the canvas opens one window for each room today, so nobody can reach this yet */
+describe('two Instruments on the canvas', () => {
+  const two = (second = true) => (
+    <>
+      {['one', ...(second ? ['two'] : [])].map((id) => (
+        <div key={id} data-czid={id} data-testid={id}>
+          <InCanvasWindow.Provider value={{ inWindow: true, paneId: id }}>
+            <InstrumentRoom inCanvas />
+          </InCanvasWindow.Provider>
+        </div>
+      ))}
+      <div data-czid="paint" data-testid="paint" />
+    </>
+  )
+
+  it('the notes open in one do not take the other’s Ctrl+Z', async () => {
+    render(two())
+    await twoParts()
+    const [from, into] = loopState().layers.map((l) => l.id)
+    act(() => copyInto([{ midi: 60, t: 0, dur: 0.25 }], from, into))
+    const inOne = within(screen.getByTestId('one'))
+    fireEvent.click(inOne.getByRole('button', { name: 'More for part 2' }))
+    const menu = document.querySelector<HTMLElement>('.inst-part-panel')!
+    expect(menu.dataset.czid).toBe('one')
+    fireEvent.click(within(menu).getByRole('button', { name: /Notes/ }))
+    act(() => (document.activeElement as HTMLElement).blur())
+    expect(stepLeft(menu)).toBe(true)
+    const hasNote = () => loopState().layers[1].events.length > 0
+    expect(hasNote()).toBe(true)
+
+    /* the song's own last step was the note copied in, and the editor's is untouched */
+    pressOnly(screen.getByTestId('two'))
+    expect(send()).toBe(false)
+    expect(hasNote()).toBe(false)
+    expect(send()).toBe(false)
+    expect(parts()).toBe(1)
+  })
+
+  it('one opening or closing does not lose where the hands are', async () => {
+    const { rerender } = render(two(false))
+    await twoParts()
+    pressOnly(screen.getByTestId('one'))
+    rerender(two())
+    expect(send()).toBe(false)
+    expect(parts()).toBe(1)
+    rerender(two(false))
+    expect(send({ ...KEYS[2][1] })).toBe(false)
+    expect(parts()).toBe(2)
+    /* and it is still listening for where they go next */
+    pressOnly(screen.getByTestId('paint'))
+    expect(send()).toBe(true)
+    expect(parts()).toBe(2)
+  })
+})
+
 it('a few visits in a window leave no listener behind', () => {
   render(<InstrumentRoom />).unmount()
   const live = new Map<string, number>()

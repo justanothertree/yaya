@@ -53,6 +53,9 @@ const paneOf = (n: EventTarget | null): string | null =>
 let lastPane: string | null = null
 /** what had the focus when the browser itself was left for another program or tab */
 let away: Element | null = null
+/** how many rooms are watching, and the way to stop the one set of listeners they share */
+let watching = 0
+let stopListening = () => {}
 
 /**
  * Remember which window the hands last landed in. Returns the way to stop.
@@ -65,12 +68,26 @@ let away: Element | null = null
  * another program, gave Ctrl+Z to Paint on the way back. That one focusin is not read. A return
  * made with a click still counts, because the press comes after it.
  *
- * ⚠️ ONE CALLER: the room, for as long as it is mounted. Starting again forgets, so a second one
- * would wipe the first's memory. The note editor reads it and never starts it.
+ * ⚠️ ONE SET OF LISTENERS, HOWEVER MANY ROOMS ASK. Each holds it for as long as it is mounted: the
+ * first starts them, the last to go stops them and forgets, and nobody in between touches what is
+ * remembered. It was one caller's until 28 Dec 2026, so a second Instrument would have wiped what
+ * the first had seen. The note editor reads it and never starts it.
  */
 export function watchHands(): () => void {
-  lastPane = null
-  away = null
+  if (watching++ === 0) stopListening = listen()
+  let held = true
+  return () => {
+    /* a second call from the same room must not let go of another's */
+    if (!held) return
+    held = false
+    if (--watching > 0) return
+    stopListening()
+    lastPane = null
+    away = null
+  }
+}
+
+function listen(): () => void {
   const mark = (e: Event) => {
     const returned = e.type === 'focusin' && e.target === away
     away = null
@@ -87,8 +104,6 @@ export function watchHands(): () => void {
     window.removeEventListener('pointerdown', mark, true)
     window.removeEventListener('focusin', mark, true)
     window.removeEventListener('blur', left)
-    lastPane = null
-    away = null
   }
 }
 
@@ -98,6 +113,13 @@ export function watchHands(): () => void {
  */
 export const handsAreElsewhere = (pane: string | null) =>
   pane !== null && lastPane !== null && lastPane !== pane
+
+/**
+ * Something matching `selector` is in this very window, or on the page and in none for null. A room
+ * asking the whole document whether its own editor is open hears another window's.
+ */
+export const inPane = (pane: string | null, selector: string) =>
+  [...document.querySelectorAll(selector)].some((el) => paneOf(el) === pane)
 
 /** anything carrying the window's id counts, so a side panel left open over a minimised window
     still has its keys. No options to checkVisibility: see CLAUDE.md §2. A browser too old to have
