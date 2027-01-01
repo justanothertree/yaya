@@ -7357,6 +7357,8 @@ comes whole. The drawing brings its frames' names and speed, and its moves. If y
 page up, with a paper, layers or a guide and no line on it yet, you get that, and the page goes on asking
 in case somebody has more.
 
+✅ **ANSWERED BY EVAN, 1 Jan 2027: every default stands, 105a to 105g.**
+
 Defaults taken, each easy to change:
 
 - **105a. Only a page with nothing of yours on it asks**, as the call's switch always did. A line, a guide
@@ -7390,7 +7392,8 @@ Defaults taken, each easy to change:
 - **105g. Your brush moves off a layer you cannot draw on.** If your friend had switched off the layer it
   would be on, or marked it as a guide, it goes to the nearest one that is neither.
 
-**Left alone:**
+**Left alone, and staying deferred (Evan, 1 Jan 2027).** The first follow-up is sending a big Undo in
+parts, which is the first case here.
 
 - **Only twenty lines a second are taken from any one person**, which keeps a broken page from flooding a
   friend's. So an Undo that puts back more than twenty at once, which undoing a Clear can, reaches your
