@@ -1,6 +1,7 @@
 import type { Ground } from './ground'
 import { wallOf, type Wall } from './solid'
 import type { Place } from './mapOf'
+import { PARK_TALL } from './strike'
 import { MARKS, VIEW, type Mark, type Spot } from './walk'
 
 /**
@@ -71,6 +72,7 @@ let fromRoom: string | null = null
 let shownMarks: Mark[] = MARKS
 let shownPlanes: Ground[] = BUILT_IN
 let shownWalls: Wall[] = []
+let shownSolids: Wall[] = []
 
 const listeners = new Set<() => void>()
 let version = 0
@@ -95,6 +97,8 @@ export const worldPlanes = (): Ground[] => shownPlanes
  * A drawn map is where somebody chooses otherwise, for their own map.
  */
 export const worldWalls = (): Wall[] => shownWalls
+/** and the ones of those that are a stamped picture, which a door can be drawn on — see doorAt */
+export const worldSolids = (): Wall[] => shownSolids
 /**
  * True while the park is something somebody drew.
  *
@@ -143,6 +147,7 @@ export function setWorld(
   /* ⚠️ cleared with the world, never left behind: a stale room id is a claim that this map is
      shared when it is the next one you opened — see fromRoom */
   fromRoom = world?.room ?? null
+  shownSolids = []
   if (!custom) {
     shownMarks = MARKS
     shownPlanes = BUILT_IN
@@ -156,6 +161,8 @@ export function setWorld(
     shownMarks = drawn.map((p) => ({
       at: p.at,
       size: p.size,
+      /* ⚠️ here and in the planes below: one that forgot it would be round again, and say nothing */
+      half: p.half,
       kind: p.kind,
       name: p.name,
       /* the picture rides along, or the mark falls back to its kind's mound — see Mark.art */
@@ -166,15 +173,16 @@ export function setWorld(
        to decide what happens when you walk into it from above — see solid.ts. */
     shownPlanes = drawn
       .filter((p) => p.top > 0 && p.kind !== 'wall')
-      .map((p) => ({ at: p.at, size: p.size, top: p.top, name: p.name, kind: p.kind }))
-    shownWalls = drawn
-      .filter((p) => p.kind === 'wall')
-      /* ⚠️ a place carrying a PICTURE is solid to the edge of the box it was stamped in;
-         one without is a park landmark and keeps the two-thirds — see wallOf */
-      .map((p) => wallOf(p.box.x0, p.box.y0, p.box.x1, p.box.y1, p.name, p.art ? 1 : undefined))
-      /* painted zones are walls like any other, and by the time they arrive here they are
-         already boxes — see zoneWalls, which is what turns a grid into a few rectangles */
-      .concat(blocks)
+      .map(({ at, size, half, top, name, kind }) => ({ at, size, half, top, name, kind }))
+    const solid = drawn.filter((p) => p.kind === 'wall')
+    /* ⚠️ a place carrying a PICTURE is solid to the edge of the box it was stamped in;
+       one without is a park landmark and keeps the two-thirds — see wallOf */
+    const wall = (p: Place) =>
+      wallOf(p.box.x0, p.box.y0, p.box.x1, p.box.y1, p.name, p.art ? 1 : undefined)
+    shownSolids = solid.filter((p) => p.art).map(wall)
+    /* painted zones are walls like any other, and by the time they arrive here they are
+       already boxes — see zoneWalls, which is what turns a grid into a few rectangles */
+    shownWalls = solid.map(wall).concat(blocks)
   }
   version++
   for (const fn of listeners) fn()
@@ -201,11 +209,49 @@ export const nearestMark = (at: Spot): Mark => {
   }, all[0])
 }
 
-export const markAt = (me: Spot): Mark | null => {
-  for (const m of shownMarks) {
-    const dx = ((me.x - m.at.x) / VIEW.w) * (16 / 10)
-    const dy = (me.y - m.at.y) / VIEW.h
-    if (Math.hypot(dx, dy) <= m.size) return m
-  }
-  return null
+/**
+ * Is this spot on a place, or on the middle `keep` of it?
+ *
+ * ⚠️ MEASURED BY THE PLACE'S OWN SHAPE: `size` across and `half` up and down, which is a circle on
+ * screen for anything with no picture. groundAt and markAt both ask here, so what you can stand on
+ * and where the park says you are cannot come to disagree about how tall a stamp is.
+ */
+export const onPlace = (s: Spot, p: Pick<Mark, 'at' | 'size' | 'half'>, keep = 1): boolean => {
+  const dx = ((s.x - p.at.x) / VIEW.w) * (16 / 10)
+  const dy = (s.y - p.at.y) / VIEW.h
+  return Math.hypot(dx, dy * (p.size / (p.half ?? p.size))) <= p.size * keep
 }
+
+/** how far outside the box of a place a spot is, in heights of the screen, and 0 for one inside it */
+const outOf = (s: Spot, m: Mark): number =>
+  Math.hypot(
+    Math.max(0, (Math.abs(s.x - m.at.x) / VIEW.w) * (16 / 10) - m.size),
+    Math.max(0, Math.abs(s.y - m.at.y) / VIEW.h - (m.half ?? m.size)),
+  )
+
+/**
+ * The solid stamp you are up against, if there is one.
+ *
+ * ⚠️ FROM BESIDE IT. Its wall is its whole picture, so nobody is ever on it, and asked the way the rest
+ * are it was never named, which for somebody on a screen reader is the only word there is about what
+ * stopped them. So: within half a creature of its edge, and the nearest, because houses in a row touch.
+ */
+const upAgainst = (s: Spot): Mark | null => {
+  let on: Mark | null = null
+  let far = PARK_TALL / 2
+  for (const m of shownMarks) {
+    if (m.kind !== 'wall' || !m.art) continue
+    const out = outOf(s, m)
+    if (on ? out < far : out <= far) [on, far] = [m, out]
+  }
+  return on
+}
+
+/**
+ * The place you are at, or null when that is nowhere in particular.
+ *
+ * ⚠️ WHAT YOU ARE UP AGAINST BEFORE WHAT YOU ARE ON. A house is often stamped on a lawn that was put
+ * down first, and in the order they were placed the lawn answered for it.
+ */
+export const markAt = (me: Spot): Mark | null =>
+  upAgainst(me) ?? shownMarks.find((m) => onPlace(me, m)) ?? null

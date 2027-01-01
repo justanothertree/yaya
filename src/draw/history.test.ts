@@ -8,6 +8,7 @@ import {
   freshIds,
   isMine,
   nextId,
+  ontoTheirs,
   stepTo,
   takenBack,
   type Board,
@@ -125,6 +126,31 @@ class Hand {
       this.board = applied(from, op, born)
       if (this.board !== from) this.follow(op, from, born)
     }
+  }
+  /** everything off this page alone, as Clear does it before the two of them share one */
+  clear() {
+    this.mark()
+    const bare = { strokes: [], names: [], hidden: [], layer: 0, guides: [], holds: {}, poses: {} }
+    this.board = { ...bare, ids: freshIds() }
+  }
+  /** their page in place of this one, which has nothing on it: see setPictureHandler in PaintRoom */
+  joins(them: Hand) {
+    const { strokes, names, guides, holds } = them.board
+    this.board = {
+      ...this.board,
+      strokes: strokes.map((s) => ({
+        ...s,
+        id: s.id!.startsWith('me:')
+          ? s.id!.replace('me:', `${them.who}:`)
+          : s.id!.replace(`${this.who}:`, 'me:'),
+      })),
+      names,
+      guides,
+      holds,
+      ids: freshIds(),
+    }
+    this.past = ontoTheirs(this.past, this.board)
+    this.future = ontoTheirs(this.future, this.board)
   }
   /** the page as both of them would describe it, whoever drew what */
   page() {
@@ -456,6 +482,225 @@ describe('any two people, any presses', () => {
       }
     }
     expect(steps).toBe(12000)
+  })
+})
+
+describe('a friend’s page, arriving on yours', () => {
+  /** A's page: a line on the body, and a sketch on a guide layer called sketch */
+  const theirs = () => {
+    const both = pair()
+    const { a } = both
+    a.press({ k: 'add', name: 'sketch' })
+    a.press({ k: 'guide', i: 1, on: true })
+    a.draw(0)
+    a.draw(1)
+    a.out.length = 0
+    return both
+  }
+
+  it('leaves nothing to undo for somebody who had drawn nothing', () => {
+    const { a, b } = theirs()
+    b.press({ k: 'add', name: 'wing' })
+    b.press({ k: 'name', i: 0, name: 'arm' })
+    b.out.length = 0
+    b.joins(a)
+    expect(b.past).toEqual([])
+    expect(b.page()).toEqual(a.page())
+  })
+
+  it('and brings back what you drew and cleared, one press for each thing you had done', () => {
+    const { a, b, then } = theirs()
+    b.draw(0)
+    b.draw(0)
+    b.clear()
+    b.out.length = 0
+    b.joins(a)
+    const was = a.page()
+    const mine = () => a.page().strokes.filter((s) => s.id.startsWith('B:')).length
+    for (const left of [2, 1, 0]) {
+      then(b, (h) => h.undo())
+      expect(mine()).toBe(left)
+      expect(b.page()).toEqual(a.page())
+      expect(a.page().names).toEqual(was.names)
+      expect(a.page().guides).toEqual(was.guides)
+    }
+    expect(b.past).toEqual([])
+    for (const left of [1, 2, 0]) {
+      then(b, (h) => h.redo())
+      expect(mine()).toBe(left)
+      expect(b.page()).toEqual(a.page())
+    }
+  })
+
+  it('but not a second time, when it is on their page from an earlier time together', () => {
+    const { a, b, then } = theirs()
+    then(b, (h) => h.draw(0))
+    expect(a.page().strokes).toHaveLength(3)
+    b.clear()
+    b.joins(a)
+    expect(b.page()).toEqual(a.page())
+    expect(b.past).toEqual([])
+  })
+
+  it('with a sketch still a sketch, and a line still in the picture, whatever is on that layer now', () => {
+    const { a, b, then } = theirs()
+    /* the other way round from A's: the sketch is on the body, and the line is on the second */
+    b.press({ k: 'add', name: 'wing' })
+    b.press({ k: 'guide', i: 0, on: true })
+    b.draw(0)
+    b.draw(1)
+    b.clear()
+    b.out.length = 0
+    b.joins(a)
+    then(b, (h) => h.undo())
+    expect(b.page()).toEqual(a.page())
+    const ink = Object.fromEntries(a.page().strokes.map((s) => [s.id, [s.l, s.ink]]))
+    expect(ink).toEqual({
+      'A:1': [0, true],
+      'A:2': [1, false],
+      'B:1': [2, false],
+      'B:2': [3, true],
+    })
+    expect(a.page().names).toEqual(['body', 'sketch', 'body', 'wing'])
+  })
+
+  /* ⚠️ the next layer anybody added had the same id as the one the sketch came back on, so the sketch
+     made it a guide, and what was on it was left out of what either of them kept */
+  it.each([
+    ['a sketch', [0]],
+    ['a sketch, and a line on a layer of its own', [0, 2]],
+    ['a line alone', [2]],
+    ['two lines, over layers with nothing on them', [4, 4]],
+  ])('and never on a layer that your friend has added since: %s', (_what, on) => {
+    const { a, b, then } = theirs()
+    b.press({ k: 'guide', i: 0, on: true })
+    b.press({ k: 'add', name: '' })
+    b.press({ k: 'add', name: 'wing' })
+    b.press({ k: 'add', name: '' })
+    b.press({ k: 'add', name: 'wing' })
+    for (const l of on) b.draw(l)
+    b.clear()
+    b.out.length = 0
+    b.joins(a)
+    then(a, (h) => h.press({ k: 'add', name: 'hers' }))
+    then(a, (h) => h.draw(2))
+    const was = a.page()
+    const hers = () => {
+      const now = a.page()
+      expect(b.page()).toEqual(now)
+      const l = now.strokes.find((s) => s.id === 'A:3')!.l
+      expect([now.names[l], now.guides.includes(l)]).toEqual(['hers', false])
+      return now
+    }
+    then(b, (h) => h.undo())
+    const mine = hers().strokes.filter((s) => s.id.startsWith('B:'))
+    expect(mine.map((s) => [s.ink, a.page().names[s.l]])).toEqual(
+      on.map((l) => (l ? [true, 'wing'] : [false, 'body'])),
+    )
+    while (b.past.length) {
+      then(b, (h) => h.undo())
+      hers()
+    }
+    expect(a.page().strokes).toEqual(was.strokes)
+    while (b.future.length) {
+      then(b, (h) => h.redo())
+      hers()
+    }
+  })
+
+  it('and without the ones there is no layer left for', () => {
+    const { a, b } = theirs()
+    for (let n = 2; n < 24; n++) a.press({ k: 'add', name: `l${n}` })
+    b.press({ k: 'guide', i: 0, on: true })
+    b.draw(0)
+    b.clear()
+    b.joins(a)
+    expect(b.past).toEqual([])
+    expect(layerCount({ strokes: b.board.strokes, layers: b.board.names } as Drawing)).toBe(24)
+  })
+
+  it('and your friend goes on adding layers and drawing on them while you undo', () => {
+    let seed = 11
+    const r = (n: number) => (seed = (seed * 48271) % 2147483647) % n
+    for (let game = 0; game < 400; game++) {
+      const { a, b, then } = pair()
+      const act = (h: Hand) => {
+        const { strokes, names } = h.board
+        const l = r(layerCount({ strokes, layers: names } as Drawing))
+        if (r(2)) h.draw(l)
+        else if (r(3)) h.press({ k: 'guide', i: l, on: !!r(2) })
+        else h.press({ k: 'add', name: `n${r(99)}` })
+      }
+      for (let n = r(5); n >= 0; n--) act(a)
+      for (let n = r(9); n >= 0; n--) act(b)
+      b.clear()
+      a.out.length = b.out.length = 0
+      b.joins(a)
+      /* what Ann's lines are: on which layer by its name, and in the picture or not */
+      const hers = () => {
+        const { strokes, names } = a.page()
+        return strokes
+          .filter((s) => s.id.startsWith('A:'))
+          .map((s) => [s.id, names[s.l] ?? '', s.ink])
+      }
+      for (let n = 0; n < 14; n++) {
+        if (r(2)) {
+          /* on a layer she has added, because one of his is his to mark as a guide again */
+          const own = a.board.names.map((name) => /^a\d/.test(name)).lastIndexOf(true)
+          then(a, (h) => (r(2) && own > 0 ? h.draw(own) : h.press({ k: 'add', name: `a${n}` })))
+          expect(b.page(), `game ${game}`).toEqual(a.page())
+          continue
+        }
+        const was = hers()
+        then(b, (h) => (r(3) ? h.undo() : h.redo()))
+        expect(b.page(), `game ${game}`).toEqual(a.page())
+        expect(hers(), `game ${game}`).toEqual(was)
+      }
+    }
+  })
+
+  it('whatever either of you had done, the two pages stay one and theirs stays as it was', () => {
+    let seed = 7
+    const r = (n: number) => (seed = (seed * 48271) % 2147483647) % n
+    let pressed = 0
+    for (let game = 0; game < 300; game++) {
+      const { a, b, then } = pair()
+      const act = (h: Hand) => {
+        const { strokes, names } = h.board
+        const l = r(layerCount({ strokes, layers: names } as Drawing))
+        if (r(2)) h.draw(l, r(3) ? undefined : r(3))
+        else if (r(3)) h.press({ k: 'guide', i: l, on: !!r(2) })
+        else h.press({ k: 'add', name: `n${r(99)}` })
+      }
+      for (let n = r(8); n >= 0; n--) act(a)
+      for (let n = r(8); n >= 0; n--) act(b)
+      b.clear()
+      a.out.length = b.out.length = 0
+      b.joins(a)
+      const was = a.page()
+      const said = `game ${game}`
+      const check = () => {
+        pressed++
+        expect(b.page(), said).toEqual(a.page())
+        const now = a.page()
+        expect(
+          now.strokes.filter((s) => s.id.startsWith('A:')),
+          said,
+        ).toEqual(was.strokes)
+        expect(now.names.slice(0, was.names.length), said).toEqual(was.names)
+      }
+      while (b.past.length) {
+        then(b, (h) => h.undo())
+        check()
+      }
+      expect(a.page(), said).toEqual(was)
+      while (b.future.length) {
+        then(b, (h) => h.redo())
+        check()
+      }
+      expect(a.page(), said).toEqual(was)
+    }
+    expect(pressed).toBeGreaterThan(1500)
   })
 })
 

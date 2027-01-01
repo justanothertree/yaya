@@ -32,12 +32,24 @@
  * socket must hear its `welcome` and nothing else, `list` must not show the table, and at the
  * silent-socket timer the door must say its sentence and close. That sentence is in this build's
  * labDoor.mjs and in no older relay, so hearing it is the deployment speaking — the same move as
- * asking an edge function to refuse you (CLAUDE.md §2). It takes the timer's twelve seconds.
+ * asking an edge function to refuse you (CLAUDE.md §2). It takes the timer's twelve seconds, and
+ * through Render about twenty more.
  *
- * ⚠️ BEHIND RENDER THE CLOSE IS A WARNING, AND NOTHING ELSE IS. Render's proxy drops the relay's
- * close frame, so there the step passes on the door's exact sentence arriving on its timer, and a
- * missing close is printed as a WARN. Anywhere else — a relay on this machine — the close frame
- * is required. Which is which, and why, is in relay-smoke-lab.mjs, where a test can ask it.
+ * ⚠️ THROUGH RENDER THE SOCKET ENDS WITHOUT A CLOSE FRAME, AND THAT IS AN ORDINARY PASS. Render's
+ * proxy drops the relay's close frame and hangs up itself about 20 s later. A pass looks like this:
+ *
+ *   relay-smoke: want build <stamp> (server/ in git origin/main)
+ *     /health: build <stamp> — the relay is running this code, behind Render’s proxy
+ *     park hello: welcome, host, presence, settings
+ *     lab table: knocking without a token (about 32 s: the door speaks at 12 s, and Render’s proxy
+ *       ends the socket about 20 s after that)…
+ *     lab table: welcome alone, not listed, the door’s sentence 12.0 s after the welcome, then the
+ *       socket ended 20.0 s later with no close frame, which is how Render’s proxy ends a refused one
+ *   ok
+ *
+ * Once the door has spoken, an end at another time, or none at all, is a WARN. Anywhere else — a relay on this machine — the
+ * close frame is required, at once. Which is which, and why, is in relay-smoke-lab.mjs, where a
+ * test can ask it.
  */
 import { execFileSync } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
@@ -46,9 +58,11 @@ import { serverFiles, stampOf, stamped } from '../server/lib/buildStamp.mjs'
 import { LAB, SAY } from '../server/lib/labDoor.mjs'
 import { openSocket, sleep, until } from './relay-harness.mjs'
 import {
-  CLOSE_GRACE_MS,
   ON_TIME,
   closeVerdict,
+  closeWaitMs,
+  endedEarly,
+  knockPlan,
   refusalOnTime,
   viaRender,
 } from './relay-smoke-lab.mjs'
@@ -178,7 +192,8 @@ async function parkHello() {
 /**
  * A Lab table nobody was sent, knocked on without a token: what the socket hears, whether `list`
  * shows it, and whether the door then refuses it in its own words, on its timer, and closes.
- * `behindRender` decides only what a missing close frame is (see relay-smoke-lab.mjs).
+ * `behindRender` decides only how the socket may end after that, and how long to wait for it (see
+ * relay-smoke-lab.mjs).
  */
 async function labKnock(behindRender) {
   const room = `lab:${randomBytes(16).toString('base64url')}`
@@ -193,15 +208,21 @@ async function labKnock(behindRender) {
   const fail = (why) => ({ ok: false, why })
   try {
     await s.opened
+    const helloAt = performance.now()
     s.send({ type: 'hello', room, create: true })
-    await until(() => s.inbox.length > 0, 10_000)
+    await until(() => s.inbox.length > 0 || ended !== null, 10_000)
+    if (!s.inbox.length && ended)
+      return endedEarly({ code: ended.code, afterMs: ended.at - helloAt }, 'the hello')
     await sleep(300)
     const first = s.inbox.map((f) => f?.type)
     if (JSON.stringify(first) !== '["welcome"]')
       return fail(`a Lab hello heard ${first.join(', ') || 'nothing'}, not welcome alone`)
     await lister.opened
     lister.send({ type: 'list' })
-    await until(() => lister.inbox.some((f) => f?.type === 'rooms'), 10_000)
+    const listed = () => lister.inbox.some((f) => f?.type === 'rooms')
+    await until(() => listed() || ended !== null, 10_000)
+    if (!listed() && ended)
+      return endedEarly({ code: ended.code, afterMs: ended.at - heardAt[0] }, 'the welcome')
     const rooms = lister.inbox.find((f) => f?.type === 'rooms')?.items
     if (!Array.isArray(rooms)) return fail('list did not answer')
     if (rooms.some((r) => String(r?.id).startsWith('lab:'))) return fail('list shows a Lab table')
@@ -211,21 +232,22 @@ async function labKnock(behindRender) {
       () => s.inbox.length > 1 || ended !== null,
       Math.max(0, deadline - performance.now()),
     )
-    /* then the close, which the relay sends in the same breath */
-    if (s.inbox.length > 1)
-      await until(
-        () => ended !== null,
-        Math.max(0, heardAt[1] + CLOSE_GRACE_MS - performance.now()),
-      )
-    const said = s.inbox.slice(1)
+    if (s.inbox.length === 1 && ended)
+      return endedEarly({ code: ended.code, afterMs: ended.at - heardAt[0] }, 'the welcome')
     const want = [{ type: 'error', code: 'members-only', message: SAY['members-only'] }]
-    if (JSON.stringify(said) !== JSON.stringify(want))
-      return fail(
-        `at the timer it heard ${JSON.stringify(said)}${ended ? `, then a ${ended.code} close` : ''}`,
-      )
+    const saidOnly = () => JSON.stringify(s.inbox.slice(1)) === JSON.stringify(want)
+    if (!saidOnly()) return fail(`at the timer it heard ${JSON.stringify(s.inbox.slice(1))}`)
     const timing = refusalOnTime(heardAt[1] - heardAt[0], LAB.vouchMs)
     if (!timing.ok) return fail(timing.why)
-    const close = ended && ended.at - heardAt[1] <= CLOSE_GRACE_MS ? { code: ended.code } : null
+    /* then the end of the socket: the relay closes in the same breath, Render's proxy much later */
+    const waitMs = closeWaitMs(behindRender)
+    await until(
+      () => ended !== null || !saidOnly(),
+      Math.max(0, heardAt[1] + waitMs - performance.now()),
+    )
+    if (!saidOnly())
+      return fail(`after its sentence the door also said ${JSON.stringify(s.inbox.slice(2))}`)
+    const close = ended && { code: ended.code, afterMs: ended.at - heardAt[1] }
     const closing = closeVerdict(close, behindRender)
     if (!closing.ok) return fail(`${timing.why}, but ${closing.why}`)
     return {
@@ -258,7 +280,9 @@ if (!park.ok) {
   process.exit(1)
 }
 if (target.names.includes('lib/labDoor.mjs')) {
-  console.log(`  lab table: knocking without a token (about ${LAB.vouchMs / 1000} s)…`)
+  console.log(
+    `  lab table: knocking without a token (${knockPlan(LAB.vouchMs, build.behindRender)})…`,
+  )
   const lab = await labKnock(build.behindRender)
   console.log(`  lab table: ${lab.why}`)
   if (!lab.ok) {

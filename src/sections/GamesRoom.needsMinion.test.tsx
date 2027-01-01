@@ -262,6 +262,28 @@ describe('signing in, from there', () => {
   })
 })
 
+/* ⚠️ on the canvas Paint can be open beside this with the bar still naming the last errand, and a link to
+   where the bar already is does nothing. Paint starts an errand from a press it is told of, and from
+   nothing else (OPEN-DECISIONS §103) */
+describe('the two ways into Paint on the Minions page', () => {
+  it.each([
+    ['🐾 Make a minion', '#paint?make=minion'],
+    ['🗺 Make a map', '#paint?make=map'],
+  ])('%s is a press the site hears, every time', async (name, to) => {
+    await at('#games?play=minions')
+    const { whenFollowed } = await import('../nav/followHere')
+    const went: string[] = []
+    const stop = whenFollowed((s) => went.push(s + ' at ' + window.location.hash))
+    const link = screen.getByRole('link', { name })
+    for (let i = 0; i < 2; i++) {
+      fireEvent.click(link)
+      await settle()
+    }
+    stop()
+    expect([link.getAttribute('href'), went]).toEqual([to, ['paint at ' + to, 'paint at ' + to]])
+  })
+})
+
 /**
  * ⚠️ A NEW DEVICE HAS NO MINIONS FOR A MOMENT, and the account may hold twelve. Telling that member
  * to make one first is telling them their minions are gone.

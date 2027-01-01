@@ -6,7 +6,7 @@ export type Press = Pick<
   'button' | 'ctrlKey' | 'metaKey' | 'shiftKey' | 'altKey' | 'defaultPrevented' | 'preventDefault'
 >
 
-/** the event a followed link, or a goHere, sends App — see whenFollowed */
+/** the event a followed link, or a goHere, sends App, and an open Paint — see whenFollowed */
 const FOLLOWED = 'yaya:followed'
 
 /**
@@ -80,7 +80,8 @@ function arrive(there: URL): void {
 }
 
 /**
- * Hear every link followHere follows and every goHere, as the section it names. App passes goTo.
+ * Hear every link followHere follows and every goHere, as the section it names. App passes goTo, and
+ * PaintRoom listens for an errand pressed while it is open: the bar already names it by then.
  *
  * ⚠️ THE SECTION IS READ HERE, THROUGH sectionOf, so an alias lands where a typed one would and
  * nothing but a section ever reaches goTo. Returns the way to stop listening.

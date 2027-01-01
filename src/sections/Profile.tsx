@@ -1465,14 +1465,14 @@ export function Profile({ authed, username }: { authed: boolean; username?: stri
     : undefined
 
   /**
-   * ⚠️ `movies_rated` IS 0 FOR EVERY MEMBER. get_member_profile still counts circuit_movies.ratings,
-   * the old per-film map that `the_legacy_score_blob_is_emptied` emptied on 3 Nov 2026, so this line
-   * told people with dozens of ratings that they had none. list_achievements counts the rows, behind
-   * the same visibility check, and this page already reads it. The count itself needs SQL — see §94.
+   * ⚠️ `movies_rated` IS NOT EVERY RATING. It is films, on the boards of circuits you both share, so
+   * somebody who has only rated beers has 0 there. (From 3 Nov to 31 Dec 2026 it was 0 for every
+   * member: it counted an old map that had been emptied. §94, §101.) list_achievements counts every
+   * rating, behind the same visibility check, and this page already reads it.
    */
   const hasRated =
     p.movies_rated > 0 || achievements.some((a) => a.code === 'first_rating' && a.have > 0)
-  /** said only once that read has answered. Signed out and on the demo, movies_rated counts the rows */
+  /** said only once that read has answered. Signed out and on the demo, movies_rated is every rating */
   const ratingsKnown = !authed || demo || unreadFlags.achievements === false
   /** what this profile has nothing of, in the words each case deserves */
   const nothingYet = [
