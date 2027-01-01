@@ -1,17 +1,17 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 /**
- * The tree is offered in the development build only, until 4A and 4B are applied (OPEN-DECISIONS
- * §69l). This is the gate's half that a unit can ask; the other half, that a production bundle
- * carries none of the tree, is a grep of `dist/`.
+ * The tree is offered to everybody (OPEN-DECISIONS §72b, Evan, 30 Dec 2026). This is the half of
+ * that a unit can ask: that the switch is on, that the room obeys it, and that the tree is fetched
+ * when it is opened and not before. The other half, that a production build holds the tree in
+ * files of its own, is a grep of `dist/` (the release checklist, "The deploy check").
  *
- * ⚠️ THAT GREP ASKED FOR THE PAGE'S HEADING AND NOTHING ELSE, AND THE REST SHIPPED. Until 24 Dec
- * 2026 the room imported the tree outright and hid it behind the gate. A bundler folds the page
- * out of that and keeps what it cannot prove does nothing: TreeCanopy's `memo(...)` at module
- * scope, and `tree.css`, an import made for its effect. So "Your branches" was in 0 chunks while
- * the Chronicle chunk held the picture's leaf shapes and its stylesheet held all of tree.css.
- * The last case here keeps the tree behind an import that is itself inside the gate, which is
- * the only form with no path to any of it.
+ * ⚠️ THE SHAPE OF THAT FETCH IS ALSO THE WAY BACK. Until 24 Dec 2026 the room imported the tree
+ * outright and hid it behind the gate. A bundler folds the page out of that and keeps what it
+ * cannot prove does nothing: TreeCanopy's `memo(...)` at module scope, and `tree.css`, an import
+ * made for its effect. So "off" still shipped the picture and all of tree.css to everybody. The
+ * last case here keeps the tree behind an import that is itself inside the gate, which is the only
+ * form that leaves nothing behind when it is off and makes nobody wait for it when it is on.
  */
 
 /** every source file the site is built from, as text */
@@ -67,10 +67,11 @@ describe('the tree’s gate', () => {
     expect(TREE_ONLY).not.toContain('treeLink')
   })
 
-  it('is shut in a production build', async () => {
+  it('is open in a production build', async () => {
     vi.stubEnv('DEV', false)
+    vi.stubEnv('PROD', true)
     vi.resetModules()
-    expect((await import('./treeLink')).TREE_OPEN).toBe(false)
+    expect((await import('./treeLink')).TREE_OPEN).toBe(true)
   })
 
   it('is open in the development build', async () => {
@@ -111,7 +112,8 @@ describe('the tree’s gate', () => {
     expect(outright).toEqual([])
     expect(fetched).toEqual(['../sections/Chronicle.tsx fetches ../chronicle/TreeOfLife'])
 
-    /* and that one fetch is the gate's own true branch, so a production build has no path to it */
+    /* and that one fetch waits for the half to be opened, from inside the gate's own true branch,
+       so with the gate shut a build has no path to it */
     const room = uncommented(SOURCES['../sections/Chronicle.tsx'])
     expect(room).toMatch(
       /const TreeOfLife = TREE_OPEN\s*\?\s*lazy\(\(\) => import\('\.\.\/chronicle\/TreeOfLife'\)[\s\S]{0,80}?\)\s*:\s*null\n/,

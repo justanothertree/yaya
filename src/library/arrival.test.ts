@@ -81,6 +81,25 @@ describe('App says how the sync went', () => {
     )
   })
 
+  /* ⚠️ somebody else can sign in on this tab while the first account's things are still going out */
+  it('and it asks, before every send, whether that account is still the one signed in', () => {
+    expect(app).toContain('m.syncLibrary(uid, () => uidRef.current)')
+    expect(app).toContain('m.watchLibrary(() => uidRef.current, { uid, ...sync })')
+  })
+
+  /* ⚠️ cloud.ts comes with the first sign-in, and what it remembers has to be as old as the stores are */
+  it('and has what the account last had read before any room can open', () => {
+    expect(app).toMatch(/^import '.\/library\/last'$/m)
+  })
+
+  it('and a note about one account is not left for the next one to sign in', () => {
+    expect(app).toContain('renamedAccount(uidRef.current)')
+  })
+
+  it('and draws the note that says what the sync gave another name', () => {
+    expect(lines).toContain('<RenamedNote />')
+  })
+
   it('when it throws', () => {
     const rest = app.slice(app.indexOf('m.syncLibrary('))
     const caught = rest.slice(rest.indexOf('.catch('), rest.indexOf('// reads the stored session'))

@@ -10,9 +10,8 @@ import { pets, removePet, renamePet, savePet, subscribePets, type Pet } from './
 import { companion, cornerSize, setCompanion, subscribeCompanion } from './companion'
 import { PET_WIDTHS, petGif, petSeconds, petStill } from './petFile'
 import { fileNameFor, save, sizeLabel } from '../draw/export'
-import { packDrawing } from '../draw/strokes'
+import { packDrawing, type Drawing } from '../draw/strokes'
 import { paintSession, sessionOf } from '../draw/session'
-import { packPet } from './pets'
 import { useMotionReduced } from '../ui/useMotion'
 
 /**
@@ -137,14 +136,14 @@ export function PetsRoom({ onControlChange }: { onControlChange?: (on: boolean) 
    *
    * ⚠️ OFFERED ONLY WHEN THERE IS SOMETHING TO TAKE, compared on the packed bytes rather than
    * on a timestamp. A button that is always there is one you have to press to find out whether it
-   * would do anything.
+   * would do anything. The name is left out: a renamed minion is not a drawing that has changed.
    */
   const fresher = useMemo(() => {
     if (!chosen) return null
     const src = drawings.find((a) => a.name.toLowerCase() === chosen.name.toLowerCase())
     if (!src) return null
-    const same = JSON.stringify(packDrawing(src.art)) === JSON.stringify(packPet(chosen).a)
-    return same ? null : src
+    const drawn = (art: Drawing) => JSON.stringify(packDrawing({ ...art, name: '' }))
+    return drawn(src.art) === drawn(chosen.art) ? null : src
   }, [chosen, drawings])
 
   const [width, setWidth] = useState<number>(PET_WIDTHS[1][1])

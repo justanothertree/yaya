@@ -41,6 +41,14 @@ export function packPaintDraft(session: PaintSession, minion: boolean): unknown 
   return { drawing, hidden: session.hidden, ratio: session.ratio ?? null, minion }
 }
 
+/** The same draft, about a picture that has been given another name (library/renamed.ts). */
+export function renameDraft(raw: unknown, to: (name: string) => string): unknown {
+  const o = raw as { drawing?: { name?: unknown } } | null
+  const was = o?.drawing?.name
+  if (typeof was !== 'string' || !was || to(was) === was) return raw
+  return { ...o, drawing: { ...o?.drawing, name: to(was) } }
+}
+
 /**
  * A stored draft back, validated, or null. Null too for a draft with nothing drawn in it: an
  * empty page is not work anybody could lose, and offering to restore one is noise.
