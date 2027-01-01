@@ -7695,3 +7695,44 @@ Defaults taken, each easy to change:
 `#profile?u=evan` and `#profile?demo=1`. Production still answers 105 beside "movies rated" on
 both, which is today's every-kind count. **Not checked:** those cards after this draft, which
 needs the SQL applied — then a stranger should be shown 83 films.
+
+---
+
+## 109. New tables start with nothing granted to visitors or members: a draft, not applied (1 Jan 2027)
+
+**What is wrong.** Every table created in `public` starts out granting `anon` and `authenticated`
+SELECT, INSERT, UPDATE, DELETE and MAINTAIN. The 27 Oct sweep
+(`docs/2026-10-26-truncate-grants-sweep.sql`) removed TRUNCATE, TRIGGER and REFERENCES from that
+default and left the rest. So a private table is private only because its migration remembered to
+revoke. Every migration since the 4 Nov dump has remembered. One that forgets leaves a table held
+shut by row security alone, or a view that reads past it.
+
+**What this does.** It removes those two roles from the default for tables `postgres` creates in
+`public`, views included. Existing tables and their grants stay exactly as they are: the 27 Oct
+reason for leaving them, that some are load-bearing, still holds. Nothing that exists relies on
+the default. No database function or scheduled job creates tables, and replaying the migrations
+since the dump both ways gives identical grants. The backup restore already clears defaults first
+and then puts back whatever the backup holds.
+
+It is `docs/2027-01-01-new-tables-start-ungranted.DRAFT.sql`, with its way back beside it. It
+refuses if the default has changed since 1 Jan 2027, or if anything else would move. **Nothing
+changes until you say yes to the SQL.**
+
+**The cost.** A future table the browser reads directly needs an explicit `grant` in its
+migration, and so does a table or view that is dropped and recreated. Forgetting one fails
+visibly, with "permission denied".
+
+**What cannot be changed.** `supabase_admin`, Supabase's own role, has a separate default that
+still grants everything, TRUNCATE included. `postgres` has no right to edit it. That role owns no
+table in `public` today.
+
+Defaults taken, each easy to change:
+
+- **109a. `service_role` keeps its default**, as in the 27 Oct sweep. The dashboard's
+  "Automatically expose new tables" switch would remove it too and leave MAINTAIN behind, so use
+  this SQL rather than the switch.
+- **109b. Sequences and functions are left alone.** Some RPCs rely on the default that lets
+  members call them, so closing that is a larger, separate decision.
+- **109c. `finance` is left alone.** Its default grants members access on purpose.
+- **109d. CI keeps replaying migrations under the old, open defaults**, so a migration that forgets
+  its revoke is still caught there.
