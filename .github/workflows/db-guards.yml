@@ -8,7 +8,7 @@ name: db guards
 # checks, then the Circuit hex-colour checks, then the new review and new pool checks, then the
 # Movies card checks, then the public and demo Movies checks, then the Chronicle branch writer
 # checks and race, the privacy switch, the export and import, the move, the stress checks and the
-# rollback rehearsal, against a throwaway local database on every push.
+# rollback rehearsal, then the new table default grant checks, against a throwaway local database on every push.
 #
 # ⚠️ NO PRODUCTION CREDENTIALS ARE USED OR WANTED HERE. The database this builds is created by
 # `supabase start`, lives for the length of the job and is thrown away. Giving Actions a
@@ -1851,6 +1851,127 @@ jobs:
           psql "$DB_URL" -v ON_ERROR_STOP=1 -f "$RT" > /tmp/rt.out 2>&1 || { cat /tmp/rt.out; exit 1; }
           grep "chronicle branch rollback rehearsal: all checks passed" /tmp/rt.out \
             || { cat /tmp/rt.out; echo "::error title=The rehearsal printed no result::see above"; exit 1; }
+
+      # ⏸ DRAFT, NOT APPLIED: a new table in `public` starts with nothing granted to anon or
+      # authenticated (docs/2027-01-01-new-tables-start-ungranted.DRAFT.sql, OPEN-DECISIONS §109).
+      # It runs last, on the database the step above replayed, which is the nearest thing here to
+      # production's tables. It sets the earlier default itself, so it holds after a newer dump too.
+      - name: Run the new table default grant checks
+        run: |
+          DB_URL="$(supabase status -o env | grep '^DB_URL=' | cut -d= -f2- | tr -d '"')"
+          if [ -z "$DB_URL" ]; then
+            DB_URL="postgresql://postgres:postgres@127.0.0.1:54322/postgres"
+          fi
+          D=docs/2027-01-01-new-tables-start-ungranted.DRAFT.sql
+          R=docs/2027-01-01-new-tables-start-ungranted.ROLLBACK.sql
+          T=supabase/tests/new-tables-start-ungranted.sql
+          DEF="alter default privileges for role postgres in schema public"
+          q() { psql "$DB_URL" -X -v ON_ERROR_STOP=1 -q "$@"; }
+          # every default grant, one per line, so the order inside an ACL does not matter
+          defaults() {
+            q -At -c "select concat_ws(' ', pg_get_userbyid(d.defaclrole), d.defaclnamespace::regnamespace,
+                                       d.defaclobjtype, x.grantee::regrole, x.privilege_type, x.is_grantable)
+                        from pg_default_acl d cross join lateral aclexplode(d.defaclacl) x order by 1"
+          }
+          # every existing relation, column grant, policy and function grant in the database
+          existing() {
+            q -At -c "select concat_ws(' ', 'rel', c.oid::regclass, c.relkind, c.relowner::regrole, c.relacl,
+                                       c.relrowsecurity, c.relforcerowsecurity)
+                        from pg_class c where c.relpersistence = 'p' order by c.oid" \
+                  -c "select concat_ws(' ', 'col', a.attrelid::regclass, a.attname, a.attacl)
+                        from pg_attribute a where a.attacl is not null order by a.attrelid, a.attnum" \
+                  -c "select concat_ws(' ', 'pol', p.polrelid::regclass, p.polname, p.polcmd, p.polroles,
+                                       pg_get_expr(p.polqual, p.polrelid), pg_get_expr(p.polwithcheck, p.polrelid))
+                        from pg_policy p order by p.oid" \
+                  -c "select concat_ws(' ', 'fn', f.oid::regprocedure, f.proacl) from pg_proc f order by f.oid"
+          }
+          refuses() { # refuses WHAT WORDS psql-args...
+            local what="$1" words="$2"; shift 2
+            if q "$@" > /tmp/nt.out 2>&1; then echo "::error::$what was not refused"; exit 1; fi
+            grep -qF "$words" /tmp/nt.out || { echo "::error::$what failed, but not with '$words':"; cat /tmp/nt.out; exit 1; }
+            echo "refused as it should be: $what"
+          }
+          red() { # red WHAT CHECK psql-args...
+            local what="$1" check="$2"; shift 2
+            if q "$@" -f "$T" > /tmp/nt.out 2>&1; then echo "::error::the new tables test passed: $what"; exit 1; fi
+            grep -qE "(NEW TABLES FAILED: |^  )$check " /tmp/nt.out \
+              || { echo "::error::$what did not go red for check $check:"; cat /tmp/nt.out; exit 1; }
+            echo "RED as it should be: $what"
+          }
+
+          # 0. the earlier default, whatever the step before left, and a bystander role in the same
+          # entry, as scripts/db-backup/backup-role.sql would add
+          q -c "$DEF revoke all on tables from anon, authenticated" \
+            -c "$DEF grant select, insert, update, delete, maintain on tables to anon, authenticated" \
+            -c "create role zz_bystander" -c "$DEF grant select on tables to zz_bystander"
+          defaults > /tmp/nt-def-before.txt
+          existing > /tmp/nt-rel-before.txt
+          granted="$(q -At -c "select count(*) from pg_class c where c.relnamespace = 'public'::regnamespace
+            and c.relkind in ('r','v') and (has_table_privilege('anon', c.oid, 'select,insert,update,delete')
+            or has_table_privilege('authenticated', c.oid, 'select,insert,update,delete'))")"
+          echo "examining $(grep -c '^rel ' /tmp/nt-rel-before.txt) relations, $granted in public granted to a client role," \
+               "$(grep -c '^col ' /tmp/nt-rel-before.txt) column grants, $(grep -c '^pol ' /tmp/nt-rel-before.txt) policies"
+          if [ "$granted" -lt 20 ] || ! grep -q '^col ' /tmp/nt-rel-before.txt || ! grep -q '^pol ' /tmp/nt-rel-before.txt; then
+            echo "::error::too little here for an unchanged comparison to mean anything"; exit 1
+          fi
+
+          # 1. before the draft: red for A and B and nothing else; the rollback and a drifted default refuse
+          red "today's defaults" A
+          red "today's defaults" B
+          if grep -qE '(NEW TABLES FAILED: |^  )[C-F] ' /tmp/nt.out; then
+            echo "::error::today's defaults failed more than A and B:"; cat /tmp/nt.out; exit 1
+          fi
+          refuses "the rollback before the draft" "nothing to roll back" -f "$R"
+          refuses "a drifted default" "not the one this was written from" \
+            -c "begin" -c "$DEF revoke select, insert, update, delete on tables from anon, authenticated" -f "$D"
+          refuses "a database-wide default" "database-wide default" \
+            -c "begin" -c "alter default privileges for role postgres grant select on tables to anon" -f "$D"
+
+          # 2. wrong drafts, each caught by the draft's own after-check
+          wrong() { # wrong WHAT WORDS EXTRA-SQL
+            awk -v extra="$3" '{ print } /^    revoke all on tables from anon, authenticated;$/ { print "  " extra ";" }' "$D" > /tmp/nt-wrong.sql
+            if cmp -s "$D" /tmp/nt-wrong.sql; then echo "::error::a perturbation changed nothing: $1"; exit 1; fi
+            refuses "$1" "$2" -f /tmp/nt-wrong.sql
+          }
+          wrong "an existing grant revoked" "something other than" "revoke select on public.leaderboard_with_trophies from anon"
+          wrong "service_role's default revoked" "something other than" "$DEF revoke select on tables from service_role"
+          wrong "the bystander's default revoked" "something other than" "$DEF revoke select on tables from zz_bystander"
+          sed 's/^    revoke all on tables from anon, authenticated;$/    revoke select, insert, update, delete on tables from anon, authenticated;/' "$D" > /tmp/nt-wrong.sql
+          refuses "MAINTAIN left behind" "still holds a default grant" -f /tmp/nt-wrong.sql
+
+          # 3. the draft
+          q -f "$D"
+          q -f "$T" > /tmp/nt.out 2>&1 || { cat /tmp/nt.out; exit 1; }
+          grep -F "new tables start ungranted: all checks passed" /tmp/nt.out || { cat /tmp/nt.out; exit 1; }
+          existing > /tmp/nt-rel-after.txt
+          diff /tmp/nt-rel-before.txt /tmp/nt-rel-after.txt || { echo "::error title=The draft moved an existing object::see above"; exit 1; }
+          defaults > /tmp/nt-def-after.txt
+          gone="$(comm -23 <(sort /tmp/nt-def-before.txt) <(sort /tmp/nt-def-after.txt))"
+          added="$(comm -13 <(sort /tmp/nt-def-before.txt) <(sort /tmp/nt-def-after.txt))"
+          echo "defaults removed:"; echo "$gone"
+          if [ -n "$added" ] || [ "$(echo "$gone" | wc -l)" != 10 ] \
+             || echo "$gone" | grep -vqE '^postgres public r (anon|authenticated) (SELECT|INSERT|UPDATE|DELETE|MAINTAIN) f$'; then
+            echo "added: $added"; echo "::error::the draft changed defaults other than the ten it names"; exit 1
+          fi
+          echo "existing relations, column grants, policies and function grants are unchanged"
+          refuses "the draft, run twice" "already start ungranted" -f "$D"
+
+          # 4. the test can see each thing it guards
+          red "MAINTAIN for anon" A -c "begin" -c "$DEF grant maintain on tables to anon"
+          red "SELECT for authenticated" B -c "begin" -c "$DEF grant select on tables to authenticated"
+          red "service_role without INSERT" C -c "begin" -c "$DEF revoke insert on tables from service_role"
+          red "sequences closed" F -c "begin" -c "$DEF revoke all on sequences from anon"
+          red "functions closed" F -c "begin" -c "$DEF revoke all on functions from authenticated"
+          red "finance closed" F -c "begin" -c "alter default privileges for role postgres in schema finance revoke all on tables from authenticated"
+
+          # 5. the way back
+          q -f "$R"
+          defaults > /tmp/nt-def-back.txt
+          existing > /tmp/nt-rel-back.txt
+          diff /tmp/nt-def-before.txt /tmp/nt-def-back.txt || { echo "::error title=The rollback is not a way back::see above"; exit 1; }
+          diff /tmp/nt-rel-before.txt /tmp/nt-rel-back.txt || { echo "::error title=The rollback moved an existing object::see above"; exit 1; }
+          q -c "$DEF revoke all on tables from zz_bystander" -c "drop role zz_bystander"
+          echo "rolled back: the defaults for new tables are today's again"
 
       - name: Stop the database
         if: always()
