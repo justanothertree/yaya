@@ -696,6 +696,36 @@ describe('an answer that comes late', () => {
     await signedOut(p)
   })
 
+  it('and not before the sign-in has gone from this browser, whatever another tab says', async () => {
+    const heard: ((e: unknown) => void)[] = []
+    class Channel {
+      addEventListener(_: string, f: (e: unknown) => void) {
+        heard.push(f)
+      }
+      postMessage() {}
+      close() {}
+    }
+    vi.stubGlobal('BroadcastChannel', Channel)
+    const p = await visit(linkFor(ANN))
+    await p.says(CHOOSE)
+    stuck = 'POST logout'
+    p.press('Not now, sign out')
+    await p.waitFor(() => expect(asked.some((a) => a.startsWith('POST logout'))).toBe(true))
+    expect(heard.length).toBeGreaterThan(0)
+    await p.act(async () => {
+      for (const f of heard) f({ data: { event: 'SIGNED_OUT', session: null } })
+      await new Promise((ok) => setTimeout(ok, 50))
+    })
+    /* ⚠️ the site would start here with that sign-in still to be read, and take them for a member */
+    expect(p.covered()).toBe(true)
+    expect(mounted).toBe(0)
+    p.elsewhere(() => {
+      localStorage.removeItem(KEY)
+      localStorage.removeItem(OWED)
+    })
+    await signedOut(p)
+  })
+
   it('but a sign-in that ends with nobody having pressed it is a link run out', async () => {
     const p = await visit(linkFor(ANN))
     await p.says(CHOOSE)
@@ -742,6 +772,30 @@ describe('an answer that comes late', () => {
       answer = null
       asked = []
     }
+  })
+
+  it('and not when it is another person’s, who the page has moved on from', async () => {
+    const p = await visit(linkFor(ANN))
+    await p.says(CHOOSE)
+    let saveNow = () => {}
+    held = new Promise((ok) => (saveNow = ok))
+    heldOnly = 'PUT user'
+    p.save('longenough1')
+    await p.waitFor(() => expect(asked.some((a) => a.startsWith('PUT user'))).toBe(true))
+    const bo = sessionFor(BO)
+    p.elsewhere(() => {
+      owes(BO, sidOf(bo))
+      localStorage.setItem(KEY, JSON.stringify(bo))
+    })
+    await p.waitFor(() => expect(p.screen.getByText(BO.email)).toBeTruthy())
+    p.elsewhere(() => {
+      owes(BO, sidOf(bo), { leaving: true })
+      localStorage.removeItem(KEY)
+    })
+    await p.site()
+    expect(p.covered()).toBe(false)
+    await p.act(async () => saveNow())
+    expect(p.covered()).toBe(false)
   })
 
   it('is a link that signed them in after this had given up on it', async () => {

@@ -150,8 +150,8 @@ export function ResetGate({ children }: { children: ReactNode }) {
   const ending = useRef<(() => void) | null>(null)
   /** who pressed sign out here and was told there was no answer. It may still be done. */
   const askedOut = useRef<Person | null>(null)
-  /** how many passwords are on their way */
-  const saving = useRef(0)
+  /** whose password is on its way */
+  const saving = useRef<Person | null>(null)
   /** they went on without waiting for the link, so it is not to sign anybody in any more */
   const left = useRef(false)
   /** ⚠️ and from here on it is being signed in with, so there is no going on without it */
@@ -205,37 +205,34 @@ export function ResetGate({ children }: { children: ReactNode }) {
    * What has happened since this was drawn: a link opened in another tab, a password saved or a
    * sign-out there, a sign-in the server would not renew.
    */
-  const look = useCallback(
-    (signedOut = false) => {
-      const who = signedOut ? null : now()
-      if (ending.current) {
-        if (!who) ending.current()
-        return
-      }
-      /* the answer to a password on its way says more than this would */
-      if (!who && saving.current) return
-      const at = drawn.current
-      /* ⚠️ THE SIGN-OUT THEY PRESSED, answered late or done in another tab. Not a link that ran out */
-      if (!who && at.phase === 'choose' && sameWho(askedOut.current, at.who)) {
-        settle(at.who)
-        return leave('#signin')
-      }
-      setAt((was) => {
-        const to = (phase: Phase): At =>
-          phase === was.phase && (who ? sameWho(who, was.who) : !was.who) ? was : { phase, who }
-        if (was.phase === 'checking') return to('checking')
-        /* and a link that was given up on, and signed them in after all */
-        if (owed(who)) return to('choose')
-        /* somebody has signed in since, and it is not their password this page saved */
-        if (was.phase === 'saved' && who && who.uid !== was.who?.uid) return to('site')
-        if (was.phase !== 'choose') return to(was.phase)
-        /* paid or let go of in another tab, or somebody else is signed in here now */
-        const mark = owed(was.who)
-        return to(!mark || mark.leaving || who ? 'site' : 'spent')
-      })
-    },
-    [leave, now],
-  )
+  const look = useCallback(() => {
+    const who = now()
+    if (ending.current) {
+      if (!who) ending.current()
+      return
+    }
+    const at = drawn.current
+    /* the answer to their password, which is on its way, says more than this would */
+    if (!who && saving.current && sameWho(saving.current, at.who)) return
+    /* ⚠️ THE SIGN-OUT THEY PRESSED, answered late or done in another tab. Not a link that ran out */
+    if (!who && at.phase === 'choose' && sameWho(askedOut.current, at.who)) {
+      settle(at.who)
+      return leave('#signin')
+    }
+    setAt((was) => {
+      const to = (phase: Phase): At =>
+        phase === was.phase && (who ? sameWho(who, was.who) : !was.who) ? was : { phase, who }
+      if (was.phase === 'checking') return to('checking')
+      /* and a link that was given up on, and signed them in after all */
+      if (owed(who)) return to('choose')
+      /* somebody has signed in since, and it is not their password this page saved */
+      if (was.phase === 'saved' && who && who.uid !== was.who?.uid) return to('site')
+      if (was.phase !== 'choose') return to(was.phase)
+      /* paid or let go of in another tab, or somebody else is signed in here now */
+      const mark = owed(was.who)
+      return to(!mark || mark.leaving || who ? 'site' : 'spent')
+    })
+  }, [leave, now])
   useEffect(() => {
     if (!hasFinanceSupabaseEnv()) return
     const { data } = onAuthStateChange((event, session) => {
@@ -248,7 +245,9 @@ export function ResetGate({ children }: { children: ReactNode }) {
               email: session.user.email ?? null,
             }
       else if (event === 'SIGNED_OUT') heard.current = null
-      look(event === 'SIGNED_OUT')
+      /* ⚠️ ASKED AGAIN, AND NOT TAKEN FROM THE EVENT. Another tab's can be here before its sign-in has
+         gone from what this one reads, and the site opened on that took them for a member. */
+      look()
     })
     const again = () => look()
     window.addEventListener('storage', again)
@@ -379,9 +378,9 @@ export function ResetGate({ children }: { children: ReactNode }) {
                 open={opened}
                 taken={taken}
                 onSave={async (password) => {
-                  saving.current++
+                  saving.current = who
                   const said = await save(password)
-                  saving.current--
+                  if (saving.current === who) saving.current = null
                   /* the news look() left until there was an answer */
                   if (said && !now()) look()
                   return said
