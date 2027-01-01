@@ -6,7 +6,7 @@ name: db guards
 # id checks, then the map compare-and-swap checks and race, then the library body size checks, then
 # the database speed tidy-up checks, then the Chronicle branch checks, then the Snake name-in-any-case
 # checks, then the Circuit hex-colour checks, then the new review and new pool checks, then the
-# Movies card checks, then the Chronicle branch writer checks and race, the privacy switch, the
+# Movies card checks, then the public and demo Movies checks, then the Chronicle branch writer checks and race, the privacy switch, the
 # export and import, the move, the stress checks and the rollback rehearsal, against a throwaway
 # local database on every push.
 #
@@ -952,6 +952,109 @@ jobs:
             echo "::error title=The rollback is not a way back::see above"; exit 1
           fi
           echo "rolled back: get_member_profile is today's again"
+
+      # ⏸ DRAFT, NOT APPLIED: the signed-out Movies card counts films, not every rating of every
+      # kind (docs/2027-01-01-public-and-demo-movies-are-films.DRAFT.sql, OPEN-DECISIONS §103).
+      # The signed-in function is production's already; this is get_public_profile and
+      # get_demo_profile. ⚠️ `db reset` builds from the 4 Nov dump, which holds those two as
+      # production still does, so TODAY's functions are asked first: they must go red for the
+      # two counts and for nothing else. Then the draft, green, and everything in each function
+      # but the count the same to the character. It runs AGAIN, which must refuse. Then wrong
+      # versions, each made inside the transaction the test rolls back, each red for its own
+      # check. Then the rollback, which must give both functions back byte for byte.
+      - name: Run the public and demo Movies checks
+        run: |
+          DB_URL="$(supabase status -o env | grep '^DB_URL=' | cut -d= -f2- | tr -d '"')"
+          if [ -z "$DB_URL" ]; then
+            DB_URL="postgresql://postgres:postgres@127.0.0.1:54322/postgres"
+          fi
+          supabase db reset
+          D=docs/2027-01-01-public-and-demo-movies-are-films.DRAFT.sql
+          R=docs/2027-01-01-public-and-demo-movies-are-films.ROLLBACK.sql
+          T=supabase/tests/public-and-demo-movies-are-films.sql
+          PUB="'public.get_public_profile(text)'::regprocedure"
+          DEM="'public.get_demo_profile()'::regprocedure"
+          def() { psql "$DB_URL" -v ON_ERROR_STOP=1 -At -c "select md5(pg_get_functiondef($PUB)) || ' ' || md5(pg_get_functiondef($DEM))"; }
+          rest() {
+            psql "$DB_URL" -v ON_ERROR_STOP=1 -At -c "select proname || E'\n' || prosrc from pg_proc where oid in ($PUB, $DEM) order by proname" |
+              sed -e '/^    \/\* films only, as get_member_profile/,/\*\/$/d' \
+                  -e "/^    'movies_rated', (/,/^    ),$/d"
+          }
+          before="$(def)"
+          rest > /tmp/pm-rest-before.txt
+          echo "today's public and demo profile functions: $before"
+
+          # 1. today's functions: red, for the two counts and nothing else
+          if psql "$DB_URL" -v ON_ERROR_STOP=1 -f "$T" > /tmp/pm.out 2>&1; then
+            echo "::error::the public Movies test passed today's functions, so it cannot see the bug"; exit 1
+          fi
+          if ! grep -q 'PUBLIC MOVIES FAILED' /tmp/pm.out; then
+            echo "::error::today's functions went red, but not for that:"; cat /tmp/pm.out; exit 1
+          fi
+          grep -E 'PUBLIC MOVIES FAILED|^  [A-D] ' /tmp/pm.out
+          counts="$(grep -cE '(FAILED: |^  )[AB] .*expected 4' /tmp/pm.out || true)"
+          named="$(grep -cE '(FAILED: |^  )[A-D] ' /tmp/pm.out || true)"
+          if [ "$counts" != "2" ] || [ "$named" != "2" ]; then
+            echo "::error::today's functions should fail exactly the 2 counts that include the beer; $counts did, and $named checks in all"
+            cat /tmp/pm.out; exit 1
+          fi
+          echo "RED as it should be: today's functions, for the 2 counts and nothing else"
+
+          # 2. the draft: green, nothing else in either function moved, and a second run refuses
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -q -1 -f "$D"
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -f "$T"
+          rest > /tmp/pm-rest-after.txt
+          if [ "$(wc -l < /tmp/pm-rest-before.txt)" -lt 80 ] || ! diff /tmp/pm-rest-before.txt /tmp/pm-rest-after.txt; then
+            echo "::error title=The draft changes more than the count::see the diff above"; exit 1
+          fi
+          echo "the draft's public and demo profile functions: $(def)"
+          if psql "$DB_URL" -v ON_ERROR_STOP=1 -q -1 -f "$D" > /tmp/pd.out 2>&1; then
+            echo "::error::the draft ran a second time without refusing"; exit 1
+          fi
+          if ! grep -q 'already counts circuit_movies' /tmp/pd.out; then
+            echo "::error::the second run failed, but not by refusing:"; cat /tmp/pd.out; exit 1
+          fi
+          echo "refused as it should be: the draft, run twice"
+
+          # 3. wrong versions of the draft
+          pub() { sed -n '/^create or replace function public.get_public_profile/,/^\$function\$;$/p' "$D"; }
+          dem() { sed -n '/^create or replace function public.get_demo_profile/,/^\$function\$;$/p' "$D"; }
+          for wrong in public-every-kind demo-every-kind public-beers-only public-no-join public-volatile no-path-demo; do
+            case "$wrong" in
+              public-every-kind) check=A; sql="$(pub | sed "/^         and mv\\.kind = 'movie'$/d")" ;;
+              demo-every-kind)   check=B; sql="$(dem | sed "/^         and mv\\.kind = 'movie'$/d")" ;;
+              public-beers-only) check=A; sql="$(pub | sed "s/^         and mv\\.kind = 'movie'$/         and mv.kind = 'beer'/")" ;;
+              public-no-join)    check=A; sql="$(pub | sed -e '/join public.circuit_movies mv on mv.id = r.movie_id/d' -e "/and mv.kind = 'movie'/d")" ;;
+              public-volatile)   check=D; sql="$(pub | sed 's/^ stable security definer$/ security definer/')" ;;
+              no-path-demo)      check=D; sql="$(dem | sed "/^ set search_path to 'public', 'pg_temp'$/d")" ;;
+            esac
+            if [ -z "$sql" ]; then echo "::error::a perturbation produced nothing: $wrong"; exit 1; fi
+            if [ "$wrong" = public-every-kind ] || [ "$wrong" = public-beers-only ] || [ "$wrong" = public-no-join ] || [ "$wrong" = public-volatile ]; then
+              orig="$(pub)"
+            else
+              orig="$(dem)"
+            fi
+            if [ "$sql" = "$orig" ]; then echo "::error::a perturbation changed nothing: $wrong"; exit 1; fi
+            if psql "$DB_URL" -v ON_ERROR_STOP=1 -c "begin" -c "$sql" -f "$T" > /tmp/pw.out 2>&1; then
+              echo "::error::the public Movies test passed a wrong version: $wrong"; exit 1
+            fi
+            if ! grep -qE "(PUBLIC MOVIES FAILED: |^  )$check " /tmp/pw.out; then
+              echo "::error::the wrong version '$wrong' did not go red for check $check:"; cat /tmp/pw.out; exit 1
+            fi
+            echo "RED as it should be: $wrong"; grep -E 'PUBLIC MOVIES FAILED|^  [A-D] ' /tmp/pw.out
+          done
+          if [ "$(def)" = "$before" ]; then
+            echo "::error::the draft is not in place after the wrong versions rolled back"; exit 1
+          fi
+
+          # 4. the rollback gives both functions back, byte for byte
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -q -1 -f "$R"
+          after="$(def)"
+          if [ "$after" != "$before" ]; then
+            echo "before: $before"; echo "after:  $after"
+            echo "::error title=The rollback is not a way back::see above"; exit 1
+          fi
+          echo "rolled back: get_public_profile and get_demo_profile are today's again"
 
       # Part 4A, the branch writers (OPEN-DECISIONS §69), applied to production 22 Dec 2026 as
       # `chronicle_branch_writers`; this step applies the record. A fresh database is brought to

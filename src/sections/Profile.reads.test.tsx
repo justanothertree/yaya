@@ -2316,3 +2316,36 @@ describe('a rating saved while a profile is open', () => {
     expect(screen.getByText(/Couldn.t load activity/)).toBeTruthy()
   })
 })
+
+describe('the Movies card', () => {
+  const ME = { ...BO_FIELDS(), is_me: true }
+
+  it('says "1 movie rated" on a member’s page, and keeps the plural for more', async () => {
+    answers.get_member_profile = [ok({ ...ME, movies_rated: 1 })]
+    const view = render(<Profile authed />)
+    await settle()
+    expect(screen.getByText('movie rated in your shared circuits')).toBeTruthy()
+    expect(screen.queryByText('movies rated in your shared circuits')).toBeNull()
+    view.unmount()
+    answers.get_member_profile = [ok({ ...ME, movies_rated: 2 })]
+    render(<Profile authed />)
+    await settle()
+    expect(screen.getByText('movies rated in your shared circuits')).toBeTruthy()
+    expect(screen.queryByText('movie rated in your shared circuits')).toBeNull()
+  })
+
+  it('says "1 movie rated" signed out and on the demo', async () => {
+    answers.get_public_profile = [ok({ ...BO, movies_rated: 1, blocks: [] })]
+    const view = render(<Profile authed={false} />)
+    await settle()
+    expect(screen.getByText('movie rated')).toBeTruthy()
+    expect(screen.queryByText('movies rated')).toBeNull()
+    view.unmount()
+    window.location.hash = '#profile?demo=1'
+    answers.get_demo_profile = [ok({ ...CY, movies_rated: 1, blocks: [] })]
+    render(<Profile authed={false} />)
+    await settle()
+    expect(screen.getByText('movie rated')).toBeTruthy()
+    expect(screen.queryByText('movies rated')).toBeNull()
+  })
+})

@@ -2087,9 +2087,16 @@ export function Profile({ authed, username }: { authed: boolean; username?: stri
             <p style={{ margin: 0 }}>
               <strong style={{ fontSize: '1.6rem' }}>{p.movies_rated}</strong>{' '}
               {/* ⚠️ "your" needs a you. Signed out there is no shared circuit to be counted
-                against, and the number is simply how many they have rated. */}
+                against, and the number is simply how many films they have rated. One film is
+                "1 movie rated"; it always said "1 movies rated". */}
               <span className="muted">
-                {authed ? 'movies rated in your shared circuits' : 'movies rated'}
+                {p.movies_rated === 1
+                  ? authed
+                    ? 'movie rated in your shared circuits'
+                    : 'movie rated'
+                  : authed
+                    ? 'movies rated in your shared circuits'
+                    : 'movies rated'}
               </span>
             </p>
           </div>

@@ -7329,3 +7329,42 @@ Chrome, Firefox 162 and Safari's engine.
   site's main buttons have no edge in Windows high contrast.
 
 **Not checked:** a real email, a real iPhone, or a real screen reader.
+
+---
+
+## 103. The public Movies card counts films, and one film is "1 movie rated" (1 Jan 2027)
+
+The signed-in Movies card counts films again (`kind = 'movie'`, on circuits the two of you share).
+That SQL is live as `movies_card_counts_ratings` (version 20270101044038); recording it is draft
+PR #640, and this section does not rewrite that record.
+
+**What is still wrong.** `get_public_profile` and `get_demo_profile` count every `circuit_ratings`
+row of every kind. Production holds 536 ratings: 505 films and 31 of other kinds. The two
+published pages are `evan` (105 ratings, 83 films) and `gemini` (1, 1). A stranger is shown the
+larger number beside the words "movies rated". And with one film the card says "1 movies rated".
+
+**What this does.** Two functions, one subquery each: join `circuit_movies` and keep
+`kind = 'movie'`. A stranger shares no circuit, so the signed-in "shared circuits" clause is not
+copied here; the signed-out card already says "movies rated" rather than "in your shared
+circuits". A rating with no score still counts, and the same film on two boards still counts
+twice, as for a member. The page's grammar is one line in `src/sections/Profile.tsx`: one film is
+"movie rated".
+
+It is `docs/2027-01-01-public-and-demo-movies-are-films.DRAFT.sql`, with its way back beside it.
+It refuses to run if production's functions are not the ones it was written from (read 1 Jan
+2027; the 4 Nov dump holds the same text). **The site's numbers stay as they are until you say
+yes to the SQL.** The grammar ships with the site.
+
+Defaults taken, each easy to change:
+
+- **103a. Films only**, matching the signed-in card and §101a. The other choice is every kind.
+- **103b. Every film that person has rated, on every board.** A stranger shares no circuit. The
+  other choice is only films on boards they are still in, which would drop a film rated and then
+  left; production's published pages currently have none of those.
+- **103c. The member function is left alone.** Changing it again would fight #640's record of
+  what production already ran.
+
+**Checked here:** the grammar, on the rendered Profile page, and the live signed-out cards for
+`#profile?u=evan` and `#profile?demo=1`. Production still answers 105 beside "movies rated" on
+both, which is today's every-kind count. **Not checked:** those cards after this draft, which
+needs the SQL applied — then a stranger should be shown 83 films.
