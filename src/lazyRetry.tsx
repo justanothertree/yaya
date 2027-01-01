@@ -17,8 +17,9 @@ import { thisBuild } from './thisBuild'
  * manual refresh, and a refresh is the exact thing worth avoiding, because it ends calls and stops
  * the music.
  *
- * ⚠️ THE COMMON CAUSE IS A DEPLOY, NOT THE NETWORK. Chunk filenames carry a content hash, so a tab
- * opened before an update is holding URLs that no longer exist on the server.
+ * ⚠️ A DEPLOY DOES IT TOO, NOT ONLY THE NETWORK. Chunk filenames carry a content hash, so a tab
+ * opened before an update is holding URLs that leave the server about a day after it
+ * (scripts/keep-old-files.mjs).
  *
  * ⚠️ THE BROWSER REMEMBERS A FAILED MODULE, AND THIS IS THE WHOLE DESIGN. Measured, not assumed:
  * with the file restored and answering 200, `import('/assets/PaintRoom-DCT7zjH9.js')` still failed,

@@ -4,6 +4,11 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      drop_old_files:
+        description: Take the old files off the site now, not after a day
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -58,6 +63,21 @@ jobs:
           VITE_LEADERBOARD_NAME_COLUMN: ${{ secrets.VITE_LEADERBOARD_NAME_COLUMN }}
           # Multiplayer WS endpoint (Render): set this secret to your wss:// service URL
           VITE_WS_URL: ${{ secrets.VITE_WS_URL }}
+      # Carries over the files older builds left behind, for a day after each was replaced, so a page
+      # somebody already has open still finds what it asks for. scripts/keep-old-files.mjs says how.
+      #
+      # ⚠️ IT CANNOT STOP A DEPLOY. The script warns and ends well whatever goes wrong, and stops
+      # asking the live site after a minute; if it falls over or hangs all the same, the two lines
+      # below let the job go on. What goes out then is this build, as every deploy was before.
+      #
+      # To take old files down at once (a build that should never have gone out): Actions, "Deploy to
+      # GitHub Pages", Run workflow, and tick the box.
+      - name: Keep the old files for a day
+        continue-on-error: true
+        timeout-minutes: 3
+        env:
+          DROP_OLD_FILES: ${{ inputs.drop_old_files }}
+        run: node scripts/keep-old-files.mjs dist
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist

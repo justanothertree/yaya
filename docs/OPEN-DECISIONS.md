@@ -6963,6 +6963,7 @@ Defaults taken, each easy to change:
   day, so an old page would find everything it asks for and nobody would see any of this. That is a
   change to the deploy itself (`.github/workflows/deploy.yml`; a build's files are about 6 MB), so it is
   Evan's to decide.
+  ✅ **Built 30 Dec 2026, §99.** What is above still answers for a page more than a day old.
 - `singer-vibe.html`, the unlisted page, can still come up blank in the same way.
 - The Tree of Life (switched off in production) and the visualiser's window are fetched without a
   second try. Both are in folders this change was told to leave alone.
@@ -7121,3 +7122,75 @@ Defaults taken, each easy to change:
 going in the same Games window. Signing in was tried on this machine with a made-up account and a
 stand-in for the server, at 1280 and 390 wide, in Chrome, Firefox and Safari's engine. The canvas, the
 ⚙, the reload and the wrong password were tried in Chrome only.
+
+---
+
+## 99. A build's files stay up for a day after the next one replaces it (30 Dec 2026)
+
+You asked for the last build's files to be kept for a day, so an old page finds what it asks for, and
+for the size and the clearing up to be explained. It is the cure parked in §96.
+
+**What was wrong.** A deploy replaced everything, and most files change name every time, because the
+commit is written into the site's first script. Of 101 files named by one live build, the next had 42.
+A page already open got a 404 for the rest.
+
+**What it does now.** Each deploy publishes a list of its files, `build-files.json`. The next one reads
+that list off the live site, copies over the files it does not have itself, and publishes both. Only
+files with a hash in the name are kept, never a page or the service worker, and a file of the new build
+is never written over. Each copy is checked against the list, so half a file is not published. The
+step is `scripts/keep-old-files.mjs`, between the build and the upload in
+`.github/workflows/deploy.yml`.
+
+**It cannot stop a deploy.** If anything goes wrong it warns, and the site goes out without the old
+files, as before. It stops asking after a minute, after ten files that do not come, or at once if
+GitHub says it is being asked too much, and keeps what had arrived by then.
+
+**How big it gets.** One build is about 6 MB. Each deploy in the last day adds about 5 MB: about 11 MB
+after one, 105 MB after twenty. The old files are held to 200 MB, and past that the oldest go first.
+That is about 40 deploys. The busiest 24 hours so far had 58 (22 Nov), and on a day like that the oldest
+pages lose their files early and load themselves again (§96). GitHub allows a site 1 GB. Each run's own
+page on GitHub says what it kept and how much it weighs.
+
+**How it gets cleaned up.**
+
+- The day starts when a file is replaced, not when it was built. A build that was up for a week is still
+  kept for a day after the next one.
+- Nothing runs on a timer. A file goes at the first deploy that comes a day or more after it was
+  replaced. So after a quiet week the old ones are still there, and they all go at the next deploy.
+- To clear them at once: on GitHub, Actions, "Deploy to GitHub Pages", Run workflow, and tick "Take the
+  old files off the site now, not after a day". It is a whole deploy, so about eight minutes, and up to twelve.
+
+**The first deploy with this keeps nothing**, because the live site has no list yet. It warns, and says
+that is expected. The one after it is the first that helps anybody.
+
+Defaults taken, each easy to change:
+
+- **99a. An old page goes on running the old code for up to a day**, or longer if nothing is deployed
+  after that. It used to be told "The site updated while you were here" when it opened a room that had
+  gone. Now the room opens, as it was. So a fix reaches a tab that is already open later than it did,
+  and a database function the old code calls has to go on answering it for that long. The other choice
+  is a shorter time: `DAY` in the script.
+- **99b. The live site is the only record of what to keep.** The other choices are GitHub's cache or a
+  saved copy of the last run. Either can hold a build that was cancelled and never went out, or have
+  expired by the time it is wanted.
+- **99c. 200 MB.** 300 MB would cover a day of 58 deploys, and 100 MB would mean a quicker upload on any
+  busy day. Nobody knows yet how long GitHub takes to publish a site that size, and it gives up after ten
+  minutes, so this starts in the middle.
+- **99d. A build that should not have gone out stays up for its day too**, for anybody who has a file's
+  address. That is what the tick box is for. A key that went out with one should be changed anyway.
+
+**Left as they are:**
+
+- `CLAUDE.md` says the address of an old first script answers 404 after the next deploy. For a day now
+  it answers with the old code. To check that a deploy landed, start from the live page, as it says.
+- If the live site cannot be read on one deploy, everything kept until then goes, and those pages load
+  themselves again (§96).
+- Running only the deploy job of an older run again puts that older site back, and the newer build's
+  files are gone with it. Run the whole workflow again instead.
+
+**Not checked:** the workflow on GitHub itself. It was tried with four real builds against a pretend
+site on this machine: inside the day every file of every older page came back the same, up to 213 in
+about two seconds, and past it they were gone. GitHub keeps a copy of each file for ten minutes, but it
+dropped the old ones the moment a deploy landed (watched on 30 Dec), so the list read is the last one
+published. Not known: how many files GitHub hands out before it says to slow down, and how long it takes
+to publish a site near 200 MB (6 MB takes 9 seconds, and the limit is ten minutes).
