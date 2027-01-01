@@ -28,10 +28,9 @@ const WHY = {
  * wait: with an expired session and no network no sync ever starts, and a page that could only
  * wait would wait for good.
  *
- * ⚠️ AND NO MAKE BUTTON FOR A LIBRARY THAT WAS NOT READ. The account keeps one minion of each name
- * and the newest one sent wins, so a new Rex would replace the Rex this page could not see, and
- * nobody here can say which names are taken. Reloading is what gets theirs back; "← Minions" above
- * still leads to making one.
+ * ⚠️ AND NO MAKE BUTTON FOR A LIBRARY THAT WAS NOT READ. They may have a dozen, and nobody here can
+ * say. Reloading is what gets theirs back; "← Minions" above still leads to making one, and a new
+ * Rex made there is kept beside the account's own under another name (library/cloud.ts sendOwed).
  */
 export function NeedsMinion({
   game,

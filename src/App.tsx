@@ -1,6 +1,8 @@
 import { Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { dropWriters } from './profile/writerRegistry'
+import './library/last'
 import { noteAccount } from './library/notKept'
+import { renamedAccount } from './library/renamed'
 import { noteLibraryAccount, noteLibraryArrival } from './library/arrival'
 import {
   forgetLookIntent,
@@ -69,6 +71,7 @@ import { voiceSession } from './voice/voiceSession'
 import { CallDockGate } from './voice/CallDockGate'
 import { PetCompanionGate } from './pets/PetCompanionGate'
 import { DidNotLoad, ShellPiece } from './components/ShellPiece'
+import { RenamedNote } from './components/RenamedNote'
 import { PartyCursors } from './party/PartyCursors'
 import { useReveal } from './hooks/useReveal'
 import { useNoPullToRefresh } from './hooks/useNoPullToRefresh'
@@ -1064,7 +1067,10 @@ export default function App() {
     const onSignedIn = () => {
       /* what one account would not take is nothing to do with a DIFFERENT one; both callers set
          uidRef first. Nothing is forgotten on sign-out — see noteAccount in library/notKept.ts */
-      if (uidRef.current) noteAccount(uidRef.current)
+      if (uidRef.current) {
+        noteAccount(uidRef.current)
+        renamedAccount(uidRef.current)
+      }
       void check('admin', 'is_admin', setIsAdmin)
       void check('finance', 'my_features', setCanFinance)
       void check('suspended', 'my_account', setSuspended)
@@ -1146,9 +1152,9 @@ export default function App() {
      * out and back in within one visit gets no second sync, and something kept while they were
      * out — which the watcher saw while it was nobody's to send — reaches the account on the next
      * load's sync instead (that path is the one src/draw/paintNote.test.ts models). Resetting it
-     * here is not a one-line change: the watcher still running from the first sign-in sees a
-     * second sync's pulls as fresh edits and sends them back — measured 2 Dec 2026, an item pulled
-     * by `syncLibrary` under a live watcher went straight back out as a `library_put`.
+     * here is not a one-line change: the watcher still running from the first sign-in takes a second
+     * sync's pulls for things the person did. It reads what the account has first now, so it no
+     * longer sends them back (measured 2 Dec 2026, it did), but it asks about every one.
      */
     let startedSync = false
     const startLibrarySync = () => {
@@ -1172,7 +1178,7 @@ export default function App() {
            * sync writes library/notKept.ts, Paint's gallery and the Account page read it — and
            * the account's own sentence is kept here for whoever is looking for the reason.
            */
-          const sync = await m.syncLibrary(uid)
+          const sync = await m.syncLibrary(uid, () => uidRef.current)
           noteLibraryArrival(sync.why ? 'failed' : 'here')
           if (sync.why) console.warn('[library] nothing synced: ' + sync.why)
           else if (sync.refused.length) {
@@ -1189,8 +1195,12 @@ export default function App() {
           }
           /* asked on every pass: sign-out does not stop the watcher, and a change is owed to
              whoever was signed in when it happened (library/outbox.ts). What the sync was
-             refused waits in it, to be asked again when a delete makes room. */
-          stopWatch = m.watchLibrary(() => uidRef.current, { uid, refused: sync.refused })
+             refused waits in it, to be asked again when a delete makes room.
+
+             ⚠️ AND IT STARTS WHETHER OR NOT THE SYNC READ ANYTHING. Not starting it would keep a
+             save from ever leaving; it is safe because nothing is sent over the account's copy
+             without that copy being read (library/cloud.ts sendOwed). */
+          stopWatch = m.watchLibrary(() => uidRef.current, { uid, ...sync })
         })
         .catch(() => {
           /* the migration is not in yet, or the network is not there: the local stores are
@@ -2102,6 +2112,7 @@ export default function App() {
           the same shape as PartyCursors above and for the same reason: this one is over every
           page on the site, including other people's. */}
       <PetCompanionGate />
+      <RenamedNote />
       {/* Sits with the call dock for the same reason it exists: the sound outlives the page that
           started it, so its handle has to live above the pages. */}
       <ShellPiece>
