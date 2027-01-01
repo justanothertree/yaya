@@ -7364,7 +7364,8 @@ Defaults taken, each easy to change:
   nothing replaces it. So does a line you draw while their drawing is on its way. Take that line back
   within about ten seconds and the drawing still comes. Paper or layers you choose while you wait are not
   a page of your own yet. A friend who comes later with a blank page gets your paper. One who comes with a
-  drawing brings you that, and it takes the place of what you had set up.
+  drawing brings you that, and it takes the place of what you had set up. One who comes with only a paper
+  of their own keeps it, and you keep yours, until one of you picks another.
 - **105b. Their drawing arriving is not a step you can undo.** Undo just after joining used to empty your
   page, and could tell your friend that their guide sketch was not a guide.
 - **105c. What you drew and cleared before you joined can still be undone back**, and lands on top of their
@@ -7379,7 +7380,10 @@ Defaults taken, each easy to change:
   and says so. The name you had given it is kept, and if you were making a minion its guide opens again.
   One line, move or guide missing, and the question stays. So it does for a layer's name, a paper, a speed or
   a hold that is not on your friend's page. The one exception is when Draw together was on as you left and
-  their page has another one in its place: that is taken for something they have picked since.
+  their page has another one in its place: that is taken for something they have picked since. Nothing in its
+  place could be something they took away or something that never reached them, and it is the second that
+  would lose your work. So if they took a hold off, put the speed back to 8 or removed an empty layer, the
+  question stays although the pages are the same. Bring it back then takes their newer lines off your page.
 - **105f. Make a minion asks about a friend's drawing** when it arrives, instead of taking it as the body
   and naming their layer "body" on both pages. It asks after a reload too, if none of the lines are yours.
 - **105g. Your brush moves off a layer you cannot draw on.** If your friend had switched off the layer it
@@ -7395,15 +7399,17 @@ Defaults taken, each easy to change:
 - A very large drawing, about 900 long lines, is too big to send, and nothing says so.
 - Opening a picture of your own, or bringing one back, while you are together changes your page only.
 - **Switching a layer off, or choosing a speed, is not setting a page up.** A friend who joins gets them with
-  the first line, paper or layer there is.
+  the first line, paper or layer there is, if that comes within about ten seconds. After that they get only
+  what is new.
 - **If the connection drops for a moment just after you join**, what a friend with an empty page set up in
-  that moment does not reach you until one of you draws.
+  that moment reaches you only if they draw within the next ten seconds or so, before you do.
 - **If you have only set a page up, a friend who draws within about a second and a half of joining** keeps
   their own white paper, because that line makes the page theirs.
 - **Which pose of a minion a frame is** is not sent when you choose it, only with a whole drawing. Choose it
   while you are still waiting for a friend's drawing, and it is gone when that lands.
-- **A paper or a name you chose while your friend was in another room** was never said to them. If they have
-  chosen another, the question in 105e closes after a reload and yours is gone. Your lines never are.
+- **A paper or a name you chose with Draw together off, or while your friend was in another room,** was never
+  said to them. If it is on again when you reload and they have one of their own there, the question in 105e
+  closes and yours is gone. Your lines never are.
 - **Frames you add while you wait by yourself.** If a friend then brings a shorter animation, you stay on
   the frame you were on, which is past the end of it. If they were there to hear of it, you are both on it.
 - **A friend who turns theirs on about twenty seconds after you opened Make a minion** on a blank page can

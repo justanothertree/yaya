@@ -163,7 +163,8 @@ const settingUp = () => {
 /**
  * How far back this page goes: when there was first anything on it, and since when it has everything that
  * was said. That is since it was turned on here, in a call that was joined by then, or as far back as the
- * page it has been sent since. Or for ever, on one that was a drawing by then or has been sent one.
+ * page it has been sent since, if that was set up while its sender was there. Or for ever, on one that was
+ * a drawing by then or has been sent one.
  *
  * ⚠️ A PAGE THAT IS NOT THE DRAWING IS MOSTLY YOUR OWN, SENT BACK. A friend with a blank page heard the
  * paper you picked, and then had something to send: yours, as it was a moment ago, without what you had
@@ -174,11 +175,19 @@ const settingUp = () => {
  * wall, which can be put back or on while you draw.
  */
 let began = Infinity
+/** as old as can be: what was there when this was turned on */
+const BROUGHT_MS = 1e12
 let heardFrom = 0
 /** and how old the oldest of those pages is that has been put on this one */
 let taken = Infinity
 const marked = () => {
   if (began === Infinity) began = performance.now()
+}
+/** the last speed anybody said, which comes with every change of frame: see `said` */
+let speed = 0
+const atSpeed = (who: string, fps: number) => {
+  if (fps !== speed) said.set(who, lastAsk)
+  speed = fps
 }
 /** how many drawings have been let go, for being out of date or for never finishing: neither need ever stop */
 let passed = 0
@@ -194,6 +203,9 @@ const MAX_PASSED = 3
  */
 let lastAsk = 0
 let firstAsk = 0
+/** the same for an answer with no number, from a friend on the old code: Infinity is the next one. ⚠️ Not
+    `firstAsk`, or each that is let go takes the drawing with it that a friend further away has just sent */
+let firstPlain = 0
 /** who has asked since this page last answered, the number they gave, and how far back they have. ⚠️ No
     number is a friend whose tab is from before this, who takes any page for the drawing */
 let askers = new Map<string, { q: number | null; from: number }>()
@@ -254,6 +266,7 @@ function resetCatchUp() {
   sincePaper = null
   sinceReel = false
   said = new Map()
+  speed = 0
   setUp = Infinity
   taken = Infinity
   passed = 0
@@ -438,6 +451,7 @@ export const drawParty = {
     if (!state.on) return
     /* your friends go there with you, and their drawing would take you off it by yourself */
     sinceReel = true
+    atSpeed('me', fps)
     marked()
     sendParty('art', { reel: { f: frame, fps } })
   },
@@ -484,6 +498,7 @@ export const drawParty = {
     stopAsking()
     dropParts()
     firstAsk = Math.max(Date.now(), lastAsk + 1)
+    firstPlain = firstAsk
     const ask = () => {
       if (!state.on) return stopAsking()
       if (++asks > MAX_ASKS) return stopAsking()
@@ -493,6 +508,7 @@ export const drawParty = {
       asking = Date.now()
       /* never below `firstAsk`, which a clock put back would be, and then no answer is taken */
       lastAsk = Math.max(asking, lastAsk + 1, firstAsk)
+      if (firstPlain === Infinity) firstPlain = lastAsk
       sendParty('art', {
         want: 1,
         q: lastAsk,
@@ -641,6 +657,7 @@ export const drawParty = {
             ? Math.max(1, Math.min(24, Math.round(r.fps)))
             : 8
         sinceReel = true
+        atSpeed(m.from, fps)
         marked()
         onReel?.({ frame: f, fps })
         return
@@ -708,8 +725,7 @@ export const drawParty = {
             const q = Object.fromEntries(
               whose.flatMap(([who, them]) => (them.q === null ? [] : [[who, them.q]])),
             )
-            /* what was there when this was turned on is older than anything */
-            const w = Math.min(performance.now() - from, 1e12)
+            const w = Math.min(performance.now() - from, BROUGHT_MS)
             for (let i = 0; i < of; i++) {
               sendParty('art', {
                 pic: text.slice(i * CHUNK, (i + 1) * CHUNK),
@@ -763,11 +779,11 @@ export const drawParty = {
           const asked = b.q && typeof b.q === 'object' ? (b.q as Record<string, unknown>) : null
           const q = asked?.[myPeerId() ?? '']
           if (
-            asked ? !(typeof q === 'number' && q >= firstAsk) : Date.now() < firstAsk + SOONEST_MS
+            asked ? !(typeof q === 'number' && q >= firstAsk) : Date.now() < firstPlain + SOONEST_MS
           )
             return
           numbered = typeof q === 'number'
-          ask = typeof q === 'number' ? q : firstAsk
+          ask = typeof q === 'number' ? q : firstPlain
         }
         const outOfDate = () => [...said].some(([who, at]) => who !== m.from && at >= ask)
         /**
@@ -778,14 +794,14 @@ export const drawParty = {
          *
          * ⚠️ ONE THAT IS OUT OF DATE IS NOT TAKEN, and does not count as an ask. Somebody who tried one paper
          * after another until the last of the eight never got their friend's layers. One that does not say
-         * which ask it answers is taken for the first, so there has to be a new first one.
+         * which ask it answers is taken for the first, so that is the next one from now on.
          */
         if (notIt) {
           const old = typeof b.w === 'number' ? performance.now() - b.w : -Infinity
           if (partsOf || yours() || old >= taken) return
           if (outOfDate()) {
-            if (numbered) asks = 0
-            else drawParty.ask()
+            asks = 0
+            if (!numbered) firstPlain = Infinity
             return
           }
           const sent = opened(b.pic)
@@ -794,7 +810,8 @@ export const drawParty = {
           const ids = namesHere(m.from, b.ids as unknown[])
           taken = old
           began = Math.min(began, old)
-          heardFrom = Math.min(heardFrom, old)
+          /* ⚠️ whoever brought theirs had not heard what was said before they came, and nor has this page */
+          if (performance.now() - old < BROUGHT_MS) heardFrom = Math.min(heardFrom, old)
           if (sameHere(page, ids, hiddenThere(b.hid))) return
           sincePaper = page.bg
           land(sent, ids, b.hid, since, sinceReel)
@@ -891,7 +908,11 @@ export const drawParty = {
     const offVoice = voiceSession.subscribe(() => {
       const call = voiceSession.getState()
       /* ⚠️ nothing is heard before the call is joined, and it can be turned on well before that */
-      if (joining && !call.joining && heardFrom > -Infinity) heardFrom = performance.now()
+      if (joining && !call.joining && heardFrom > -Infinity) {
+        heardFrom = performance.now()
+        /* and nobody has heard of what was set up here before that */
+        if (setUp < Infinity) setUp = heardFrom
+      }
       joining = call.joining
       if (!call.inCall && (state.on || Object.keys(state.peers).length))
         set({ on: false, peers: {} })

@@ -788,8 +788,9 @@ describe('two people who both start with a blank page', () => {
     const at = () => document.querySelector('.paint-frames, .paint-reel')?.textContent
     const before = at()
     expect(before).toMatch(/2 ?\/ ?2/)
-    const d: Drawing = { v: 1, name: 'x', ratio: 1, bg: null, strokes: [line(RED, { f: 0 })] }
+    const d: Drawing = { ...PLAIN, bg: '#abcdef', strokes: [line(RED, { f: 0 })] }
     await says(answer(d, ['me:1']))
+    expect(page().bg).toBe('#abcdef')
     expect(at()).toBe(before)
   })
 })
@@ -826,7 +827,11 @@ it('nor when it was you who said it', async () => {
   const at = () => document.querySelector('.paint-frames, .paint-reel')?.textContent
   expect(at()).toMatch(/3 ?\/ ?3/)
   await says({ s: line(GREEN, { f: 2 }), n: 2 })
-  await says(answer({ ...PLAIN, strokes: [line(GREEN, { f: 2 })] }, ['me:2']))
+  /* you said it since you asked, so only the answer to the next ask is taken */
+  const before = lastAsk
+  await vi.waitFor(() => expect(lastAsk).not.toBe(before), 3000)
+  await says(answer({ ...PLAIN, bg: '#abcdef', strokes: [line(GREEN, { f: 2 })] }, ['me:2']))
+  expect(page().bg).toBe('#abcdef')
   expect(at()).toMatch(/3 ?\/ ?3/)
 })
 
