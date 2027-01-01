@@ -9,6 +9,7 @@ import { catColor } from '../catColors'
 import { dayOfMonth } from '../dates'
 import { peekPersistedUserId } from '../../finance/auth'
 import type { DayLog, Person } from '../types'
+import { personInk } from '../personInk'
 
 /**
  * Points for one person over a whole month, and all-time.
@@ -142,7 +143,7 @@ export function CircuitPersonProfile({
     <Modal
       title={
         <span>
-          <span style={{ color: person.color }}>{person.name}</span>
+          <span style={{ color: personInk(person.color) }}>{person.name}</span>
           <span className="muted" style={{ fontWeight: 400, fontSize: '0.8rem' }}>
             {' '}
             · {monthLabel(ym)}
@@ -152,7 +153,11 @@ export function CircuitPersonProfile({
       onClose={onClose}
     >
       <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap' }}>
-        <Tile label="This month" value={String(Math.round(s.mTotal))} color={person.color} />
+        <Tile
+          label="This month"
+          value={String(Math.round(s.mTotal))}
+          color={personInk(person.color)}
+        />
         <Tile label="Pts/day" value={String(Math.round(s.avgPerDay))} />
         <Tile label="Goal days" value={`${s.goalDays}/${s.daysLogged}`} />
         <Tile label="Streak" value={s.streak > 0 ? `🔥${s.streak}` : '—'} />
@@ -165,9 +170,9 @@ export function CircuitPersonProfile({
       {vs && (
         <div className="cz-vs">
           <div className="cz-vs-head">
-            <span style={{ color: vs.me.color }}>{vs.me.name}</span>
+            <span style={{ color: personInk(vs.me.color) }}>{vs.me.name}</span>
             <span className="muted">vs</span>
-            <span style={{ color: person.color }}>{person.name}</span>
+            <span style={{ color: personInk(person.color) }}>{person.name}</span>
           </div>
           {(
             [
@@ -289,7 +294,7 @@ export function CircuitPersonProfile({
                     textAlign: 'right',
                     fontSize: '0.78rem',
                     fontWeight: 700,
-                    color: person.color,
+                    color: personInk(person.color),
                   }}
                 >
                   {Math.round(best * ex.mult)} pt

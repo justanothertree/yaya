@@ -15,6 +15,9 @@ import { setLogPicture } from '../picture'
 import { LogSheet } from './LogSheet'
 import { useLog } from './useLog'
 import { CouldNotLoad } from '../../ui/CouldNotLoad'
+import { personInk } from '../personInk'
+import { readableOn } from '../../theme/customTheme'
+import { usePersonInk } from '../usePersonInk'
 
 export function Log({
   defaultPersonId,
@@ -25,6 +28,7 @@ export function Log({
   defaultDate?: string
   viewGroup?: string
 } = {}) {
+  usePersonInk()
   /** everything the log holds — see useLog */
   const log = useLog({ defaultPersonId, defaultDate, viewGroup })
   const {
@@ -78,7 +82,7 @@ export function Log({
               onClick={() => setSelPid(p.id)}
               style={{
                 borderColor: p.color,
-                color: on ? '#fff' : p.color,
+                color: on ? readableOn(p.color) : personInk(p.color),
                 background: on ? p.color : 'transparent',
                 fontWeight: 700,
               }}

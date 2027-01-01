@@ -3,6 +3,7 @@
 import { claimState, type MyClaim } from '../claims'
 import type { Person } from '../types'
 import { personRow } from './personRow'
+import { personInk } from '../personInk'
 
 export function ClaimableList({
   people,
@@ -27,7 +28,7 @@ export function ClaimableList({
         const pending = mine.find((c) => c.personId === p.id && c.status === 'pending')
         return (
           <div key={p.id} style={personRow(p.color)}>
-            <strong style={{ color: p.color }}>{p.name}</strong>
+            <strong style={{ color: personInk(p.color) }}>{p.name}</strong>
             <span
               style={{
                 marginLeft: 'auto',
