@@ -992,7 +992,7 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
       if (f === null) setReelEnd(0)
       setFps(n)
     })
-    drawParty.setPictureHandler(({ packed, ids, hidden: theirHidden, since, framed }) => {
+    drawParty.setPictureHandler(({ packed, ids, hidden: theirHidden, since, speed }) => {
       const d = readDrawing(packed)
       if (!d) return
       /* ⚠️ Only onto a page with nothing of yours on it, checked again HERE and not only where we
@@ -1019,7 +1019,8 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
       setReelEnd(0)
       /* ⚠️ with its speed, its frames' names and its moves, as openArt has them. Without the speed, the
          first press of Frames here set everybody's back to 8 */
-      if (d.fps) setFps(d.fps)
+      const fps = speed ?? d.fps
+      if (fps) setFps(fps)
       setPoses(d.poses ?? {})
       setHits(d.hits ?? {})
       setActs(d.acts ?? {})
@@ -1038,7 +1039,7 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
       /* and a line you are half way through, which has had its layer and its frame since it was begun */
       if (live.current) {
         live.current.l = on
-        if (!framed && live.current.f !== undefined) live.current.f = 0
+        if (speed === null && live.current.f !== undefined) live.current.f = 0
       }
       /* ⚠️ A GUIDE WAITING FOR A BODY WOULD TAKE THEIRS FOR IT, and call it that on their page too. So it
          asks, as it does of a picture that is on the page before the guide is: see petAsk. And of a page
@@ -1055,7 +1056,7 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
       setIds(fresh)
       /* ⚠️ and at its beginning — see the same line in openArt. Not when you or a friend has said which
          frame to be on, which is where everybody is who was there to hear it */
-      if (!framed) setFrame((f) => (f === null ? null : 0))
+      if (speed === null) setFrame((f) => (f === null ? null : 0))
       // which layers are switched off is part of the shared view, not of the saved picture
       setHidden(theirHidden)
       /* the names let a later "take back the one I called this" find the right stroke — see the

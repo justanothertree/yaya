@@ -7379,11 +7379,12 @@ Defaults taken, each easy to change:
   unsaved drawing. If you join instead, and everything in it is on your friend's page, the question closes
   and says so. The name you had given it is kept, and if you were making a minion its guide opens again.
   One line, move or guide missing, and the question stays. So it does for a layer's name, a paper, a speed or
-  a hold that is not on your friend's page. The one exception is when Draw together was on as you left and
-  their page has another one in its place: that is taken for something they have picked since. Nothing in its
-  place could be something they took away or something that never reached them, and it is the second that
-  would lose your work. So if they took a hold off, put the speed back to 8 or removed an empty layer, the
-  question stays although the pages are the same. Bring it back then takes their newer lines off your page.
+  a hold that is not on your friend's page. The one exception is when Draw together was on the last time you
+  changed anything and their page has another one in its place: that is taken for something they have picked
+  since. Nothing in its place could be something they took away or something that never reached them, and it
+  is the second that would lose your work. So if they took a hold off, put the speed back to 8 or removed an
+  empty layer, the question stays although the pages are the same. Bring it back then takes their newer
+  lines off your page.
 - **105f. Make a minion asks about a friend's drawing** when it arrives, instead of taking it as the body
   and naming their layer "body" on both pages. It asks after a reload too, if none of the lines are yours.
 - **105g. Your brush moves off a layer you cannot draw on.** If your friend had switched off the layer it
@@ -7399,8 +7400,11 @@ Defaults taken, each easy to change:
 - A very large drawing, about 900 long lines, is too big to send, and nothing says so.
 - Opening a picture of your own, or bringing one back, while you are together changes your page only.
 - **Switching a layer off, or choosing a speed, is not setting a page up.** A friend who joins gets them with
-  the first line, paper or layer there is, if that comes within about ten seconds. After that they get only
-  what is new.
+  your first line, paper or layer, if that comes within about ten seconds and before they draw. After that
+  they get only what is new.
+- **Turning it on while the call is still connecting.** If you had named or added layers, and a friend turns
+  theirs on in that second or two with only a paper, you get their paper and your layers are gone from both
+  pages. Keeping your layers then meant that a line they drew in that moment never reached you.
 - **If the connection drops for a moment just after you join**, what a friend with an empty page set up in
   that moment reaches you only if they draw within the next ten seconds or so, before you do.
 - **If you have only set a page up, a friend who draws within about a second and a half of joining** keeps
@@ -7408,8 +7412,8 @@ Defaults taken, each easy to change:
 - **Which pose of a minion a frame is** is not sent when you choose it, only with a whole drawing. Choose it
   while you are still waiting for a friend's drawing, and it is gone when that lands.
 - **A paper or a name you chose with Draw together off, or while your friend was in another room,** was never
-  said to them. If it is on again when you reload and they have one of their own there, the question in 105e
-  closes and yours is gone. Your lines never are.
+  said to them. If you then change anything with it on, reload, and they have one of their own there, the
+  question in 105e closes and yours is gone. Your lines never are.
 - **Frames you add while you wait by yourself.** If a friend then brings a shorter animation, you stay on
   the frame you were on, which is past the end of it. If they were there to hear of it, you are both on it.
 - **A friend who turns theirs on about twenty seconds after you opened Make a minion** on a blank page can

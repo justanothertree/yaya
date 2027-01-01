@@ -835,6 +835,19 @@ it('nor when it was you who said it', async () => {
   expect(at()).toMatch(/3 ?\/ ?3/)
 })
 
+/* ⚠️ the drawing was on its way by then and had not heard of it: you went back to the old speed by yourself */
+it('and a speed somebody said in that time is the one you have', async () => {
+  await open()
+  fireEvent.click(button())
+  await settle()
+  await says({ reel: { f: null, fps: 13 } })
+  await says(
+    answer({ ...PLAIN, fps: 12, strokes: [line(RED, { f: 0 }), line(BLUE, { f: 1 })] }, []),
+  )
+  expect(colours()).toEqual([RED, BLUE])
+  expect(page().fps).toBe(13)
+})
+
 it.each([
   ['a layer', '+ layer', { layers: 2 }],
   ['the name of a layer', '', { layers: 1 }],

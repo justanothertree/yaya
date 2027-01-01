@@ -468,7 +468,7 @@ describe('Guide layer', () => {
       ids: [],
       hidden: [],
       since: new Set<string>(),
-      framed: false,
+      speed: null,
     }
 
     await open({ strokes: [line(SKETCH, undefined)], layerNames: ['sketch'] })
