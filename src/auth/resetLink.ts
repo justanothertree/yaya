@@ -8,6 +8,9 @@
 /** One sign-in: the member, and which of their sessions this is. */
 export type Who = { uid: string; sid: string | null }
 
+export const sameWho = (a: Who | null | undefined, b: Who | null | undefined): boolean =>
+  !!a && !!b && a.uid === b.uid && a.sid === b.sid
+
 export type ResetLink = Who & { access: string; refresh: string }
 
 /** `link` is null for a reset link with no session in it: too old, or opened once already. */

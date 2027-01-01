@@ -3,21 +3,22 @@ import { flushSync } from 'react-dom'
 import { site } from '../config/site'
 import { sendPasswordReset } from '../finance/auth'
 import { passwordProblem } from './newPassword'
-import type { Phase } from './ResetGate'
+import type { Person, Phase } from './ResetGate'
 import { ResetSent } from './ResetSent'
 
 const TITLES: Record<Exclude<Phase, 'site'>, string> = {
   checking: 'Opening your link…',
   unanswered: 'Your link could not be checked',
   choose: 'Choose a new password',
-  saved: 'Your new password is saved',
+  /* not "your new password": one sent twice may have been the old one all along */
+  saved: 'Your password is saved',
   spent: 'This link has run out',
 }
 
 type Props = {
   phase: Exclude<Phase, 'site'>
-  /** whose account this browser is signed in to, if anybody's */
-  email: string | null
+  /** who this browser is signed in as, if anybody: on `choose`, whose password this is */
+  who: Person | null
   /** the site is open underneath, and leaving here goes back to it as it was */
   open: boolean
   /** what to say about a password that was not saved, or null when that is settled */
@@ -28,9 +29,10 @@ type Props = {
 }
 
 /** The page a password-reset link opens. What each screen means is in ResetGate.tsx. */
-export function ResetScreen({ phase, email, open, onSave, onRetry, onSignOut, onLeave }: Props) {
+export function ResetScreen({ phase, who, open, onSave, onRetry, onSignOut, onLeave }: Props) {
   const title = TITLES[phase]
-  const out = <WayOut in={!!email || open} onLeave={onLeave} />
+  const email = who?.email ?? null
+  const out = <WayOut in={!!who || open} onLeave={onLeave} />
   const heading = useRef<HTMLHeadingElement>(null)
   useEffect(() => {
     const was = document.title
@@ -63,16 +65,28 @@ export function ResetScreen({ phase, email, open, onSave, onRetry, onSignOut, on
             {out}
           </>
         )}
-        {phase === 'choose' && <Choose email={email} onSave={onSave} onSignOut={onSignOut} />}
+        {/* a new form for each person, or what one of them had typed is saved for the other */}
+        {phase === 'choose' && (
+          <Choose
+            key={`${who?.uid} ${who?.sid}`}
+            email={email}
+            onSave={onSave}
+            onSignOut={onSignOut}
+          />
+        )}
         {phase === 'saved' && (
           <>
             <p>
-              You&apos;re signed in{email && <Named email={email} />}. Use the new password the next
-              time you sign in.
+              {who ? (
+                <>
+                  You&apos;re signed in{email && <Named email={email} />}. Use it the next time you
+                  sign in.
+                </>
+              ) : (
+                'Use it to sign in.'
+              )}
             </p>
-            <button className="btn" type="button" onClick={() => onLeave('')}>
-              Go to the site
-            </button>
+            {out}
           </>
         )}
         {phase === 'spent' && (
@@ -142,12 +156,15 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
   )
 }
 
-function Choose({ email, onSave, onSignOut }: Pick<Props, 'email' | 'onSave' | 'onSignOut'>) {
+type Email = { email: string | null }
+
+function Choose({ email, onSave, onSignOut }: Email & Pick<Props, 'onSave' | 'onSignOut'>) {
   const [first, setFirst] = useState('')
   const [second, setSecond] = useState('')
   const [busy, setBusy] = useState(false)
   const [said, say] = useSaid()
   const field = useRef<HTMLInputElement>(null)
+  const leaver = useRef<HTMLButtonElement>(null)
   useEffect(() => field.current?.focus(), [])
 
   const save = async (e: React.FormEvent) => {
@@ -170,21 +187,25 @@ function Choose({ email, onSave, onSignOut }: Pick<Props, 'email' | 'onSave' | '
     say(null)
     try {
       await onSignOut()
+      setBusy(false)
     } catch {
-      say('No answer, so you are still signed in. Try again.')
+      flushSync(() => {
+        say('No answer, so you are still signed in. Try again.')
+        setBusy(false)
+      })
+      leaver.current?.focus()
     }
-    setBusy(false)
   }
 
   return (
     <form onSubmit={(e) => void save(e)}>
-      <p>
+      <p id="reset-whose">
         {email && (
           <>
             For <strong className="reset-email">{email}</strong>.{' '}
           </>
         )}
-        Your old password still works until you save a new one.
+        Your old password works until a new one is saved.
       </p>
       {/* for a password manager, which files the new password under this */}
       <input
@@ -201,6 +222,7 @@ function Choose({ email, onSave, onSignOut }: Pick<Props, 'email' | 'onSave' | '
           type="password"
           name="new-password"
           autoComplete="new-password"
+          aria-describedby="reset-whose"
           value={first}
           onChange={(e) => setFirst(e.target.value)}
           disabled={busy}
@@ -220,19 +242,29 @@ function Choose({ email, onSave, onSignOut }: Pick<Props, 'email' | 'onSave' | '
       <button className="btn" type="submit" disabled={busy}>
         {busy ? 'One moment…' : 'Save password'}
       </button>
-      <button className="btn btn-ghost" type="button" onClick={() => void out()} disabled={busy}>
+      <button
+        ref={leaver}
+        className="btn btn-ghost"
+        type="button"
+        onClick={() => void out()}
+        disabled={busy}
+      >
         Not now, sign out
       </button>
     </form>
   )
 }
 
-function Spent({ email }: Pick<Props, 'email'>) {
+function Spent({ email }: Email) {
   const [to, setTo] = useState('')
   const [sent, setSent] = useState(false)
   const [busy, setBusy] = useState(false)
   const [said, say] = useSaid()
+  const field = useRef<HTMLInputElement>(null)
+  const line = useRef<HTMLDivElement>(null)
 
+  /* ⚠️ The field and the button are switched off while it waits, or gone once it is sent, and that
+     drops the keyboard to the top of the page. */
   const send = async (e: React.FormEvent) => {
     e.preventDefault()
     if (busy) return
@@ -241,11 +273,18 @@ function Spent({ email }: Pick<Props, 'email'>) {
     say(null)
     try {
       await sendPasswordReset(to.trim())
-      setSent(true)
+      flushSync(() => {
+        setSent(true)
+        setBusy(false)
+      })
+      line.current?.focus()
     } catch (err) {
-      say((err as { message?: string } | null)?.message || 'That did not work. Try again.')
+      flushSync(() => {
+        say((err as { message?: string } | null)?.message || 'That did not work. Try again.')
+        setBusy(false)
+      })
+      field.current?.focus()
     }
-    setBusy(false)
   }
 
   return (
@@ -254,11 +293,14 @@ function Spent({ email }: Pick<Props, 'email'>) {
         A reset link works once, and only for a short while. If you asked for more than one, only
         the newest works.
       </p>
-      <div role="status">{sent && <ResetSent />}</div>
+      <div role="status" ref={line} tabIndex={-1}>
+        {sent && <ResetSent />}
+      </div>
       {!sent && (
         <form onSubmit={(e) => void send(e)} noValidate>
           <Field label="Email">
             <input
+              ref={field}
               type="email"
               autoComplete="email"
               placeholder="you@example.com"

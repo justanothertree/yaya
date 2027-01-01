@@ -115,6 +115,9 @@ export function isSessionDefinitelyDead(error: unknown): boolean {
   return (error as { name?: unknown }).name !== 'AuthRetryableFetchError'
 }
 
+/** refusals that mean "not now": too slow, two at once, too many */
+const NOT_NOW = new Set([408, 409, 429])
+
 /**
  * Nothing that amounts to a no: nobody answered, or the server fell over, or had too much to do, or
  * the browser could not keep the answer. What was asked may have been done and may not.
@@ -126,19 +129,26 @@ export function isSessionDefinitelyDead(error: unknown): boolean {
 export function wasNotAnswered(error: unknown): boolean {
   if (!error) return false
   const status = (error as { status?: number }).status ?? 0
-  return !(status >= 400 && status < 500) || status === 429
+  return !(status >= 400 && status < 500) || NOT_NOW.has(status)
 }
 
-/** One that keeps nothing and tells no other tab, for asking about a sign-in before taking it. */
-export function makePassingClient(): SupabaseClient {
+let passing = 0
+
+/**
+ * One that keeps nothing and tells no other tab: for asking about a sign-in before taking it, and
+ * for a save whose answer must not be able to change who is signed in. `signal` gives it up.
+ */
+export function makePassingClient(signal?: AbortSignal): SupabaseClient {
   const { supabaseUrl, supabaseAnonKey } = getFinanceEnv()
   return createClient(supabaseUrl, supabaseAnonKey, {
     auth: {
       persistSession: false,
       autoRefreshToken: false,
       detectSessionInUrl: false,
-      storageKey: 'passing',
+      /* a name each, or the library warns that two of them share one */
+      storageKey: `passing-${++passing}`,
     },
+    global: { fetch: (input, init) => fetch(input, { ...init, signal }) },
   })
 }
 

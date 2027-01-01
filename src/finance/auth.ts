@@ -1,6 +1,6 @@
 import type { Session, Subscription, User } from '@supabase/supabase-js'
 import { VAPID_PUBLIC_KEY } from '../notify/vapid'
-import { whoIn, type ResetLink, type Who } from '../auth/resetLink'
+import { sameWho, whoIn, type ResetLink, type Who } from '../auth/resetLink'
 import {
   getSupabaseClient,
   getSupabaseClientOrNull,
@@ -158,19 +158,52 @@ export async function updateUserPassword(password: string): Promise<User> {
   return data.user
 }
 
+/**
+ * Save the password a reset link owes, for that sign-in and no other. False when this browser is
+ * signed in as somebody else by now, and then nothing was sent.
+ *
+ * ⚠️ NOT updateUserPassword, WHICH THE SITE'S OWN CLIENT SENDS. That one puts its session back when
+ * the answer comes, however late: somebody who gave up waiting and signed out was signed in again.
+ * It also saves for whoever is signed in as it goes, and this page has said whose it is.
+ */
+export async function saveOwedPassword(
+  who: Who,
+  password: string,
+  signal: AbortSignal,
+): Promise<boolean> {
+  /* renews one that is nearly out of date, where everything else here can use it */
+  const { data, error } = await getSupabaseClient().auth.getSession()
+  if (error) throw error
+  const held = data.session
+  if (held && !sameWho(whoIn(held.access_token), who)) return false
+  const { auth } = makePassingClient(signal)
+  const taken = await auth.setSession({
+    access_token: held?.access_token ?? '',
+    refresh_token: held?.refresh_token ?? '',
+  })
+  if (taken.error) throw taken.error
+  const saved = await auth.updateUser({ password })
+  if (saved.error) throw saved.error
+  return true
+}
+
 /** what the link came to, kept because asking may have used the link up */
 let good: Session | null = null
 
 /**
  * Sign in with what a reset email left in the address.
  *
- * `unanswered` is the one worth trying again. `spent` is the server saying no.
+ * `unanswered` is the one worth trying again. `spent` is the server saying no. `before` is asked once
+ * the link is known to be good, right before the browser is signed in with it, and can still refuse.
  *
  * ⚠️ ASKED ON A CLIENT OF ITS OWN FIRST. Given a sign-in the server will not have, the library throws
  * away the one this browser already holds, so an old link opened again signed somebody out of a
  * perfectly good one.
  */
-export async function openResetLink(link: ResetLink): Promise<'in' | 'spent' | 'unanswered'> {
+export async function openResetLink(
+  link: ResetLink,
+  before: () => boolean,
+): Promise<'in' | 'spent' | 'unanswered'> {
   try {
     if (!good) {
       const { data, error } = await makePassingClient().auth.setSession({
@@ -180,6 +213,7 @@ export async function openResetLink(link: ResetLink): Promise<'in' | 'spent' | '
       if (!data.session) return wasNotAnswered(error) ? 'unanswered' : 'spent'
       good = data.session
     }
+    if (!before()) return 'unanswered'
     const { data, error } = await getSupabaseClient().auth.setSession(good)
     if (data.session) return 'in'
     return wasNotAnswered(error) ? 'unanswered' : 'spent'
@@ -216,8 +250,8 @@ export async function sendPasswordReset(email: string): Promise<void> {
   const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo })
   // Rate limiting and genuinely broken configuration are worth surfacing; "no such user" is not,
   // and Supabase does not report it here anyway. With no answer at all the library's own words are
-  // `{}` or "Failed to fetch".
-  if (error && !isSessionDefinitelyDead(error))
+  // `{}`, "Failed to fetch", or what JSON.parse says about a page of HTML.
+  if (error && (!error.status || !isSessionDefinitelyDead(error)))
     throw new Error('No answer. Check your connection and try again.')
   if (error) throw error
 }

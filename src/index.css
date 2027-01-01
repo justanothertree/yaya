@@ -8993,7 +8993,8 @@ a.cz-msg-author:focus-visible {
 .reset-body h1 {
   margin: 0;
 }
-.reset-body h1:focus {
+.reset-body h1:focus,
+.reset-body [role='status']:focus {
   outline: none;
 }
 .reset-field {
@@ -9003,9 +9004,10 @@ a.cz-msg-author:focus-visible {
 .reset-email {
   overflow-wrap: anywhere;
 }
-/* one short form and nothing to fit it beside, so everything is a thumb tall on any screen */
+/* one short form and nothing to fit it beside, so everything is a thumb tall on any screen. The
+   fields need all three names: the site's own rule for a field under a thumb is 40px, and has three */
 .reset-body .btn,
-.reset-body input {
+.reset-page .reset-body .reset-field input {
   min-height: 44px;
 }
 .reset-refused {

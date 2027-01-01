@@ -16,6 +16,8 @@ describe('told no, or not told', () => {
     ['a server that fell over', { name: 'AuthApiError', status: 500 }],
     ['one that is away', { name: 'AuthRetryableFetchError', status: 503 }],
     ['one that has had enough', { name: 'AuthApiError', status: 429 }],
+    ['one that took too long', { name: 'AuthApiError', status: 408 }],
+    ['one asked twice at once', { name: 'AuthApiError', status: 409, code: 'conflict' }],
     ['a page of something else', { name: 'AuthUnknownError', message: "Unexpected token '<'" }],
     ['a browser with no room to keep it', new DOMException('full', 'QuotaExceededError')],
   ])('%s is not', (_, e) => expect(wasNotAnswered(e)).toBe(true))

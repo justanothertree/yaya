@@ -31,14 +31,24 @@ type Said = { status: number; body: unknown }
 
 let members: Record<string, typeof ANN>
 let live: Map<string, string>
+/** how many times each sign-in has been renewed: an old token for it is not taken */
+let turns: Map<string, number>
 let asked: string[]
 /** set to have the server say this to a new password, whatever it is */
 let answer: Said | 'nothing' | null
 let down: boolean
+/** set to have something in front of the server answer with a page of its own */
+let webPage: boolean
 /** the calls that are never answered, by how they start */
 let stuck: string | null
-/** what every call waits for before it is answered */
+/** and how many of those are answered first */
+let stuckAfter: number
+/** what every call waits for before its answer arrives. ⚠️ It is done by then, as a real one is */
 let held: Promise<void> | null
+/** and only the calls that start like this, when it is set */
+let heldOnly: string | null
+/** the calls the page stopped waiting for */
+let givenUp: string[]
 let made = 0
 /** what was written down as owed each time the server was asked who a link is for */
 let owedWhenAsked: (string | null)[]
@@ -46,15 +56,18 @@ let owedWhenAsked: (string | null)[]
 function sessionFor(who: typeof ANN, left = 3600, sid = `s${++made}`) {
   live.set(sid, who.id)
   const exp = Math.floor(Date.now() / 1000) + left
+  const turn = (turns.get(sid) ?? 0) + 1
+  turns.set(sid, turn)
   return {
     access_token: `${b64({ alg: 'HS256', typ: 'JWT' })}.${b64({ sub: who.id, session_id: sid, exp })}.c2ln`,
-    refresh_token: `r-${sid}`,
+    refresh_token: `r-${sid}-${turn}`,
     expires_in: 3600,
     expires_at: exp,
     token_type: 'bearer',
     user: { id: who.id, email: who.email, aud: 'authenticated' },
   }
 }
+const sidOf = (s: { refresh_token: string }) => s.refresh_token.split('-')[1]
 const linkFor = (who: typeof ANN, type = 'recovery', query = '?reset=1', left = 3600) => {
   const s = sessionFor(who, left)
   return `${query}#access_token=${s.access_token}&expires_in=3600&refresh_token=${s.refresh_token}&token_type=bearer&type=${type}`
@@ -62,6 +75,18 @@ const linkFor = (who: typeof ANN, type = 'recovery', query = '?reset=1', left = 
 const SPENT = '?reset=1#error=access_denied&error_code=otp_expired&error_description=Email+link'
 
 async function server(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+  const name = `${init?.method ?? 'GET'} ${new URL(String(input)).pathname.replace('/auth/v1/', '')}`
+  const said = await deal(input, init)
+  if (!held || (heldOnly && !name.startsWith(heldOnly))) return said
+  const gone = new Promise<never>((_, no) =>
+    init?.signal?.addEventListener('abort', () => {
+      givenUp.push(name)
+      no(new DOMException('', 'AbortError'))
+    }),
+  )
+  return Promise.race([held.then(() => said), gone])
+}
+async function deal(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
   const url = new URL(String(input))
   const method = init?.method ?? 'GET'
   const path = url.pathname.replace('/auth/v1/', '')
@@ -72,8 +97,9 @@ async function server(input: RequestInfo | URL, init?: RequestInit): Promise<Res
       headers: { 'content-type': 'application/json', 'x-supabase-api-version': '2024-01-01' },
     })
   if (down) throw new TypeError('Failed to fetch')
-  if (stuck && `${method} ${path}`.startsWith(stuck)) return new Promise(() => {})
-  if (held) await held
+  if (webPage) return new Response('<!DOCTYPE html><title>Blocked</title>', { status: 403 })
+  if (stuck && `${method} ${path}`.startsWith(stuck) && stuckAfter-- <= 0)
+    return new Promise(() => {})
   const token = new Headers(init?.headers).get('authorization')?.split(' ')[1] ?? ''
   const claims = JSON.parse(unb64(token.split('.')[1] ?? '') || '{}') as { session_id?: string }
   const body = JSON.parse(String(init?.body ?? '{}')) as Record<string, string>
@@ -103,8 +129,8 @@ async function server(input: RequestInfo | URL, init?: RequestInit): Promise<Res
       : say(400, { code: 'invalid_credentials', message: 'Invalid login credentials' })
   }
   if (path === 'token') {
-    const old = body.refresh_token?.slice(2)
-    return live.has(old)
+    const [, old, turn] = (body.refresh_token ?? '').split('-')
+    return live.has(old) && Number(turn) === turns.get(old)
       ? say(200, sessionFor(members[live.get(old)!], 3600, old))
       : say(400, { code: 'refresh_token_not_found', message: 'Invalid Refresh Token' })
   }
@@ -184,17 +210,22 @@ function hurry() {
 }
 
 const CHOOSE = 'Choose a new password'
-const SAVED = 'Your new password is saved'
+const SAVED = 'Your password is saved'
 const RUN_OUT = 'This link has run out'
 
 beforeEach(() => {
   members = { ann: { ...ANN }, bo: { ...BO } }
   live = new Map()
+  turns = new Map()
   asked = []
   answer = null
   down = false
+  webPage = false
   stuck = null
+  stuckAfter = 0
   held = null
+  heldOnly = null
+  givenUp = []
   owedWhenAsked = []
   mounted = 0
   localStorage.clear()
@@ -265,11 +296,12 @@ describe('a reset link that works', () => {
 })
 
 describe('the ways round it that were found in review', () => {
-  it('closing the page while it is signing in is not one: it is owed before it is asked', async () => {
-    await (await visit(linkFor(ANN))).says(CHOOSE)
-    /* the browser is signed in by the last of these answers, and not before */
-    expect(owedWhenAsked.length).toBeGreaterThan(0)
-    expect(owedWhenAsked).not.toContain(null)
+  it('closing the page while it is signing in is not one: it is owed before that', async () => {
+    const at = linkFor(ANN)
+    await (await visit(at)).says(CHOOSE)
+    /* asked about first, and then signed in with, which is the last of these and not before */
+    expect(owedWhenAsked).toHaveLength(2)
+    expect(owedWhenAsked[1]).toContain(ANN.id)
   })
 
   it('closing the page while it is signing out is not one', async () => {
@@ -278,6 +310,8 @@ describe('the ways round it that were found in review', () => {
     stuck = 'POST logout'
     p.press('Not now, sign out')
     await p.waitFor(() => expect(asked.some((a) => a.startsWith('POST logout'))).toBe(true))
+    /* and the other tabs are told, or the sign-in ending would look to them like a link run out */
+    expect(localStorage.getItem(OWED)).toContain('leaving')
     stuck = null
     await (await visit('')).says(CHOOSE)
     expect(mounted).toBe(0)
@@ -292,6 +326,21 @@ describe('the ways round it that were found in review', () => {
     expect(mounted).toBe(0)
   })
 
+  it('nor does one closed just as it is signing in, when both are written down', async () => {
+    await (await visit(linkFor(ANN))).says(CHOOSE)
+    const before = owedWhenAsked.length
+    stuck = 'GET user'
+    stuckAfter = 1
+    const p = await visit(linkFor(BO))
+    /* asked about, and then signed in with, which is the one that gets no answer */
+    await p.waitFor(() => expect(localStorage.getItem(OWED)).toContain(BO.id))
+    expect(owedWhenAsked.length).toBe(before + 1)
+    stuck = null
+    const q = await visit('#feed')
+    await q.says(CHOOSE)
+    expect(q.screen.getByText(ANN.email)).toBeTruthy()
+  })
+
   it('nor does going on without waiting for it', async () => {
     await (await visit(linkFor(ANN))).says(CHOOSE)
     hurry()
@@ -300,6 +349,49 @@ describe('the ways round it that were found in review', () => {
     p.fireEvent.click(await p.screen.findByRole('button', { name: 'Go to the site' }))
     await p.says(CHOOSE)
     expect(mounted).toBe(0)
+  })
+
+  it('a link that is never taken is not written down, so a pile of them lets nothing go', async () => {
+    await (await visit(linkFor(ANN))).says(CHOOSE)
+    const was = localStorage.getItem(OWED)
+    for (let i = 0; i < 6; i++) {
+      const at = linkFor(BO)
+      live.delete(`s${made}`)
+      await (await visit(at)).says(CHOOSE)
+    }
+    expect(localStorage.getItem(OWED)).toBe(was)
+  })
+
+  it('nor is one taken that could not be written down, when the sign-in could be kept', async () => {
+    localStorage.setItem(KEY, JSON.stringify(sessionFor(BO)))
+    const was = localStorage.getItem(KEY)
+    const real = localStorage
+    vi.stubGlobal(
+      'localStorage',
+      new Proxy(real, {
+        get(_, k) {
+          if (k !== 'setItem') {
+            const v: unknown = Reflect.get(real, k)
+            return typeof v === 'function' ? v.bind(real) : v
+          }
+          return (key: string, v: string) => {
+            if (key === OWED) throw new DOMException('full', 'QuotaExceededError')
+            real.setItem(key, v)
+          }
+        },
+      }),
+    )
+    const p = await visit(linkFor(ANN))
+    await p.says('Your link could not be checked')
+    expect(real.getItem(KEY)).toBe(was)
+  })
+
+  it('a second Escape or Back does not close it', async () => {
+    const p = await visit(linkFor(ANN))
+    await p.says(CHOOSE)
+    const box = document.querySelector('dialog')!
+    box.close()
+    await p.waitFor(() => expect(box.open).toBe(true))
   })
 
   it('a second link that is no good does not either, and its address is not read again', async () => {
@@ -332,6 +424,152 @@ describe('the ways round it that were found in review', () => {
     p.save('longenough1')
     expect(await p.alert()).toBe('That was not saved. Reload this page and try again.')
     expect([members.ann.password, members.bo.password]).toEqual([ANN.password, BO.password])
+  })
+})
+
+describe('whose password it is', () => {
+  it('is said again when another link is opened in another tab, on an empty form', async () => {
+    const p = await visit(linkFor(ANN))
+    await p.says(CHOOSE)
+    const field = () =>
+      p.screen.getByLabelText<HTMLInputElement>('New password, at least 8 characters')
+    p.fireEvent.change(field(), { target: { value: 'annsnewpass1' } })
+    const s = sessionFor(BO)
+    p.elsewhere(() => {
+      localStorage.setItem(KEY, JSON.stringify(s))
+      localStorage.setItem(
+        OWED,
+        JSON.stringify([
+          { uid: BO.id, sid: sidOf(s) },
+          ...(JSON.parse(localStorage.getItem(OWED)!) as unknown[]),
+        ]),
+      )
+    })
+    await p.waitFor(() => expect(p.screen.getByText(BO.email)).toBeTruthy())
+    expect(p.screen.queryByText(ANN.email)).toBeNull()
+    expect(field().value).toBe('')
+    /* what a password manager files it under */
+    expect(document.querySelector<HTMLInputElement>('[name=username]')!.value).toBe(BO.email)
+    p.save('bosnewpass1')
+    await p.says(SAVED)
+    expect([members.ann.password, members.bo.password]).toEqual([ANN.password, 'bosnewpass1'])
+  })
+
+  it('is the one on the page, even when this tab never heard of the other', async () => {
+    const p = await visit(linkFor(ANN))
+    await p.says(CHOOSE)
+    const s = sessionFor(BO)
+    localStorage.setItem(KEY, JSON.stringify(s))
+    const mine = JSON.parse(localStorage.getItem(OWED)!) as unknown[]
+    localStorage.setItem(OWED, JSON.stringify([{ uid: BO.id, sid: sidOf(s) }, ...mine]))
+    p.save('annsnewpass1')
+    expect(await p.alert()).toBe('That was not saved. Reload this page and try again.')
+    expect([members.ann.password, members.bo.password]).toEqual([ANN.password, BO.password])
+    /* and "Not now" ends nobody else's sign-in: it says who is here instead */
+    p.press('Not now, sign out')
+    await p.waitFor(() => expect(p.screen.getByText(BO.email)).toBeTruthy())
+    expect([...live.keys()]).toContain(sidOf(s))
+  })
+
+  it('a link they went on without signs nobody in when it is answered at last', async () => {
+    hurry()
+    let answerNow = () => {}
+    held = new Promise((ok) => (answerNow = ok))
+    heldOnly = 'GET user'
+    const p = await visit(linkFor(ANN))
+    p.fireEvent.click(await p.screen.findByRole('button', { name: 'Sign in' }))
+    await p.site()
+    await p.act(() => p.auth.signInWithPassword(BO.email, BO.password))
+    answerNow()
+    await p.act(() => new Promise((ok) => setTimeout(ok, 50)))
+    expect(p.covered()).toBe(false)
+    expect(localStorage.getItem(KEY)).toContain(BO.email)
+    expect(localStorage.getItem(OWED)).toBeNull()
+  })
+
+  it('nobody is called signed in when their sign-in turns out to be over', async () => {
+    localStorage.setItem(KEY, JSON.stringify(sessionFor(ANN, -60)))
+    live.clear()
+    const p = await visit(SPENT)
+    await p.says(RUN_OUT)
+    await p.waitFor(() => expect(localStorage.getItem(KEY)).toBeNull())
+    await p.screen.findByRole('button', { name: 'Sign in' })
+    expect(p.screen.queryByText(ANN.email)).toBeNull()
+  })
+
+  it('nor when the link’s own sign-in is over and ending it here gets no answer', async () => {
+    const p = await visit(linkFor(ANN))
+    await p.says(CHOOSE)
+    hurry()
+    live.clear()
+    stuck = 'POST logout'
+    p.save('longenough1')
+    await p.says(RUN_OUT)
+    expect(localStorage.getItem(KEY)).toBeNull()
+    expect(p.screen.queryByText(ANN.email)).toBeNull()
+    expect(p.screen.getByRole('button', { name: 'Sign in' })).toBeTruthy()
+  })
+})
+
+describe('an answer that comes late', () => {
+  /** a save that has been given up on, with its answer still to come */
+  async function gaveUp() {
+    const p = await visit(linkFor(ANN))
+    await p.says(CHOOSE)
+    hurry()
+    let answerNow = () => {}
+    held = new Promise((ok) => (answerNow = ok))
+    heldOnly = 'PUT user'
+    p.save('longenough1')
+    expect(await p.alert()).toMatch(/^No answer/)
+    return { p, answerNow }
+  }
+
+  it('still counts, when it is that the password was saved', async () => {
+    const { p, answerNow } = await gaveUp()
+    answerNow()
+    await p.says(SAVED)
+    expect(members.ann.password).toBe('longenough1')
+    expect(localStorage.getItem(OWED)).toBeNull()
+  })
+
+  it('does not sign anybody in again who has signed out', async () => {
+    const { p, answerNow } = await gaveUp()
+    p.press('Not now, sign out')
+    await p.site()
+    expect(givenUp).toEqual(['PUT user'])
+    answerNow()
+    await p.act(() => new Promise((ok) => setTimeout(ok, 50)))
+    expect(localStorage.getItem(KEY)).toBeNull()
+    expect(window.location.hash).toBe('#signin')
+  })
+
+  it('a sign-out that is never answered gives the form back, and still asks', async () => {
+    const p = await visit(linkFor(ANN))
+    await p.says(CHOOSE)
+    hurry()
+    stuck = 'POST logout'
+    const out = p.screen.getByRole('button', { name: 'Not now, sign out' })
+    p.press('Not now, sign out')
+    /* a browser drops the focus of a button that is switched off, and happy-dom keeps it */
+    out.blur()
+    expect(await p.alert()).toBe('No answer, so you are still signed in. Try again.')
+    expect(document.activeElement).toBe(out)
+    expect(out).toHaveProperty('disabled', false)
+    /* ⚠️ and it is not left down as leaving, or the sign-in ending later would say nothing */
+    expect(localStorage.getItem(OWED)).not.toContain('leaving')
+  })
+
+  it('a password saved in another tab while it waited is not asked for here', async () => {
+    const p = await visit(linkFor(ANN))
+    await p.says(CHOOSE)
+    hurry()
+    stuck = 'POST logout'
+    p.press('Not now, sign out')
+    p.elsewhere(() => localStorage.removeItem(OWED))
+    await p.site()
+    expect(p.covered()).toBe(false)
+    expect(localStorage.getItem(OWED)).toBeNull()
   })
 })
 
@@ -370,6 +608,10 @@ describe('nobody is left stuck or signed out by it', () => {
 
   it('a link an hour old that still works is opened', async () => {
     await (await visit(linkFor(ANN, 'recovery', '?reset=1', -60))).says(CHOOSE)
+    /* ⚠️ renewed once: the server will not renew it twice */
+    expect(asked.filter((a) => a.startsWith('POST token'))).toHaveLength(1)
+    /* and nothing else of the asking is kept */
+    expect(Object.keys(localStorage).sort()).toEqual([OWED, KEY].sort())
   })
 
   it('a save that is never answered gives the form back', async () => {
@@ -436,13 +678,59 @@ describe('what is heard', () => {
     down = true
     p.press('Send a new link')
     expect(await p.alert()).toBe('No answer. Check your connection and try again.')
+    /* ⚠️ back in the field, which was switched off while it waited */
+    expect(document.activeElement).toBe(p.screen.getByLabelText('Email'))
     down = false
+    webPage = true
+    p.press('Send a new link')
+    await p.waitFor(() => expect(asked.filter((a) => a.startsWith('POST recover'))).toHaveLength(2))
+    expect(await p.alert()).toBe('No answer. Check your connection and try again.')
+    webPage = false
     p.press('Send a new link')
     await p.waitFor(() => expect(line.textContent).toContain('on its way'))
+    expect(document.activeElement).toBe(line)
   })
 })
 
 describe('a tab with the site already open', () => {
+  it('has the page over it as a real dialog, and its own keys are not the site’s', async () => {
+    const modal = vi.spyOn(HTMLDialogElement.prototype, 'showModal')
+    const s = sessionFor(ANN)
+    localStorage.setItem(KEY, JSON.stringify(s))
+    const p = await visit('#paint')
+    await p.site()
+    const heard = vi.fn()
+    window.addEventListener('keydown', heard)
+    p.elsewhere(() => owes(ANN, sidOf(s)))
+    await p.says(CHOOSE)
+    expect(modal).toHaveBeenCalled()
+    p.fireEvent.keyDown(p.screen.getByLabelText('The same again'), { key: 'ArrowRight' })
+    window.removeEventListener('keydown', heard)
+    expect(heard).not.toHaveBeenCalled()
+  })
+
+  it('opens again when the sign-out was asked for in another tab, and says nothing ran out', async () => {
+    const s = sessionFor(ANN)
+    localStorage.setItem(KEY, JSON.stringify(s))
+    const p = await visit('#paint')
+    await p.site()
+    p.elsewhere(() => owes(ANN, sidOf(s)))
+    await p.says(CHOOSE)
+    owes(ANN, sidOf(s), { leaving: true })
+    await p.act(() => p.auth.signOut('local'))
+    await p.waitFor(() => expect(p.covered()).toBe(false))
+  })
+
+  it('is asked when the browser brings a page back that it had put away', async () => {
+    const s = sessionFor(ANN)
+    localStorage.setItem(KEY, JSON.stringify(s))
+    const p = await visit('#paint')
+    await p.site()
+    owes(ANN, sidOf(s))
+    p.act(() => void window.dispatchEvent(new Event('pageshow')))
+    await p.says(CHOOSE)
+  })
+
   it('is covered and not cleared, and uncovered when the password is saved', async () => {
     localStorage.setItem(KEY, JSON.stringify(sessionFor(ANN)))
     const p = await visit('#paint')
@@ -451,7 +739,7 @@ describe('a tab with the site already open', () => {
     const s = sessionFor(ANN)
     p.elsewhere(() => {
       localStorage.setItem(KEY, JSON.stringify(s))
-      owes(ANN, s.refresh_token.slice(2))
+      owes(ANN, sidOf(s))
     })
     await p.says(CHOOSE)
     expect(p.screen.queryByText('the site')).toBeTruthy()
@@ -467,7 +755,7 @@ describe('a tab with the site already open', () => {
     localStorage.setItem(KEY, JSON.stringify(s))
     const p = await visit('#paint')
     await p.site()
-    p.elsewhere(() => owes(ANN, s.refresh_token.slice(2)))
+    p.elsewhere(() => owes(ANN, sidOf(s)))
     await p.says(CHOOSE)
     live.clear()
     p.save('longenough1')
@@ -548,6 +836,22 @@ describe('when the server does not answer', () => {
     p.save('longenough1')
     await p.says(SAVED)
   }, 20_000)
+
+  it('and knows it after a reload, or another password tried in between', async () => {
+    const p = await visit(linkFor(ANN))
+    await p.says(CHOOSE)
+    answer = 'nothing'
+    p.save('longenough1')
+    expect(await p.alert()).toMatch(/^No answer/)
+    answer = { status: 422, body: { code: 'weak_password', message: 'Known to be easy to guess.' } }
+    p.save('password1')
+    await p.waitFor(async () => expect(await p.alert()).toBe('Known to be easy to guess.'))
+    answer = null
+    const q = await visit('')
+    await q.says(CHOOSE)
+    q.save('longenough1')
+    await q.says(SAVED)
+  }, 20_000)
 })
 
 describe('when the server says no', () => {
@@ -588,7 +892,7 @@ describe('not now', () => {
     expect(window.location.hash).toBe('#signin')
     expect(localStorage.getItem(KEY)).toBeNull()
     /* their phone stays signed in */
-    expect([...live.keys()]).toContain(other.refresh_token.slice(2))
+    expect([...live.keys()]).toContain(sidOf(other))
     await p.act(() => p.auth.signInWithPassword(ANN.email, ANN.password))
     expect(p.covered()).toBe(false)
     const q = await visit('')
@@ -633,6 +937,14 @@ describe('every other way in is as it was', () => {
       expect(asked).toEqual([])
     },
   )
+
+  it('the ordinary sign-out is still everywhere', async () => {
+    localStorage.setItem(KEY, JSON.stringify(sessionFor(ANN)))
+    const p = await visit('')
+    await p.site()
+    await p.act(() => p.auth.signOut())
+    expect(asked).toContain('POST logout?scope=global')
+  })
 
   it('a build with no sign-in at all opens, even at a reset address', async () => {
     env.on = false
