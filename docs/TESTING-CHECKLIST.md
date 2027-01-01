@@ -266,9 +266,10 @@ So there is no Save button any more.
       and we can drop Formspree entirely or point the ping somewhere else.
 - [ ] In Admin -> Messages, "Mark done" moves one to the Done list. Nothing is ever deleted.
 - [ ] 🔒 **Forgot your password?** on the sign-in page. Put YOUR email in, press it, and follow
-      the link - it should sign you in and land you on Account, where the change-password form
-      already is. ⚠️ I did not test the actual send: firing a reset email is not something to do
-      on someone's behalf without asking.
+      the link - it should open "Choose a new password" and nothing else, with no menu. Reload it:
+      still that page. Save a new password, press "Go to the site", and you land on Feed. Then press
+      the same link in the email again: "This link has run out". ⚠️ I did not test the actual send:
+      firing a reset email is not something to do on someone's behalf without asking.
 - [ ] Press it with the email box empty - it should ask you to fill it in rather than doing
       anything.
 - [ ] 🔒 Note it says the SAME thing whether or not the address has an account. That is

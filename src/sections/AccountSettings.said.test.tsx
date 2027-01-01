@@ -5,11 +5,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 /**
  * What a form on Account says back, and where.
  *
- * ⚠️ THE PASSWORD FORM'S ANSWER WAS DRAWN TEN CARDS AWAY FROM IT. Every form on the bottom half of
- * this page shared one notice, drawn once under the sign-in email form. A reset link moves the
- * password form to the top of the page, so "Passwords do not match." landed off screen, with
- * nothing changed near the button that was pressed — and nothing was a live region, so none of it
- * was read out either (the 22 Dec 2026 audit).
+ * ⚠️ THE PASSWORD FORM'S ANSWER WAS DRAWN AWAY FROM IT. Every form on the bottom half of this page
+ * shared one notice, drawn once under the sign-in email form, with nothing changed near the button
+ * that was pressed — and nothing was a live region, so none of it was read out either (the
+ * 22 Dec 2026 audit). A reset link is not this page's business: that is auth/ResetGate.tsx.
  *
  * So each case asks two things of an answer: that it is INSIDE the form that was submitted, and
  * that it has the role a screen reader announces.
@@ -34,8 +33,6 @@ const fake = {
   }),
 }
 
-/** how the page was opened: from a reset link, or by somebody who came to change a setting */
-let fromResetLink = true
 const { updateUserEmail, updateUserPassword } = vi.hoisted(() => ({
   updateUserEmail: vi.fn(),
   updateUserPassword: vi.fn(),
@@ -49,7 +46,6 @@ vi.mock('../dev/previewMember', () => ({
 }))
 vi.mock('../finance/env', () => ({ hasFinanceSupabaseEnv: () => true }))
 vi.mock('../finance/auth', () => ({
-  cameFromPasswordReset: () => fromResetLink,
   getSessionUser: () => Promise.resolve({ id: 'u1', email: 'ada@example.test' }),
   onAuthStateChange: () => ({ data: { subscription: { unsubscribe: () => {} } } }),
   peekPersistedUserId: () => 'u1',
@@ -89,7 +85,6 @@ const type = (label: string, value: string) =>
   fireEvent.change(screen.getByLabelText(label), { target: { value } })
 
 beforeEach(() => {
-  fromResetLink = true
   updateUserEmail.mockReset()
   updateUserEmail.mockResolvedValue({ id: 'u1' })
   updateUserPassword.mockReset()
@@ -98,8 +93,8 @@ beforeEach(() => {
 })
 afterEach(cleanup)
 
-describe('setting a new password from a reset link', () => {
-  const form = () => formOf(screen.getByRole('heading', { name: 'Set a new password' }))
+describe('changing your password', () => {
+  const form = () => formOf(screen.getByRole('heading', { name: 'Password' }))
   async function submit(first: string, second: string) {
     type('New password', first)
     type('Confirm new password', second)
@@ -111,7 +106,7 @@ describe('setting a new password from a reset link', () => {
     await page()
     await submit('abcdefgh', 'abcdefgx')
     expect(form().getByRole('alert').textContent).toBe('Passwords do not match.')
-    /* said once, there — not also in the card ten cards down */
+    /* said once, there — not also in the shared notice */
     expect(screen.getAllByText('Passwords do not match.')).toHaveLength(1)
     expect(updateUserPassword).not.toHaveBeenCalled()
   })
@@ -168,8 +163,7 @@ describe('setting a new password from a reset link', () => {
     expect(form().getByRole('status').textContent).toBe('Password updated.')
   })
 
-  /* ⚠️ THE OTHER HALF: the email form is still at the bottom on this arrival, so its answer must
-     not be carried up into the password form at the top — that is the same fault, mirrored. */
+  /* ⚠️ THE OTHER HALF: the email form's answer must not turn up in the password form. */
   it('leaves the sign-in email form’s answer beside that form, as an alert', async () => {
     updateUserEmail.mockRejectedValue(new Error('Email rate limit exceeded'))
     await page()
@@ -194,19 +188,6 @@ describe('setting a new password from a reset link', () => {
     expect(said.getAttribute('role')).toBe('status')
     /* the password form's own line is there and has nothing to say about this */
     expect(form().getByRole('status').textContent).toBe('')
-  })
-})
-
-describe('changing your password the ordinary way', () => {
-  it('says what went wrong inside the password form, as an alert', async () => {
-    fromResetLink = false
-    await page()
-    type('New password', 'abcdefgh')
-    type('Confirm new password', 'abcdefgx')
-    fireEvent.click(screen.getByRole('button', { name: 'Update password' }))
-    await settle()
-    const form = formOf(screen.getByRole('heading', { name: 'Password' }))
-    expect(form.getByRole('alert').textContent).toBe('Passwords do not match.')
   })
 })
 

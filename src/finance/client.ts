@@ -1,4 +1,5 @@
-import { createClient, type SupabaseClient } from '@supabase/supabase-js'
+import { createClient, type Session, type SupabaseClient } from '@supabase/supabase-js'
+import { ARRIVED } from '../auth/reset'
 import { getFinanceEnv, hasFinanceSupabaseEnv } from './env'
 
 let _supabase: SupabaseClient | null = null
@@ -19,7 +20,11 @@ export function getSupabaseClient(): SupabaseClient {
       // For an app/dashboard, keep sessions across refresh so the JWT is present.
       persistSession: true,
       autoRefreshToken: true,
-      detectSessionInUrl: true,
+      /* ⚠️ EXCEPT A PASSWORD-RESET LINK, WHICH THE GATE OPENS (auth/ResetGate.tsx). The library empties
+         the address as it signs the person in, and the browser reports that a moment later as a step
+         somebody took. App had chosen the page with the password form by then, and the late
+         report put it back: from 14 Sept to the end of Dec 2026 no reset link ever got there. */
+      detectSessionInUrl: !ARRIVED,
     },
     global: {
       // every PostgREST call passes through here — see noteRefusal below
@@ -108,6 +113,70 @@ function noteRefusal(url: string): void {
 export function isSessionDefinitelyDead(error: unknown): boolean {
   if (!error) return false
   return (error as { name?: unknown }).name !== 'AuthRetryableFetchError'
+}
+
+/** refusals that mean "not now": too slow, two at once, too many */
+const NOT_NOW = new Set([408, 409, 429])
+
+/**
+ * Nothing that amounts to a no: nobody answered, or the server fell over, or had too much to do, or
+ * the browser could not keep the answer. What was asked may have been done and may not.
+ *
+ * ⚠️ IT ASKS FOR A CLEAR REFUSAL, NOT FOR A KNOWN KIND OF FAILURE. A page of HTML from something in
+ * front of the server, and storage that is full, are errors nobody here has a name for, and both
+ * were taken for the server saying no.
+ */
+export function wasNotAnswered(error: unknown): boolean {
+  if (!error) return false
+  const status = (error as { status?: number }).status ?? 0
+  return !(status >= 400 && status < 500) || NOT_NOW.has(status)
+}
+
+let passing = 0
+
+/**
+ * One that keeps nothing and tells no other tab, for asking about a sign-in before taking it.
+ */
+export function makePassingClient(): SupabaseClient {
+  const { supabaseUrl, supabaseAnonKey } = getFinanceEnv()
+  return createClient(supabaseUrl, supabaseAnonKey, {
+    auth: {
+      persistSession: false,
+      autoRefreshToken: false,
+      detectSessionInUrl: false,
+      /* a name each, or the library warns that two of them share one */
+      storageKey: `passing-${++passing}`,
+    },
+  })
+}
+
+/**
+ * One that acts for a sign-in and can never change it: for a save whose answer must not be able to
+ * say who is signed in here. `signal` gives the save up. Dispose of it when it is done with.
+ *
+ * ⚠️ IT IS TOLD THE SIGN-IN HAS AN HOUR LEFT, WHATEVER THE CLOCK SAYS, so that it never renews it. Each
+ * renewal uses the last one up, and one made here is known to nobody else. With the clock an hour
+ * fast every sign-in looks out of date: two were renewed here, and the site's own was then refused.
+ */
+export function makeActingClient(held: Session | null, signal: AbortSignal): SupabaseClient {
+  const { supabaseUrl, supabaseAnonKey } = getFinanceEnv()
+  const storageKey = `passing-${++passing}`
+  const kept =
+    held && JSON.stringify({ ...held, expires_at: Math.floor(Date.now() / 1000) + 60 * 60 })
+  return createClient(supabaseUrl, supabaseAnonKey, {
+    auth: {
+      persistSession: true,
+      storage: {
+        getItem: (key) => (key === storageKey ? kept : null),
+        setItem: () => {},
+        removeItem: () => {},
+      },
+      autoRefreshToken: false,
+      detectSessionInUrl: false,
+      storageKey,
+    },
+    global: { fetch: (input, init) => fetch(input, { ...init, signal }) },
+  })
 }
 
 /**

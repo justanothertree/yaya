@@ -1,6 +1,15 @@
 import type { Session, Subscription, User } from '@supabase/supabase-js'
 import { VAPID_PUBLIC_KEY } from '../notify/vapid'
-import { getSupabaseClient, getSupabaseClientOrNull, isSessionDefinitelyDead } from './client'
+import { answered } from '../auth/answered'
+import { sameWho, whoIn, type ResetLink, type Who } from '../auth/resetLink'
+import {
+  getSupabaseClient,
+  getSupabaseClientOrNull,
+  isSessionDefinitelyDead,
+  makeActingClient,
+  makePassingClient,
+  wasNotAnswered,
+} from './client'
 
 /**
  * Session helpers.
@@ -44,6 +53,11 @@ export async function readLiveSession(): Promise<{ user: User | null; dead: bool
  *  even initializes. A stale value only mispaints for a beat: RLS still guards every
  *  byte, and the auth listener corrects the UI. */
 export function peekPersistedUserId(): string | null {
+  return peekPersistedSession()?.uid ?? null
+}
+
+/** The same peek, with which of their sign-ins it is and the address it was made with. */
+export function peekPersistedSession(): (Who & { email: string | null }) | null {
   try {
     for (let i = 0; i < localStorage.length; i++) {
       const k = localStorage.key(i)
@@ -51,13 +65,19 @@ export function peekPersistedUserId(): string | null {
       const raw = localStorage.getItem(k)
       if (!raw) continue
       const s = JSON.parse(raw) as {
-        user?: { id?: string }
+        user?: { id?: string; email?: string }
+        access_token?: string
         expires_at?: number
         refresh_token?: string
       }
       if (!s.user?.id) continue
       // usable if still valid or refreshable
-      if ((s.expires_at ?? 0) * 1000 > Date.now() || s.refresh_token) return s.user.id
+      if ((s.expires_at ?? 0) * 1000 > Date.now() || s.refresh_token)
+        return {
+          uid: s.user.id,
+          sid: whoIn(s.access_token ?? '')?.sid ?? null,
+          email: s.user.email ?? null,
+        }
     }
   } catch {
     /* ignore */
@@ -99,7 +119,8 @@ export async function signInWithPassword(email: string, password: string): Promi
   if (error) throw error
 }
 
-export async function signOut(): Promise<void> {
+/** Everywhere this member is signed in, unless told only here. */
+export async function signOut(scope: 'global' | 'local' = 'global'): Promise<void> {
   const sb = getSupabaseClient()
   /* ⚠️ THIS BROWSER'S PHONE ALERTS GO FIRST, WHILE THE TOKEN STILL WORKS. Signing out does not
      unsubscribe anything by itself, so the alerts — with whatever a message said in them — went on
@@ -119,7 +140,7 @@ export async function signOut(): Promise<void> {
       /* a chunk that would not load must not stop anybody signing out */
     }
   }
-  const { error } = await sb.auth.signOut()
+  const { error } = await sb.auth.signOut({ scope })
   if (error) throw error
 }
 
@@ -140,27 +161,67 @@ export async function updateUserPassword(password: string): Promise<User> {
 }
 
 /**
- * The mark a reset link lands with — see sendPasswordReset for why it is a QUERY and not a hash.
+ * Save the password a reset link owes, for that sign-in and no other. False when this browser is
+ * signed in as somebody else by now, and then nothing was sent.
  *
- * ⚠️ READ AT IMPORT, because App takes it out of the address bar as soon as it has acted on it,
- * and SignIn is lazy — by the time that chunk arrives the URL is already clean. Both read this
- * constant instead of the URL, so they cannot disagree about how the page was opened.
+ * ⚠️ NOT updateUserPassword, WHICH THE SITE'S OWN CLIENT SENDS. That one puts its session back when
+ * the answer comes, however late: somebody who gave up waiting and signed out was signed in again.
+ * It also saves for whoever is signed in as it goes, and this page has said whose it is.
  */
-const LANDED_FROM_RESET =
-  typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('reset') === '1'
-
-/** Was this page opened from a password-reset email? */
-export function cameFromPasswordReset(): boolean {
-  return LANDED_FROM_RESET
+export async function saveOwedPassword(
+  who: Who,
+  password: string,
+  signal: AbortSignal,
+): Promise<boolean> {
+  /* renews one that is nearly out of date, where everything else here can use it */
+  const { data, error } = await getSupabaseClient().auth.getSession()
+  if (error) throw error
+  const held = data.session
+  if (held && !sameWho(whoIn(held.access_token), who)) return false
+  const { auth } = makeActingClient(held, signal)
+  try {
+    const saved = await auth.updateUser({ password })
+    if (saved.error) throw saved.error
+    return true
+  } finally {
+    void auth.dispose()
+  }
 }
 
-/** Take `?reset=1` out of the address bar once it has been acted on, so a refresh is an ordinary load. */
-export function forgetResetMark(): void {
-  if (typeof window === 'undefined') return
-  const url = new URL(window.location.href)
-  if (!url.searchParams.has('reset')) return
-  url.searchParams.delete('reset')
-  window.history.replaceState(window.history.state, '', url.toString())
+/** what the link came to, kept because asking may have used the link up */
+let good: Session | null = null
+
+/**
+ * Sign in with what a reset email left in the address.
+ *
+ * `unanswered` is the one worth trying again. `spent` is the server saying no. `before` is asked once
+ * the link is known to be good, right before the browser is signed in with it, and can still refuse.
+ *
+ * ⚠️ ASKED ON A CLIENT OF ITS OWN FIRST. Given a sign-in the server will not have, the library throws
+ * away the one this browser already holds, so an old link opened again signed somebody out of a
+ * perfectly good one.
+ */
+export async function openResetLink(
+  link: ResetLink,
+  before: () => boolean,
+): Promise<'in' | 'spent' | 'unanswered'> {
+  try {
+    if (!good) {
+      const { data, error } = await makePassingClient().auth.setSession({
+        access_token: link.access,
+        refresh_token: link.refresh,
+      })
+      if (!data.session) return wasNotAnswered(error) ? 'unanswered' : 'spent'
+      good = data.session
+    }
+    if (!before()) return 'unanswered'
+    const { data, error } = await answered(getSupabaseClient().auth.setSession(good))
+    if (data.session) return 'in'
+    return wasNotAnswered(error) ? 'unanswered' : 'spent'
+  } catch {
+    /* the library gives a refusal back; what it throws is something else going wrong */
+    return 'unanswered'
+  }
 }
 
 /**
@@ -189,7 +250,10 @@ export async function sendPasswordReset(email: string): Promise<void> {
   const redirectTo = `${window.location.origin}${window.location.pathname}?reset=1`
   const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo })
   // Rate limiting and genuinely broken configuration are worth surfacing; "no such user" is not,
-  // and Supabase does not report it here anyway.
+  // and Supabase does not report it here anyway. With no answer at all the library's own words are
+  // `{}`, "Failed to fetch", or what JSON.parse says about a page of HTML.
+  if (error && (!error.status || !isSessionDefinitelyDead(error)))
+    throw new Error('No answer. Check your connection and try again.')
   if (error) throw error
 }
 
