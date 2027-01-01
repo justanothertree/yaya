@@ -20,7 +20,7 @@ name: db backup
 # to anything — green, with a notice. ADDING THEM IS THE APPROVAL. Adding only some of them is
 # a red run, every week, until it is finished.
 #
-# What this does NOT replace: Supabase's own backups. This is a second copy in a second place.
+# Supabase keeps no backups on the Free plan, so once this is on, it is the only copy there is.
 # What it does not carry is listed in the doc:
 #   docs/2026-11-21-database-backup-and-restore.md
 
@@ -74,7 +74,7 @@ jobs:
 
       # ⚠️ THE CLIENT MAJOR MUST MATCH. Supabase is on Postgres 17, and the image ships a newer
       # client than that; the script calls /usr/lib/postgresql/17/bin by path, never the wrapper.
-      - name: Install the Postgres 17 client and age
+      - name: Install the Postgres 17 client
         if: steps.gate.outputs.ready == 'yes'
         run: |
           sudo install -d /usr/share/postgresql-common/pgdg
@@ -84,8 +84,13 @@ jobs:
             https://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" \
             | sudo tee /etc/apt/sources.list.d/pgdg.list > /dev/null
           sudo apt-get update -qq
-          sudo apt-get install -y -qq postgresql-client-17 age
+          sudo apt-get install -y -qq postgresql-client-17
           /usr/lib/postgresql/17/bin/pg_dump --version
+
+      # a pinned, checksum-verified release: Ubuntu's own age cannot read post-quantum keys
+      - name: Install age
+        if: steps.gate.outputs.ready == 'yes'
+        run: bash scripts/db-backup/install-age.sh "$RUNNER_TEMP/age-install"
 
       # ⚠️ THE CONNECTION IS libpq's ENVIRONMENT, NEVER A URI. The password cannot turn up in `ps`
       # or in a parse error quoting a string it could not read, and the certificate is checked
@@ -204,7 +209,7 @@ jobs:
             exit 1
           fi
       - uses: actions/checkout@v7
-      - name: Install the Postgres 17 client and age
+      - name: Install the Postgres 17 client
         run: |
           sudo install -d /usr/share/postgresql-common/pgdg
           sudo curl -fsSL -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc \
@@ -213,7 +218,12 @@ jobs:
             https://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" \
             | sudo tee /etc/apt/sources.list.d/pgdg.list > /dev/null
           sudo apt-get update -qq
-          sudo apt-get install -y -qq postgresql-client-17 age
+          sudo apt-get install -y -qq postgresql-client-17
+
+      # a pinned, checksum-verified release: Ubuntu's own age cannot read post-quantum keys
+      - name: Install age
+        run: bash scripts/db-backup/install-age.sh "$RUNNER_TEMP/age-install"
+
       - name: Back up, restore and check a database holding member data, then break it on purpose
         run: bash scripts/restore-test.sh
         env:

@@ -25,6 +25,7 @@
 # seal, the target, every step of the restore, every kind of thing verify compares, the moved-
 # table skip, and the public log's silence.
 #
+# It needs age 1.4 or later (scripts/db-backup/install-age.sh pins the one CI uses).
 # Run it against two throwaway Postgres 17 servers (CI starts them as service containers):
 #   SOURCE_PORT=55441 TARGET_PORT=55442 PGPASSWORD=postgres bash scripts/restore-test.sh
 set -euo pipefail
@@ -192,9 +193,26 @@ as_backup postgres env DB_BACKUP_PUBLIC_LOG=1 bash "$BK" dump "$WORK/public-bund
   fail "the dump with a public log failed"
 }
 
+# ⚠️ THE KEY age-keygen MAKES WITH NO FLAGS, which is what the walkthrough tells Evan to run. When
+# age 1.4 changed that default to a post-quantum key, the old shape check refused it while this
+# test, on Ubuntu's older age, stayed green. So the kind is asserted, here and in the ciphertext.
 age-keygen -o "$WORK/throwaway.key" 2>/dev/null
 RECIPIENT="$(age-keygen -y "$WORK/throwaway.key")"
+[[ "$RECIPIENT" == age1pq1* ]] || {
+  echo "!!! age-keygen $(age-keygen --version) did not make a post-quantum key by default; this test needs age 1.4 or later" >&2
+  exit 1
+}
 bash "$BK" seal "$WORK/bundle" "$RECIPIENT" "$WORK/yaya-db.tar.age"
+# the second header line names the scheme the file was really sealed with
+stanza() { sed -n '2s/^-> \([^ ]*\).*/\1/p;2q' "$1"; }
+[ "$(stanza "$WORK/yaya-db.tar.age")" = mlkem768x25519 ] || fail "the bundle was not sealed with age's post-quantum scheme"
+# the classic kind is still accepted, so it gets a round trip of its own
+age-keygen -pq=false -o "$WORK/classic.key" 2>/dev/null
+CLASSIC="$(age-keygen -y "$WORK/classic.key")"
+bash "$BK" seal "$WORK/bundle" "$CLASSIC" "$WORK/classic.tar.age" 2>/dev/null
+[ "$(stanza "$WORK/classic.tar.age")" = X25519 ] || fail "the classic key did not seal with X25519"
+bash "$BK" open "$WORK/classic.tar.age" "$WORK/classic.key" "$WORK/classic-opened" 2>/dev/null
+diff -r "$WORK/bundle" "$WORK/classic-opened" >/dev/null || fail "the bundle sealed to a classic key did not come back the same"
 bash "$BK" open "$WORK/yaya-db.tar.age" "$WORK/throwaway.key" "$WORK/opened"
 diff -r "$WORK/bundle" "$WORK/opened" >/dev/null || fail "the bundle that came out of the ciphertext is not the one that went in"
 DB_BACKUP_PUBLIC_LOG=1 bash "$BK" seal "$WORK/public-bundle" "$RECIPIENT" "$WORK/public.tar.age" >>"$WORK/public-dump.log" 2>&1 ||
@@ -253,12 +271,20 @@ KEYFILE="$(cat "$WORK/throwaway.key")"
 gate >/dev/null && grep -q '^ready=no$' "$WORK/gate.out" || fail "the gate did not stand down quietly with nothing set"
 : >"$WORK/gate.out"
 gate "${good[@]}" >/dev/null && grep -q '^ready=yes$' "$WORK/gate.out" || fail "the gate refused a complete, well-formed setup"
+: >"$WORK/gate.out"
+gate "${good[@]:0:3}" "DB_BACKUP_AGE_RECIPIENT=$CLASSIC" "${good[@]:4}" >/dev/null && grep -q '^ready=yes$' "$WORK/gate.out" ||
+  fail "the gate refused a classic recipient"
 refused "the gate, half configured" 'Missing: DB_BACKUP_PGPASSWORD' -- gate "${good[@]:0:2}" "${good[@]:3}"
 refused "the gate, given a private key" 'PRIVATE key' -- gate "${good[@]:0:3}" "DB_BACKUP_AGE_RECIPIENT=$SECRET" "${good[@]:4}"
 grep -qF "$SECRET" "$WORK/fault.log" && fail "the gate printed the private key it refused"
 refused "the gate, given the whole key file" 'PRIVATE key' -- gate "${good[@]:0:3}" "DB_BACKUP_AGE_RECIPIENT=$KEYFILE" "${good[@]:4}"
 grep -qF "$SECRET" "$WORK/fault.log" && fail "the gate printed the key file it refused"
 refused "the gate, given a malformed recipient" 'not an age public key' -- gate "${good[@]:0:3}" DB_BACKUP_AGE_RECIPIENT=age1short "${good[@]:4}"
+# a 1959-character key is easy to cut short or wrap when it is copied
+CUT="${RECIPIENT%?}"
+WRAPPED="${RECIPIENT:0:80}"$'\n'"${RECIPIENT:81}"
+refused "the gate, given a post-quantum recipient one character short" 'not an age public key' -- gate "${good[@]:0:3}" "DB_BACKUP_AGE_RECIPIENT=$CUT" "${good[@]:4}"
+refused "the gate, given a post-quantum recipient with a line break in it" 'not an age public key' -- gate "${good[@]:0:3}" "DB_BACKUP_AGE_RECIPIENT=$WRAPPED" "${good[@]:4}"
 refused "the gate, given the direct IPv6-only host" 'IPv6-only' -- gate DB_BACKUP_PGHOST=db.abcdefghijklmnopqrst.supabase.co "${good[@]:1}"
 refused "the gate, given a host that is not Supabase's pooler" 'not a Supabase pooler host' -- gate DB_BACKUP_PGHOST=db.example.com "${good[@]:1}"
 refused "the gate, given a pooler user with no project ref" 'project_ref' -- gate "${good[0]}" DB_BACKUP_PGUSER=yaya_backup "${good[@]:2}"
@@ -274,6 +300,12 @@ refused "a private key where the recipient belongs" 'PRIVATE key' -- bash "$BK" 
 grep -qF "$SECRET" "$WORK/fault.log" && fail "the private key was printed while it was refused"
 refused "the whole key file where the recipient belongs" 'PRIVATE key' -- bash "$BK" seal "$WORK/bundle" "$KEYFILE" "$WORK/never.age"
 grep -qF "$SECRET" "$WORK/fault.log" && fail "the key file was printed while it was refused"
+refused "a post-quantum recipient one character short" 'not an age public key' -- bash "$BK" seal "$WORK/bundle" "$CUT" "$WORK/never.age"
+refused "a post-quantum recipient with a line break in it" 'not an age public key' -- bash "$BK" seal "$WORK/bundle" "$WRAPPED" "$WORK/never.age"
+# the right shape with the wrong checksum: only age can tell, and it must leave nothing behind
+last=q
+[ "${RECIPIENT: -1}" != q ] || last=p
+refused "a post-quantum recipient with a bad checksum" 'encrypting the bundle failed' -- bash "$BK" seal "$WORK/bundle" "$CUT$last" "$WORK/never.age"
 mkdir -p "$WORK/half-bundle" && cp "$WORK/bundle/yaya.dump" "$WORK/half-bundle/"
 refused "half a bundle presented for sealing" 'is not a whole bundle' -- bash "$BK" seal "$WORK/half-bundle" "$RECIPIENT" "$WORK/never.age"
 [ ! -e "$WORK/never.age" ] || fail "a refused seal left a file behind for an upload step to find"

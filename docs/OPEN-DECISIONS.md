@@ -4829,8 +4829,9 @@ members.
 
 ## 50. The weekly database backup, brought up to date (24 Dec 2026)
 
-On `chore/db-backup-weekly`, draft #439. It was 618 commits behind main and is merged up to it
-now. Nothing in it was changed then. It is still off, and still a draft.
+On `chore/db-backup-weekly`, #439. It was 618 commits behind main and was merged up to it here.
+**It merged on 27 Dec 2026, and it is still off:** #649 (1 Jan 2027) let it take the kind of key age
+makes now, and the key, the database role, the environment and its secrets are still to be made.
 
 One thing was added on 27 Dec, before merging it: a restored account with an email now comes back
 confirmed, with its email identity and its dates, so its owner can get in once they have set a new
@@ -7263,7 +7264,8 @@ Defaults taken, each easy to change:
   titles, which would make one film of two that share a name.
 - **101d. The public page and the demo are left alone.** They count the rows already, but every kind in
   every circuit, so somebody signed out can be shown a bigger number than a member is. The other
-  choice is movies only there too, which is two more functions to change.
+  choice is movies only there too, which is two more functions to change. That is drafted in §108,
+  and not applied.
 - **101e. A rating with only a vibe or a note counts.** It does for the Critic achievement. The Ratings
   room's own Rated numbers leave those out, so the two can differ by a few. The other choice is one
   more line in the draft, `and r.score is not null`.
@@ -7271,6 +7273,7 @@ Defaults taken, each easy to change:
 **Parked:**
 
 - With one film the card says "1 movies rated". It always has. One line in `src/sections/Profile.tsx`.
+  ✅ Done in §108.
 - Your own profile, left open beside Ratings on the canvas, keeps the old number on the card until it
   is opened again. A saved rating asks for the achievements again (§94), and not for this.
 
@@ -7659,3 +7662,41 @@ the relay closed it. The run on one machine does, and so does a test now.
 Paint perspective shifting (Evan, 1 Jan 2027): use Paint's in-between drawing motion to shift viewpoint,
 e.g. walking round a corner or riding a train, with keyframes from two angles and parallax so near layers
 move faster than far ones. Idea only; a concept mockup comes first.
+
+---
+
+## 108. The public Movies card counts films: a draft, not applied (1 Jan 2027)
+
+The signed-in Movies card counts films again (`kind = 'movie'`, on circuits the two of you share).
+That SQL is live as `movies_card_counts_ratings` (version 20270101044038), recorded in §101.
+
+**What is still wrong.** `get_public_profile` and `get_demo_profile` count every `circuit_ratings`
+row of every kind. Production holds 536 ratings: 505 films and 31 of other kinds. The one page a
+stranger can open is `evan`, which is also the demo: 105 ratings, 83 of them films. A stranger is
+shown the larger number beside the words "movies rated". And with one film the card said "1 movies
+rated".
+
+**What this does.** Two functions, one subquery each: join `circuit_movies` and keep
+`kind = 'movie'`. A stranger shares no circuit, so the signed-in "shared circuits" clause is not
+copied here; the signed-out card already says "movies rated" rather than "in your shared
+circuits". A rating with no score still counts, and the same film on two boards still counts
+twice, as for a member. The page's own words ship without the SQL: one film is "1 movie rated", and
+a member who opens the demo is not told its count is "in your shared circuits".
+
+It is `docs/2027-01-01-public-and-demo-movies-are-films.DRAFT.sql`, with its way back beside it.
+It refuses to run if production's functions are not the ones it was written from (read 1 Jan
+2027; the 4 Nov dump holds the same text). It adds no grant and no row policy, and run a second time
+it refuses and changes nothing. **The site's numbers stay as they are until you say yes to the SQL.**
+
+Defaults taken, each easy to change:
+
+- **108a. Films only**, matching the signed-in card and §101a. The other choice is every kind.
+- **108b. Every film that person has rated, on every board.** A stranger shares no circuit. The
+  other choice is only films on boards they are still in, which would drop a film rated and then
+  left; the published page currently has none of those.
+- **108c. The member function is left alone.** It already counts films (§101).
+
+**Checked here:** the grammar, on the rendered Profile page, and the live signed-out cards for
+`#profile?u=evan` and `#profile?demo=1`. Production still answers 105 beside "movies rated" on
+both, which is today's every-kind count. **Not checked:** those cards after this draft, which
+needs the SQL applied — then a stranger should be shown 83 films.

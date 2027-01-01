@@ -110,6 +110,20 @@ empty_dir() {
 # variable is printed in a step's log header and a secret is masked, which is why all five
 # inputs are secrets, even the public ones — and why a private key pasted where the public one
 # belongs is refused by name, without being repeated.
+# ⚠️ TWO KINDS OF KEY. Since age 1.4 (1 Dec 2026) age-keygen makes a post-quantum hybrid key by
+# default: "age1pq1" and 1952 more characters, which is the kind to use, because these artifacts
+# are public and can be kept by anyone. The classic X25519 kind, "age1" and 58 more, is still
+# accepted so that a key made before then keeps working. The length is compared apart from the
+# pattern so that it does not lean on a regex engine's limit for {n}.
+# This checks shape only; age checks the key's own checksum when it seals.
+is_recipient() {
+  case "$1" in
+    age1pq1*) [ "${#1}" = 1959 ] && [[ "$1" =~ ^age1pq1[02-9ac-hj-np-z]+$ ]] ;;
+    *) [[ "$1" =~ ^age1[02-9ac-hj-np-z]{58}$ ]] ;;
+  esac
+}
+RECIPIENT_SHAPE='not an age public key (age1pq1 and 1952 more characters, or a classic age1 and 58 more)'
+
 gate() {
   local names=(DB_BACKUP_PGHOST DB_BACKUP_PGUSER DB_BACKUP_PGPASSWORD DB_BACKUP_AGE_RECIPIENT DB_BACKUP_CA_CERT)
   local have=() missing=() name
@@ -140,7 +154,7 @@ gate() {
   local bad=()
   case "$DB_BACKUP_AGE_RECIPIENT" in
     *AGE-SECRET-KEY-*)
-      echo "::error title=That is a PRIVATE key::DB_BACKUP_AGE_RECIPIENT holds an age private key. It belongs offline: delete the secret, generate a new key pair, and keep only the public half (age1…) here."
+      echo "::error title=That is a PRIVATE key::DB_BACKUP_AGE_RECIPIENT holds an age private key. It belongs offline: delete the secret, generate a new key pair, and keep only the public half (age1pq1…) here."
       return 1
       ;;
   esac
@@ -149,7 +163,7 @@ gate() {
     [ "$name" = DB_BACKUP_CA_CERT ] && continue
     [[ "${!name}" =~ ^[[:space:]]|[[:space:]]$ ]] && bad+=("$name has surrounding whitespace, probably from a paste")
   done
-  [[ "$DB_BACKUP_AGE_RECIPIENT" =~ ^age1[02-9ac-hj-np-z]{58}$ ]] || bad+=("DB_BACKUP_AGE_RECIPIENT is not an age public key (age1 and 58 more characters)")
+  is_recipient "$DB_BACKUP_AGE_RECIPIENT" || bad+=("DB_BACKUP_AGE_RECIPIENT is $RECIPIENT_SHAPE")
   # ⚠️ THE DIRECT HOST IS IPv6-ONLY and GitHub's runners have no IPv6, so it fails to connect —
   # the Session pooler (port 5432) is the one that works from here.
   case "$DB_BACKUP_PGHOST" in
@@ -290,7 +304,7 @@ check_ciphertext() {
 seal() {
   local dir="${1:?seal DIR RECIPIENT OUT}" recipient="${2:?seal DIR RECIPIENT OUT}" out="${3:?seal DIR RECIPIENT OUT}"
   case "$recipient" in *AGE-SECRET-KEY-*) die "that is an age PRIVATE key, not a recipient; it is not repeated here" ;; esac
-  [[ "$recipient" =~ ^age1[02-9ac-hj-np-z]{58}$ ]] || die "the recipient is not an age public key (age1 and 58 more characters)"
+  is_recipient "$recipient" || die "the recipient is $RECIPIENT_SHAPE"
   local f
   for f in yaya.dump auth-users.tsv manifest.tsv extras.tsv moved.txt; do
     [ -f "$dir/$f" ] || die "$dir has no $f, so it is not a whole bundle"
