@@ -1,7 +1,10 @@
--- ⏸ DRAFT, NOT APPLIED. 30 Dec 2026. Applying it to production needs Evan's yes: it replaces a
--- function every profile page reads (OPEN-DECISIONS §101; it was parked in §94). CI loads it into its
--- throwaway database and asks it there (supabase/tests/movies-card-counts-ratings.sql, run by
--- db-guards.yml), with its rollback (docs/2026-12-30-movies-card-counts-ratings.ROLLBACK.sql).
+-- ✅ APPLIED to production 31 Dec 2026 as migration `movies_card_counts_ratings`, version
+-- 20270101044038: md5(statements[1]) = 8d53279ac831ff1850cf9cf43a91fe7c, this file's body. The record is
+-- supabase/migrations/20270101044038_movies_card_counts_ratings.sql, and db guards runs that one,
+-- with the rollback, against supabase/tests/movies-card-counts-ratings.sql.
+--
+-- (as drafted, 30 Dec 2026, OPEN-DECISIONS §101; it was parked in §94. It replaces a function every
+-- profile page reads.)
 --
 -- ⚠️ THE 🎬 MOVIES CARD HAS BEEN MISSING FROM EVERY MEMBER'S PAGE SINCE 3 NOV 2026, their own
 -- included. `get_member_profile` counts `circuit_movies.ratings`, the map each review carried from

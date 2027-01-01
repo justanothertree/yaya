@@ -6713,7 +6713,7 @@ Five things you noted about Ratings, on `fix/ratings-polish`.
 
 **The profile.** The line under your own page said "no ratings yet" to everybody signed in, however
 much they had rated. The number it read (`movies_rated`, from `get_member_profile`) is counted from
-an old map of scores that was emptied on 3 Nov 2026, so it is 0 for every member. The page already
+an old map of scores that was emptied on 3 Nov 2026, so it was 0 for every member. The page already
 gets a right count from another read, for the Critic achievement, and the line goes by that now. On
 the canvas your own profile, left open beside Ratings, also asks again when you save a rating. If that
 does not get through, the page stays as it was.
@@ -6767,8 +6767,8 @@ Defaults taken, each easy to change:
 - **94i. A pool's settings close without a word when the pool goes.** The other choice is a line
   saying the pool was deleted, or is not shared with you now.
 
-**Parked, because it needs SQL.** `get_member_profile` should count rows in `circuit_ratings`. Until
-it does, the 🎬 Movies card ("12 movies rated in your shared circuits") is missing from every
+**Parked, because it needs SQL. ✅ Done in §101, 31 Dec 2026.** `get_member_profile` should count rows
+in `circuit_ratings`. Until it does, the 🎬 Movies card ("12 movies rated in your shared circuits") is missing from every
 member's page, their own included. One way, where the old count is now:
 
 ```sql
@@ -7218,24 +7218,29 @@ Lab's toys (`src/gpu/*Demo.tsx`, `morphExport.ts`). Each can call `saveFile` ins
 
 ---
 
-## 101. The Movies card counts ratings again: a draft, not applied (30 Dec 2026)
+## 101. The Movies card counts ratings again: applied (30 to 31 Dec 2026)
 
-The 🎬 Movies card ("12 movies rated in your shared circuits") has been missing from every member's
-page since 3 Nov 2026, their own included. §94 parked it, because it needs SQL. The SQL is written
-now. **The site does the same as before until you say yes to it.**
+The 🎬 Movies card ("12 movies rated in your shared circuits") was missing from every member's page
+from 3 Nov 2026, their own included. §94 parked it, because it needed SQL. **It was applied to
+production on 31 Dec 2026 at 11:40 PM EST, with your yes that day,** as `movies_card_counts_ratings`
+(version 20270101044038).
 
 **What was wrong.** `get_member_profile` counted the old map of scores that each review used to carry.
-The map was emptied on 3 Nov, so the answer has been 0 for everybody, and the page draws no card for 0.
+The map was emptied on 3 Nov, so the answer was 0 for everybody, and the page draws no card for 0.
 
-**What the draft does.** It counts the rows in `circuit_ratings`, where ratings are kept. That is the
+**What it does now.** It counts the rows in `circuit_ratings`, where ratings are kept. That is the
 one statement that changes. Nobody is told of a rating they could not already open, except a suspended
 member, who would see the number as they see the circuits' names today. A page whose Activity setting
 keeps you out still says nothing. The card comes back with no change to the site.
 
-It is `docs/2026-12-30-movies-card-counts-ratings.DRAFT.sql`, with its way back beside it. It refuses
-to run if production's function is not the one it was written from. The first query at the top of it
-(Check A) reads that and changes nothing, so it comes first. On every pull request CI asks today's
-function, which must fail, then the draft, then nine wrong versions of it, then the way back.
+The draft is `docs/applied/2026-12-30-movies-card-counts-ratings.DRAFT.sql`, and the way back is
+`docs/2026-12-30-movies-card-counts-ratings.ROLLBACK.sql`. On every pull request CI asks the function
+as it was, which must fail, then the migration, then nine wrong versions of it, then the way back.
+
+**Read in production, before and after.** Before, the function was the text the draft was written from,
+to the character. After, it is the text CI gets. Who may call it, its owner, the 103 row policies and
+the 536 ratings are as they were. Nobody was simulated there. Counted with a SELECT just after, six
+members have films to show on their own page.
 
 Defaults taken, each easy to change:
 
@@ -7263,6 +7268,4 @@ Defaults taken, each easy to change:
 - Your own profile, left open beside Ratings on the canvas, keeps the old number on the card until it
   is opened again. A saved rating asks for the achievements again (§94), and not for this.
 
-**Not checked:** production's copy of the function, which nobody has read for this. CI's own database:
-the draft, its test, the way back and that CI step were run here on a small Postgres 17 built from the
-repository's schema. The card on a live page, which needs the draft applied.
+**Not checked:** the card on a live page, which needs somebody signed in.
