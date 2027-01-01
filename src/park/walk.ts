@@ -152,8 +152,8 @@ export type Mark = {
   /** where it sits, in world units across the whole park */
   at: Spot
   /**
-   * How big it is: a RADIUS, in screen-heights — for a stamp, half the WIDTH of its picture
-   * (see placesOf in mapDoc.ts, the one place a saved width becomes this).
+   * How big it is: a RADIUS, in screen-heights — for a stamp, the circle inside the box it is
+   * drawn in (see placesOf in mapDoc.ts, the one place a saved width becomes this).
    *
    * ⚠️ NOT ONLY A PICTURE'S SIZE, WHICH IS WHAT THIS USED TO SAY. The drawing reads it, and so
    * does markAt in world.ts, which is how the park knows which place you are standing at, and
@@ -161,13 +161,6 @@ export type Mark = {
    * of those is the fight — a landmark still decides nothing.
    */
   size: number
-  /**
-   * Half its HEIGHT, in the same screen-heights, when that is not the same as half its width.
-   *
-   * ⚠️ ONLY A STAMP CARRIES ONE, AND LEFT OFF MEANS ROUND. A picture has a shape of its own; the
-   * park's five mounds and an old map's named layers do not, and are as tall as they are wide.
-   */
-  half?: number
   /**
    * ⚠️ `flat` IS FOR DRAWN MAPS. The built-in park has four kinds and uses all of them;
    * a map somebody drew can name a layer anything, and a place whose name matches none of the

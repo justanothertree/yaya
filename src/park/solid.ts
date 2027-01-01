@@ -156,40 +156,9 @@ function wallAt(s: Spot, walls: Wall[]): Wall | null {
  * point, a boss stamped or called, somebody joining a fight) asks clearOf first. What is left
  * is a map that is paint from edge to edge, and a wall that arrives over somebody already
  * standing there.
- *
- * ⚠️ A STEP AT A TIME, AND NO STEP LONGER THAN HALF THE THINNEST WALL. Only where a step ends is
- * asked about, so one that is longer than that can end past the middle of a wall, whose nearest edge
- * is then the far one, or clean on the other side. A roll is up to 14 pixels a frame at sixty frames
- * a second, and a stamped fence can be 7 pixels tall: it went through on a fast machine, and through
- * one of 44 on a slow one.
  */
 export function slideAround(from: Spot, to: Spot, walls: Wall[]): Spot {
   if (!walls.length) return to
-  const steps = Math.ceil(Math.max(Math.abs(to.x - from.x), Math.abs(to.y - from.y)) / STEP)
-  const dx = (to.x - from.x) / steps
-  const dy = (to.y - from.y) / steps
-  let at = from
-  let turned = false
-  for (let i = 1; i < steps; i++) {
-    const next = { x: at.x + dx, y: at.y + dy }
-    const got = pushedOut(at, next, walls)
-    if (got !== next) turned = true
-    at = got
-  }
-  /* the last one is to where it was asked to go, and not to the sum of the steps, unless a wall has
-     had a say in it */
-  return pushedOut(at, turned ? { x: at.x + dx, y: at.y + dy } : to, walls)
-}
-
-/**
- * The longest step slideAround takes: 3 pixels down the map and 4.8 across. The thinnest stamp there
- * can be is 6.8 tall: half a creature wide, shrunk by the map maker's scatter, and five times as wide
- * as it is tall, which is the most readDrawing keeps. Across, the same one is 34.
- */
-const STEP = 0.001
-
-/** One step of it, which is the whole rule above for a move too short to miss a wall. */
-function pushedOut(from: Spot, to: Spot, walls: Wall[]): Spot {
   let hit = wallAt(to, walls)
   if (!hit) return to
   /* already in one: let the step through, so the way out is to walk — see above */
@@ -237,85 +206,6 @@ export function carried<T extends Spot>(from: Spot, to: T, walls: Wall[]): T {
   if (to.x === from.x && to.y === from.y) return to
   const at = slideAround(from, to, walls)
   return at === to ? to : { ...to, x: at.x, y: at.y }
-}
-
-/**
- * How close to a house you have to be to be leaning on it: 9.6 pixels across and 12 down.
- *
- * ⚠️ MORE THAN A SKIN AND LESS THAN A STEP BACK. A wall leaves you a SKIN off it, 7.2 pixels across and
- * 4.5 down. Any further out than this is the street: a strip a creature deep took people through a door
- * they were walking past, and a map that starts you at the foot of its house started you on the door,
- * which does not open until you have been off it.
- */
-const LEAN: Spot = { x: 0.002, y: 0.004 }
-
-/** Is this spot inside a box, or no more than this far outside it? */
-const reaches = (w: Wall, s: Spot, x: number, y: number): boolean =>
-  s.x > w.x0 - x && s.x < w.x1 + x && s.y > w.y0 - y && s.y < w.y1 + y
-
-/**
- * Is it solid all the way from a door to the picture somebody is leaning on?
- *
- * ⚠️ THE ONE IN FRONT IS NOT ALWAYS THE ONE THE DOOR IS IN. A hedge is stamps in rows, and the nearest
- * row is what stops you. Pictures that touch are one thing to walk up to, and touching is a gap that
- * nobody can stand in: a wall keeps you a SKIN off it, so between two of them that is two.
- */
-function oneThing(door: Spot, leant: Wall, solids: Wall[]): boolean {
-  const dx = Math.min(Math.max(door.x, leant.x0), leant.x1) - door.x
-  const dy = Math.min(Math.max(door.y, leant.y0), leant.y1) - door.y
-  const steps = Math.ceil(Math.max(Math.abs(dx), Math.abs(dy)) / STEP)
-  for (let i = 0; i <= steps; i++) {
-    const along = steps ? i / steps : 0
-    const here = { x: door.x + dx * along, y: door.y + dy * along }
-    if (!solids.some((w) => reaches(w, here, SKIN, SKIN))) return false
-  }
-  return true
-}
-
-/**
- * Which door somebody standing here is at, if they are at one: the nearest, when it is more than one.
- *
- * ⚠️ A DOOR DRAWN ON THE FRONT OF A HOUSE IS INSIDE THE HOUSE. A solid picture keeps you out at its
- * edge, so its middle is somewhere nobody can get to. That was hidden while a stamp's wall was five
- * eighths as tall as its picture was wide: you walked in over the foot of the house and up to the door.
- * So it is opened from its own ring, as any door is, and by leaning on the house level with it.
- *
- * ⚠️ ON EACH SIDE NEAR ENOUGH TO IT, rather than the nearest one: a door near the foot of a narrow tower
- * is nearer to its sides, and the foot is where anybody would try it.
- *
- * ⚠️ AND NEAR ENOUGH, FROM THE FOOT OR THE TOP, GROWS WITH THE HOUSE. The middle of a drawn door is a
- * fifth of the way up however big the house is stamped, and the biggest is twenty-four creatures wide.
- *
- * @param solids the stamped pictures you cannot walk through, and not the painted zones: a zone is many
- *   boxes touching, so the side of the one a door is in may be nowhere near the edge of the paint
- * @param near how far in from any side a door may always be and open from there, across and down
- */
-export function doorAt<D extends { at: Spot; wide: number }>(
-  s: Spot,
-  doors: D[],
-  solids: Wall[],
-  near: Spot,
-): D | null {
-  const far = (d: D) => Math.hypot(d.at.x - s.x, d.at.y - s.y)
-  const leant = solids.filter((w) => reaches(w, s, LEAN.x, LEAN.y))
-  const leaning = ({ at, wide }: D): boolean =>
-    leant.some((w) => {
-      const deep = Math.max(near.y, (w.y1 - w.y0) / 3)
-      const under = Math.abs(s.x - at.x) < wide / 2
-      const level = Math.abs(s.y - at.y) < wide / 2
-      const within = (depth: number, most: number) => depth >= 0 && depth <= most
-      return (
-        ((under && s.y <= w.y0 && within(at.y - w.y0, deep)) ||
-          (under && s.y >= w.y1 && within(w.y1 - at.y, deep)) ||
-          (level && s.x <= w.x0 && within(at.x - w.x0, near.x)) ||
-          (level && s.x >= w.x1 && within(w.x1 - at.x, near.x))) &&
-        oneThing(at, w, solids)
-      )
-    })
-  let on: D | null = null
-  for (const d of doors)
-    if ((far(d) < d.wide / 2 || leaning(d)) && (!on || far(d) < far(on))) on = d
-  return on
 }
 
 /** the most spots clearOf will try before it settles for the best it has found */
