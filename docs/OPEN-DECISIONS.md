@@ -1713,6 +1713,8 @@ code; the file references are to main at cd06a2a.
 signing in; a typed `#home` still opens the portfolio. Evan's answers of 11 Dec on what the PR
 asked are in §33. What follows is the state it was asked against.
 
+(30 Dec 2026: signing in from a park or scrap link goes back to that link instead. See §98.)
+
 **Already built.** An empty or unknown hash resolves to Home for everybody (`sectionOf`,
 `src/nav/places.ts:297-305`), signing in sends you to Home (`src/App.tsx:1343-1345`), and the PWA's
 `start_url` is `/`. Home is the public portfolio (`EvanCook`); being signed in adds exactly one tile
@@ -4911,17 +4913,17 @@ branches.test.ts reads those sentences back out of the draft.
 **4D, the Tree of Life** (`src/chronicle/TreeOfLife.tsx`, `TreeCanopy.tsx`, `TreeInspector.tsx`,
 `TreeComposer.tsx`, `TreeTerms.tsx`). A fifth half of the Chronicle room, `Tree`, drawn from 4C.
 
-| #   | What                           | State                                                                                                                                                                                                                                                                                                                                  |
-| --- | ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 69l | Where the tree is offered      | **Default taken:** the development build only (`TREE_OPEN` in `treeLink.ts`), until 4A and 4B are applied. In production the half is not offered, `#chronicle?view=tree` opens the room as before, and none of the tree's components or its RPC names are in the bundle (grepped). Making it live is that one line, after the applies. |
-| 69m | What the composer's pills make | **Default taken, Evan's to rename:** Note is a note on today; Day is a goal for today; Goal is a goal with no date; Routine is a routine with no steps yet. All start Only me, so planting one in a branch never asks.                                                                                                                 |
-| 69n | What the Root Bed holds        | **Default taken:** everything live and unfiled: day notes from the last 400 days (the most the server reads at once), open goals, routines, and activities that are not archived. Activities the site writes for time on a page are left out.                                                                                          |
-| 69o | The picture and the keyboard   | **Default taken:** the canopy answers a click but takes no focus; the list of branches beside it is the control, with the same facts in words. Seasons are colour only, and said in words in the list for a screen reader.                                                                                                             |
+| #   | What                           | State                                                                                                                                                                                                                                                                                                                                                                                      |
+| --- | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 69l | Where the tree is offered      | **Everywhere since 30 Dec 2026 (72b).** Until then, the default taken: the development build only (`TREE_OPEN` in `treeLink.ts`), until 4A and 4B are applied. In production the half is not offered, `#chronicle?view=tree` opens the room as before, and none of the tree's components or its RPC names are in the bundle (grepped). Making it live is that one line, after the applies. |
+| 69m | What the composer's pills make | **Default taken, Evan's to rename:** Note is a note on today; Day is a goal for today; Goal is a goal with no date; Routine is a routine with no steps yet. All start Only me, so planting one in a branch never asks.                                                                                                                                                                     |
+| 69n | What the Root Bed holds        | **Default taken:** everything live and unfiled: day notes from the last 400 days (the most the server reads at once), open goals, routines, and activities that are not archived. Activities the site writes for time on a page are left out.                                                                                                                                              |
+| 69o | The picture and the keyboard   | **Default taken:** the canopy answers a click but takes no focus; the list of branches beside it is the control, with the same facts in words. Seasons are colour only, and said in words in the list for a screen reader.                                                                                                                                                                 |
 
 **4E, a copy carries the tree, and the Root Bed is sorted in a batch**
 (`docs/applied/2026-12-22-chronicle-branches-travel.DRAFT.sql`, applied 22 Dec 2026 after 4A). ⬇ Save a copy
-and ⬆ Put one back learn about branches; the Root Bed's triage is in the Tree room, which is still
-development-only.
+and ⬆ Put one back learn about branches; the Root Bed's triage is in the Tree room, which was
+development-only until 30 Dec 2026 (72b).
 
 | #   | What                                 | State                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | --- | ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -5008,7 +5010,7 @@ merged or deployed in writing it. Production was read (catalogue and four counts
 | #   | What                                   | State                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | --- | -------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 72a | How the six PRs merge                  | **Answered by Evan, 27 Dec 2026: all at once, through #598** (`chronicle/release-candidate`, which carries these six and Wave 2). As it was asked: #578's branch contains #564, #568, #571, #574 and #576 and merges into `main` cleanly, so merging #578 alone lands all six in one deploy and GitHub marks the rest merged. One at a time in the order #564, #568, #571, #574, #576, #578 is six deploys of the same end state. Neither changes what members see: `TREE_OPEN` keeps the tree out of the production bundle.                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| 72b | Turning the tree on                    | **Parked, its own yes.** One line (`TREE_OPEN` in `treeLink.ts`), in its own PR after everything else is merged, so that turning it off again is one revert and needs no SQL. A signed-in walk in production is Evan's: the tree needs a session.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| 72b | Turning the tree on                    | **Answered by Evan, 30 Dec 2026: yes, on.** One line (`TREE_OPEN` in `treeLink.ts`), in its own PR after everything else was merged, so that turning it off again is one revert and needs no SQL. A signed-in walk in production is Evan's: the tree needs a session.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | 72c | The two rollback orders no guard keeps | **Documented and measured, not enforced.** 4A's rollback refuses while 4B's switch exists. Nothing refuses 4A's rollback while 4E is on (a restore then fails for members), and nothing refuses the move fix's rollback while the writers are on, which is the one that can show a private branch's contents: the rehearsal measures 1 branch left open inside a private one that way and 0 with the fix. A guard in each of those two ROLLBACK files would enforce it (the move fix's would refuse while `chronicle_branch_move` exists). Not added here: the four files are the ones db guards already proves byte for byte, and changing them is a decision.                                                                                                                                                                                                                                                                                                   |
 | 72d | Putting a part back after a rollback   | **Default taken:** a new migration with a new timestamp carrying the same SQL, with its own line in `applied.md5`. The rollback files leave `schema_migrations` alone, so the old rows stay as the record of what ran. The rehearsal shows all four go back on over members' rows and come out byte for byte the same.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | 72e | The data-changing halves               | **Never on a general yes.** 4B's PART 2 closes every open branch; 4A's PART 2 unfiles everything and deletes every branch, which widens what friends see and cannot be undone. Neither is rehearsed. Each needs its own yes with the file's counts read first.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
@@ -5022,7 +5024,7 @@ The art direction is `VISUAL-SPEC-V2.md` in `G:\My Drive\AI Agents\Gemini\tree-o
 (the request named `tree-of-life-v2\`, which does not exist; the study folder holds the file). The
 branch is `chronicle/tree-v2-art`, cut from `chronicle/release-candidate` (#598) at 1b36df48.
 Nothing was applied, merged or deployed, and `main` and the six older drafts were not touched. The
-tree is still development only: `TREE_OPEN` is unchanged and a production build has 0 chunks with
+tree was still development only then: `TREE_OPEN` was unchanged and a production build has 0 chunks with
 the tree in it. Stills are in `docs/2026-12-24-tree-v2-art/`.
 
 | #   | What                                                  | State                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
@@ -6511,9 +6513,11 @@ Defaults taken, each easy to change:
   window. It says to reload and leaves it to you.
 - **91g. After signing in you still land on Feed** (30a), so somebody who followed a friend's link is
   told to sign in and then open it again. Should signing in go back to the link instead?
+  (✅ Answered 30 Dec 2026: yes. See §98.)
 - **91h. "Couldn't load your minions" has no "Make a minion" button either.** The account keeps one
   minion of each name and the newest one wins, so somebody who made a new Rex there would replace the
-  Rex the page could not see. "← Minions" above it still leads to making one.
+  Rex the page could not see. "← Minions" above it still leads to making one. Fixed 30 Dec 2026: the
+  new one becomes "Rex 2" (section 97), so the button would be safe now.
 
 **Not checked:** two real accounts meeting in a scrap or a park by this road, a real phone, and
 Firefox or Safari. The signed-in half was driven with a pretend account in the browser, not a real
@@ -6526,7 +6530,7 @@ one.
   the name is taken. The same goes for songs, pictures and looks. The site sends whatever is kept
   after sign-in by its name, including over things it never read (`watchLibrary` in
   `src/library/cloud.ts`). It is older than this work, and it is the one here that can lose
-  something, so it is worth its own piece of work.
+  something, so it is worth its own piece of work. **Fixed 30 Dec 2026 (section 97).**
 - **The second account to sign in on one page load gets nothing from its library until a reload**
   (`startedSync` in `src/App.tsx`, which says why it is not a one-line change). These three games
   now say so. The other rooms do not.
@@ -6959,6 +6963,7 @@ Defaults taken, each easy to change:
   day, so an old page would find everything it asks for and nobody would see any of this. That is a
   change to the deploy itself (`.github/workflows/deploy.yml`; a build's files are about 6 MB), so it is
   Evan's to decide.
+  ✅ **Built 30 Dec 2026, §99.** What is above still answers for a page more than a day old.
 - `singer-vibe.html`, the unlisted page, can still come up blank in the same way.
 - The Tree of Life (switched off in production) and the visualiser's window are fetched without a
   second try. Both are in folders this change was told to leave alone.
@@ -6966,6 +6971,250 @@ Defaults taken, each easy to change:
 **Not checked:** a real iPhone, a real deploy, or anybody signed in or in a call. The call has a test
 that reads the rule, and was not driven. It also helps only from the deploy after the one that brings
 it, since the page somebody already has does not have these lines in it.
+
+---
+
+## 97. Saving never replaces something on your account that this browser has not read (30 Dec 2026)
+
+On `fix/never-over-an-unread-copy`. This is the bug from §91: a member's saved things did not load, they
+saved a minion called Rex, and the Rex on their account was gone. It was the same for songs, loops,
+pictures and looks. The account keeps one thing for each name, writes over it when asked, and does not
+say that it did.
+
+Now the site reads what the account has under a name before it sends anything over it:
+
+- Nothing there, or something that came from this browser: it is sent, as before.
+- The same thing there already: nothing is sent, unless you changed the capitals in its name.
+- Anything else: the account's is left alone, and the new one becomes "Rex 2", here and there. A note
+  says so, over whatever room is open (or once full screen is closed), until "Got it" is pressed.
+- No answer: nothing is sent. It is asked again, on the same schedule as any save that did not land.
+
+A failed load is only the loudest way this happened. The same check covers one item that could not be
+read, something still waiting from an earlier visit, a thing made or changed on another device, a
+save made while the page is still loading, and members taking turns in one browser, even while the
+first one's things are still being sent. It covers deletes too: deleting your Rex here does not delete a
+different Rex there. Park records are one row for everything, so the two are merged and the better of
+each is kept.
+
+Four smaller losses went with it:
+
+- A change made while the page was still loading your library was never sent: an edit stayed in this
+  browser only, and a deleted thing came back. It is written down at once now.
+- With two tabs open, one could wipe the list of what the other had not sent yet.
+- Clearing the site's data with a tab open deleted your saved looks from your account.
+- When somebody else signed in while the page was still loading, what they changed in that time was not
+  sent to anybody's account.
+
+Defaults taken, each easy to change:
+
+- **97a. It takes a new name rather than asking.** You offered either. The answer can come a minute after
+  the save, in another room, so there is often nobody in front of the question. Nothing is lost by
+  keeping both.
+- **97b. The account's own Rex arrives on the next load, not at once.** If it came in straight away, an
+  open Visualiser with "Rex" still in its name box could be saved over it.
+- **97c. An older copy no longer wins.** If a picture was changed on your phone and then changed here from
+  an older copy, you get "Dawn" and "Dawn 2". Before, the last one saved replaced the other. A minion
+  that becomes "Rex 2" starts with no park wins, so any extra parts it had earned are asleep. The other
+  Rex keeps them. Deleting an older copy here does not delete the newer one either: it comes back here,
+  and the note says it will.
+- **97d. A drawing and the minion made from it are renamed together**, even if only one name was taken
+  and the other was saved long before. The Minions page finds one from the other by name. They have to be
+  the same picture, or to have been before one of them was changed: a drawing that only shares the name
+  is left alone. The old name goes from the account only once the new one has been taken, so a full
+  library never ends up with neither.
+- **97e. A minion cannot be renamed to a name another one here has.** It becomes "Rex 2". Two of one name
+  were one on the account, so only one of them was ever kept there.
+- **97f. Every save and delete reads what has its name first.** That is one more request for each, so two
+  more for Save minion. The most each thing can be is 128 kB, and a drawing is usually a few. Taking a
+  new name asks two or three more, or seven when the other half of a drawing and its minion was on the
+  account already. The first time you sign in on a browser full of things made signed out, that is two
+  requests for each instead of one, in the background.
+- **97g. The note is said once.** If the tab is closed before it is read, the new name stays and nothing
+  says why.
+- **97h. Something left waiting by the version before this one is treated as unknown.** Once, after this
+  goes live, that can mean one extra copy, or one deleted thing coming back.
+
+**Left as they are:**
+
+- **There is a moment between the reading and the saving**, and another device could save in it. Only the
+  account can close that, by comparing as it writes. Shared maps already do that. It needs a change to
+  the database.
+- **Something changed signed out, or in the first moments before the page knows who you are, stays only in
+  this browser** until it is next changed. Then it goes over the account's if that is the one it was
+  changed from. It goes up as "Rex 2" if not, or if this browser was full, or if somebody else has signed
+  in here since. Nothing says so before that. If an earlier change to it was still waiting to be sent, it
+  goes up as "Rex 2" on the next load. Something deleted then comes back.
+- **Two tabs still share one list in this browser**, and the last one to save writes all of it, so a thing
+  saved in the other can go from here. It is on the account by then and comes back on the next load,
+  unless that tab was offline, was closed at that very moment, or was still asking for a new name. An
+  older copy can come back here in the same way, and changing that one can replace the newer one, as it
+  does today. Until it is loaded again, a tab gives a new name only to what it has changed itself since
+  the other one saved.
+- **Members who share a browser still share one list in it**, so what one of them keeps goes to the next
+  one's account when they sign in. That is how it was. One picture can end up there twice, as "Rex" and
+  "Rex 2".
+- After the site's data is cleared in an open tab, a look saved under its old name replaces the account's.
+- Two songs of one name are still one on the account. A look that is renamed is out of date in an open
+  Visualiser until the page is opened again. A song that is renamed keeps its old name in the open
+  Instrument, for exports and for your profile, until it is opened from the list again. All three are in
+  Instrument's files.
+- A scrap starts again if a minion is saved, renamed or arrives from your account while it is on. It did
+  before this. A rename does not make the park start again, or end a wave on a map you drew.
+- Two minions that already share a name both get new ones, and the note names only the first.
+- Two older faults, found while checking this: the boss picked in the park changes if a minion is saved or
+  arrives, or a drawing is renamed, while you walk, and a drawing or minion on a profile block cannot be taken off the block once
+  it has been deleted or renamed here.
+- "Couldn't load your minions" still has no "Make a minion" button (91h). It would be safe now.
+
+**Not checked:** a real account whose library fails to load, and two real devices. It was driven in a
+browser with a pretend account that answers the way the real one does.
+
+---
+
+## 98. Signing in from a park or scrap link goes back to it (30 Dec 2026)
+
+You asked for this. It answers 91g, and it overrides 30a for those two kinds of link and no others.
+Numbered 98: 97 is another branch of the same night.
+
+**What it was.** A friend's park or scrap needs an account, and signing in always landed on Feed. So
+the page told people to sign in and then open the link again, and they had to go and find it.
+
+**What it is now.** Signing in goes back to the link, with the friend's park or the scrap's code still
+in it. It does so from the top bar, the ⚙, the phone's bar, and the Sign in inside the park, a scrap
+or "Make a minion first", which now says "Sign in and you'll come back here". A wrong password or a
+reload of the sign-in page does not lose it. Go to another room first and it is Feed, as before.
+
+The link rides in the sign-in page's own address, `#signin?then=…`, the way it already does on the
+way to the minion maker (91d), so nothing is stored. An address can be written by anybody, so only one
+that opens the park or a scrap on this site is followed. Any other is Feed.
+
+Defaults taken, each easy to change:
+
+- **98a. Only the park and a scrap.** Snake rooms, the playground, Lab matches and circuit invites
+  still land on Feed. The other choice, for Snake and the playground, is a word each in `RETURNS` in
+  `src/nav/places.ts`. The Lab and the Circuit would need more.
+- **98b. A park or scrap link with nobody's name or code in it counts too**, such as the one Save
+  minion gives you to the park. The other choice is a friend's link only.
+- **98c. It goes by the address.** Open the park with its button in Minions and the address does not
+  change, so signing in is still Feed. Leave a friend's park by "← Minions" and the address is still
+  theirs, so signing in goes back to it. On the canvas the top bar's Sign in goes by the window you
+  pressed last, and the one inside the Games window by the link it was opened with. The other choice
+  is for those buttons to write the address, which changes what Back does in Games.
+- **98d. The first Back afterwards seems to do nothing.** The link is in the history twice, once in
+  place of the sign-in page. The other choice is to leave the sign-in page there, and it would send
+  you forward again every time.
+- **98e. Joining from an invitation and a password reset are as they were.** An invitation's last page
+  offers Home and Chat. Neither page knows about the link, so the other choice means keeping it
+  somewhere between them.
+
+**Parked:**
+
+- A bug report sent from the sign-in page names the address, so it can now hold a friend's username or
+  a scrap's code. One sent from the link itself always has.
+- With a park already open in the Games window on the canvas, a second friend's link is not taken up, and
+  so signing in from it comes back to the park that was open (§91).
+- **A password-reset link ends on Feed, not on Account.** Found while checking this, and older than it.
+  You are signed in and nothing asks for a new password. `landReset` in `src/App.tsx` sets the room, and
+  a late change of the address then puts Feed back. Seen here with a stand-in for the server, every
+  time. It wants a fix of its own.
+
+**Not checked:** a real account, a real phone, the live site, and a sign-in while a Snake room is
+going in the same Games window. Signing in was tried on this machine with a made-up account and a
+stand-in for the server, at 1280 and 390 wide, in Chrome, Firefox and Safari's engine. The canvas, the
+⚙, the reload and the wrong password were tried in Chrome only.
+
+---
+
+## 99. A build's files stay up for a day after the next one replaces it (30 Dec 2026)
+
+You asked for the last build's files to be kept for a day, so an old page finds what it asks for, and
+for the size and the clearing up to be explained. It is the cure parked in §96.
+
+**What was wrong.** A deploy replaced everything, and most files change name every time, because the
+commit is written into the site's first script. Of 101 files named by one live build, the next had 42.
+A page already open got a 404 for the rest.
+
+**What it does now.** Each deploy publishes a list of its files, `build-files.json`. The next one reads
+that list off the live site, copies over the files it does not have itself, and publishes both. Only
+files with a hash in the name are kept, never a page or the service worker, and a file of the new build
+is never written over. Each copy is checked against the list, so half a file is not published. The
+step is `scripts/keep-old-files.mjs`, between the build and the upload in
+`.github/workflows/deploy.yml`.
+
+**It cannot stop a deploy.** If anything goes wrong it warns, and the site goes out without the old
+files, as before. It stops asking after a minute, after ten files that do not come, or at once if
+GitHub says it is being asked too much, and keeps what had arrived by then.
+
+**How big it gets.** One build is about 6 MB. Each deploy in the last day adds about 5 MB: about 11 MB
+after one, 105 MB after twenty. The old files are held to 200 MB, and past that the oldest go first.
+That is about 40 deploys. The busiest 24 hours so far had 58 (22 Nov), and on a day like that the oldest
+pages lose their files early and load themselves again (§96). GitHub allows a site 1 GB. Each run's own
+page on GitHub says what it kept and how much it weighs.
+
+**How it gets cleaned up.**
+
+- The day starts when a file is replaced, not when it was built. A build that was up for a week is still
+  kept for a day after the next one.
+- Nothing runs on a timer. A file goes at the first deploy that comes a day or more after it was
+  replaced. So after a quiet week the old ones are still there, and they all go at the next deploy.
+- To clear them at once: on GitHub, Actions, "Deploy to GitHub Pages", Run workflow, and tick "Take the
+  old files off the site now, not after a day". It is a whole deploy, so about eight minutes, and up to twelve.
+
+**The first deploy with this keeps nothing**, because the live site has no list yet. It warns, and says
+that is expected. The one after it is the first that helps anybody.
+
+Defaults taken, each easy to change:
+
+- **99a. An old page goes on running the old code for up to a day**, or longer if nothing is deployed
+  after that. It used to be told "The site updated while you were here" when it opened a room that had
+  gone. Now the room opens, as it was. So a fix reaches a tab that is already open later than it did,
+  and a database function the old code calls has to go on answering it for that long. The other choice
+  is a shorter time: `DAY` in the script.
+- **99b. The live site is the only record of what to keep.** The other choices are GitHub's cache or a
+  saved copy of the last run. Either can hold a build that was cancelled and never went out, or have
+  expired by the time it is wanted.
+- **99c. 200 MB.** 300 MB would cover a day of 58 deploys, and 100 MB would mean a quicker upload on any
+  busy day. Nobody knows yet how long GitHub takes to publish a site that size, and it gives up after ten
+  minutes, so this starts in the middle.
+- **99d. A build that should not have gone out stays up for its day too**, for anybody who has a file's
+  address. That is what the tick box is for. A key that went out with one should be changed anyway.
+
+**Left as they are:**
+
+- `CLAUDE.md` says the address of an old first script answers 404 after the next deploy. For a day now
+  it answers with the old code. To check that a deploy landed, start from the live page, as it says.
+- If the live site cannot be read on one deploy, everything kept until then goes, and those pages load
+  themselves again (§96).
+- Running only the deploy job of an older run again puts that older site back, and the newer build's
+  files are gone with it. Run the whole workflow again instead.
+
+**Not checked:** the workflow on GitHub itself. It was tried with four real builds against a pretend
+site on this machine: inside the day every file of every older page came back the same, up to 213 in
+about two seconds, and past it they were gone. GitHub keeps a copy of each file for ten minutes, but it
+dropped the old ones the moment a deploy landed (watched on 30 Dec), so the list read is the last one
+published. Not known: how many files GitHub hands out before it says to slow down, and how long it takes
+to publish a site near 200 MB (6 MB takes 9 seconds, and the limit is ten minutes).
+
+---
+
+## 100. A saved file waits a minute for you (30 Dec 2026)
+
+On `fix/download-link-stays`. A picture, GIF or shot file saved from Paint was let go of after one
+second. An iPhone asks "Do you want to download…?" first and reads the file when you answer, so
+anybody slower than that got nothing. It is held for a minute now, and the link is on the page while
+it is pressed, which some browsers need.
+
+- **100a. The account's backup file goes the same way** — default taken. It had the same second, and it
+  is the one file nobody wants to find missing. Both use one helper now, `src/lib/saveFile.ts`.
+- **100b. Up to a minute of files is kept in memory.** Pressing Save ten times on a big GIF holds ten
+  of them until each one's minute is up. The other choice is a shorter hold, and a slower thumb gets
+  nothing.
+
+**The same second is in other rooms**, left for whoever owns them: Chronicle's copy
+(`src/chronicle/YourCopy.tsx`), the Instrument's MIDI file (`src/instrument/ExportSong.tsx`) and the
+Lab's toys (`src/gpu/*Demo.tsx`, `morphExport.ts`). Each can call `saveFile` instead.
+
+**Not checked:** a real iPhone. What is tested is a browser that reads the file half a minute later.
 
 ---
 

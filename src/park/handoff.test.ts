@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { arrivalAt, exploreNext } from './handoff'
+import { noteRenamed } from '../library/renamed'
 import { gameFromHash, MINIONS_AT, parkAsked, parkWith } from '../nav/places'
 
 /**
@@ -36,6 +37,21 @@ describe('what the gate chooses for a door', () => {
   /* newest first, as "Who to take" lists them */
   const pets = [{ name: 'Pebble' }, { name: 'Rex' }, { name: 'Moss' }]
   const maps = [{ name: 'Hollow' }, { name: 'Meadow' }]
+
+  /* ⚠️ Paint's door is made as the minion is saved, and the account can have another of that name */
+  it('finds one the sync has given another name since the door was made', () => {
+    expect(arrivalAt('#games?play=park&walk=Clover', pets, maps).pick).toBeNull()
+    noteRenamed([{ kind: 'art', from: 'Clover', to: 'Pebble' }])
+    expect(arrivalAt('#games?play=park&walk=Clover', pets, maps).pick).toBeNull()
+    noteRenamed([{ kind: 'pet', from: 'Clover', to: 'Moss', drawingStays: true }])
+    expect(arrivalAt('#games?play=park&walk=Clover', pets, maps).pick).toBe(2)
+    /* a second Clover in one visit, and the door is the second one's */
+    noteRenamed([{ kind: 'pet', from: 'Clover', to: 'Rex', drawingStays: true }])
+    expect(arrivalAt('#games?play=park&walk=Clover', pets, maps).pick).toBe(1)
+    /* one that is here by that name is the one that was meant */
+    noteRenamed([{ kind: 'pet', from: 'Rex', to: 'Moss' }])
+    expect(arrivalAt('#games?play=park&walk=Rex', pets, maps).pick).toBe(1)
+  })
 
   it('finds the minion a door names, wherever it stands in the list', () => {
     expect(arrivalAt(parkWith({ walk: 'Pebble' }), pets, maps).pick).toBe(0)

@@ -39,6 +39,7 @@ import {
 } from './wild'
 import { readZone, zoneWalls } from './zone'
 import { parkMaps, subscribeMaps } from './maps'
+import { nowCalledSince, renamesSoFar, subscribeRenamed } from '../library/renamed'
 import { useParkArrival } from './handoff'
 import { DoorSign } from './DoorSign'
 import { petCanvas, rigOf } from '../pets/rig'
@@ -176,6 +177,8 @@ import {
   type Boss,
 } from './boss'
 import { saysOf, temperOf, type Temper } from './temper'
+import { followHere } from '../nav/followHere'
+import { signInFrom } from '../nav/places'
 import { isTypingTarget } from '../nav/typing'
 import {
   frameRead,
@@ -488,6 +491,27 @@ const SPRITE = 256
 
 /** ⚠️ one frozen array, so a map with no doors does not hand the effects a new one each render */
 const EMPTY_DOORS: Door[] = []
+
+/** A map as it was picked: its name, and how many renames there had been by then (library/renamed.ts). */
+type MapPicked = { name: string; since: number }
+
+/**
+ * The map picked, whatever it is called by now. The sync gives a drawing another name when the account
+ * has a different one of that name, and it can do that while somebody is walking it.
+ *
+ * ⚠️ FOLLOWED FROM THE NAME THAT WAS PICKED, which is not changed. The park is joined again when that
+ * is, and a wave being fought was gone. ⚠️ AND ONLY FROM WHEN IT WAS PICKED: a second Island drawn in
+ * one visit was taken for the first, which is "Island 2" by then. The map maker's are never renamed.
+ */
+function mapCalled<M extends { name: string; drawn: boolean }>(
+  maps: readonly M[],
+  { name, since }: MapPicked,
+): M | null {
+  if (!name) return null
+  const made = maps.find((m) => !m.drawn && m.name === name)
+  const now = nowCalledSince(since, name)
+  return made ?? maps.find((m) => m.drawn && m.name === now) ?? null
+}
 
 /** A drawing, rasterised once, ready to be blitted wherever it was stamped. */
 const bake = (art: Drawing, frame?: number): HTMLCanvasElement => {
@@ -1102,7 +1126,16 @@ export function ParkRoom({
    * with different maps would stand on rocks the other cannot see — see joinPark, which
    * refuses the socket outright while the park is a drawing.
    */
-  const [mapPick, setMapPick] = useState('')
+  const [mapPicked, setMapPicked] = useState<MapPicked>({ name: '', since: 0 })
+  const mapPick = mapPicked.name
+  /* the same one again is no change, or the park would be joined again for it */
+  const setMapPick = useCallback(
+    (name: string) =>
+      setMapPicked((was) =>
+        nowCalledSince(was.since, was.name) === name ? was : { name, since: renamesSoFar() },
+      ),
+    [],
+  )
   /**
    * Somebody else's park, fetched and ready to stand in.
    *
@@ -1231,35 +1264,39 @@ export function ParkRoom({
    *
    * ⚠️ ONCE, AND ONLY WHEN SIGNED IN. The fetch needs a session, and a signed-out visitor
    * arriving on the link should see the room as it is rather than an error about a park. Signing
-   * in lands on Feed (OPEN-DECISIONS §30a), so after that they open the link again.
+   * in brings them back to the link (OPEN-DECISIONS §98), and it is followed then. A second link into a
+   * park already open is not (§91).
    */
-  const visitPark = useCallback(async (host: string) => {
-    setParksBusy(true)
-    setParkSaid(null)
-    const found = await findPark(host)
-    if (!found) {
-      setParksBusy(false)
-      /* ⚠️ ONE SENTENCE FOR EVERY REASON, because the server deliberately gives one answer for
+  const visitPark = useCallback(
+    async (host: string) => {
+      setParksBusy(true)
+      setParkSaid(null)
+      const found = await findPark(host)
+      if (!found) {
+        setParksBusy(false)
+        /* ⚠️ ONE SENTENCE FOR EVERY REASON, because the server deliberately gives one answer for
          "no such park", "not open" and "not for you" — see get_park_room, which must not leak
          that a room exists to somebody who may not enter it. */
-      setParkSaid('No park of theirs is open to you.')
-      return
-    }
-    const doc = await fetchParkMap(found.room_id)
-    if (!doc) {
+        setParkSaid('No park of theirs is open to you.')
+        return
+      }
+      const doc = await fetchParkMap(found.room_id)
+      if (!doc) {
+        setParksBusy(false)
+        setParkSaid('That park could not be read.')
+        return
+      }
+      const name = host + '’s ' + found.map_name
+      setVisiting((was) => [
+        ...was.filter((v) => v.roomId !== found.room_id),
+        { roomId: found.room_id, host, mapName: found.map_name, doc },
+      ])
+      setMapPick(name)
       setParksBusy(false)
-      setParkSaid('That park could not be read.')
-      return
-    }
-    const name = host + '’s ' + found.map_name
-    setVisiting((was) => [
-      ...was.filter((v) => v.roomId !== found.room_id),
-      { roomId: found.room_id, host, mapName: found.map_name, doc },
-    ])
-    setMapPick(name)
-    setParksBusy(false)
-    setParkSaid(null)
-  }, [])
+      setParkSaid(null)
+    },
+    [setMapPick],
+  )
 
   /* follow a #games?play=park&park=<host> link, once — see visitPark. ⚠️ Through a ref, so a link
      pressed later cannot set this off under somebody who is walking. */
@@ -1322,6 +1359,7 @@ export function ParkRoom({
          already a drawing — there is nothing to convert and nothing to recompute */
       ...stamped.map((m) => ({
         name: m.name,
+        drawn: false,
         places: () => placesOf(m.doc),
         /* ⚠️ a function, like `places`, because unpacking the grid and merging it into boxes
            is real work and this list is rebuilt whenever the gallery changes — doing it here
@@ -1350,6 +1388,7 @@ export function ParkRoom({
          joinPark open a socket for them while a map of your own still refuses */
       ...visiting.map((v) => ({
         name: v.host + '’s ' + v.mapName,
+        drawn: false,
         places: () => placesOf(v.doc),
         blocks: () => {
           const cells = readZone(v.doc.block)
@@ -1365,6 +1404,7 @@ export function ParkRoom({
          on its way out */
       ...layerMaps.map((a) => ({
         name: a.name,
+        drawn: true,
         places: () => mapOf(a.art),
         blocks: () => [],
         ground: null,
@@ -1378,7 +1418,8 @@ export function ParkRoom({
     [stamped, layerMaps, visiting, hosting, hostRoom],
   )
   const maps = walkable
-  const walkingMap = mapPick ? (maps.find((m) => m.name === mapPick) ?? null) : null
+  useSyncExternalStore(subscribeRenamed, renamesSoFar, renamesSoFar)
+  const walkingMap = mapCalled(maps, mapPicked)
   /**
    * ⚠️ THE ROOM AS A STRING, BECAUSE `walkingMap` IS A FRESH OBJECT EVERY RENDER. `maps` is
    * rebuilt whenever the gallery changes and `find` hands back a new object each time — the
@@ -1443,7 +1484,7 @@ export function ParkRoom({
       )
       setMapPick(mine.host + '’s ' + want)
     })
-  }, [roster, walkingRoom, hostRoom, visiting])
+  }, [roster, walkingRoom, hostRoom, visiting, setMapPick])
 
   /**
    * ⚠️ THE NAME IS WHAT THE SOCKET DEPENDS ON, NOT THE DRAWING, and this is the same
@@ -1959,7 +2000,7 @@ export function ParkRoom({
       park.current?.askDoor(to)
       setDoorSaid('Asked the host to open that door.')
     },
-    [walkingRoom, hostRoom, mineShared, doorWidth],
+    [walkingRoom, hostRoom, mineShared, doorWidth, setMapPick],
   )
   /* ⚠️ A REF FOR THE SAME REASON mapsRef IS ONE: the frame loop is started once per join and
      closes over what it can see then, so a callback rebuilt by a later render would never be
@@ -2495,7 +2536,7 @@ export function ParkRoom({
      * where you are standing in a park nobody else has. So the world is set here, immediately
      * before the join, and put back in the same teardown.
      */
-    const drawn = mapPick ? (mapsRef.current.find((m) => m.name === mapPick) ?? null) : null
+    const drawn = mapCalled(mapsRef.current, mapPicked)
     /* ⚠️ the entry knows how to read itself — see `walkable`, which is why this line does
        not ask which kind of map it was handed */
     const places = drawn ? drawn.places() : null
@@ -2716,7 +2757,7 @@ export function ParkRoom({
        more than usual on this effect: it owns the socket, and an effect whose dependency is
        rebuilt every render tears down and rebuilds whatever it owns. */
     /* ⚠️ NOT myTraits — see traitsRef. A slot earned mid-walk is not somewhere else to be. */
-  }, [walking, myArt, myName, room, mapPick, dropWave])
+  }, [walking, myArt, myName, room, mapPicked, dropWave])
 
   /**
    * A slot earned mid-walk, taken up where you stand: the new jump, glide and weight on the
@@ -4940,7 +4981,10 @@ export function ParkRoom({
         {maps.length > 0 && !walking && (
           <label className="park-seat">
             <span className="sr-only">Which park</span>
-            <select value={mapPick} onChange={(e) => setMapPick(e.target.value)}>
+            <select
+              value={walkingMap?.name ?? mapPick}
+              onChange={(e) => setMapPick(e.target.value)}
+            >
               <option value="">🌳 the park</option>
               {maps.map((m) => (
                 <option key={m.name} value={m.name}>
@@ -6712,7 +6756,10 @@ ${parkLink(hostName)}`
           {walkingMap
             ? 'Members only — the park needs an account, even on your own map. '
             : "Members only — in here your creature is drawn on everybody else's screen. "}
-          <a href="#signin">Sign in</a>.
+          <a href={signInFrom(asked)} onClick={(e) => followHere(signInFrom(asked), e)}>
+            Sign in
+          </a>
+          .
         </p>
       )}
       {/* ⚠️ only where there is something to send — see tooBig, and the Walk button */}

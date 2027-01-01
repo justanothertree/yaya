@@ -1,5 +1,5 @@
 import { ACCOUNT_ITEM_BYTES, bodyBytes, keptAt } from '../library/kept'
-import { packForAccount, packKept, readDrawing, type Drawing } from './strokes'
+import { MAX_NAME, packForAccount, packKept, readDrawing, type Drawing } from './strokes'
 
 /**
  * The pictures you have kept.
@@ -228,6 +228,18 @@ export function saveArt(art: Drawing): Art | null {
   trouble = null
   write(next, body)
   return item
+}
+
+/**
+ * Call a kept picture something else, in place: same id, same spot in the list.
+ *
+ * ⚠️ NEVER REFUSED, not even when the gallery is full. It takes no new room, and the one thing that
+ * asks for it is the sync, stepping aside for a different picture of that name on the account.
+ */
+export function renameArt(id: string, name: string) {
+  const to = name.slice(0, MAX_NAME).trim()
+  if (!to) return
+  write(gallery().map((a) => (a.id === id ? { ...a, name: to, art: { ...a.art, name: to } } : a)))
 }
 
 export function removeArt(id: string) {

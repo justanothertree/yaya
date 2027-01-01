@@ -1,5 +1,7 @@
 import { bodyBytes, fitsAccount, keptAt } from '../library/kept'
+import { freeName } from '../draw/shot'
 import { packDrawing, packForAccount, readDrawing, type Drawing } from '../draw/strokes'
+import { companion, setCompanion } from './companion'
 
 /**
  * The pets you have, kept the way the gallery keeps pictures.
@@ -162,10 +164,29 @@ export function savePet(name: string, art: Drawing): Pet | null {
   return item
 }
 
+/**
+ * Call a minion something else.
+ *
+ * ⚠️ NEVER A NAME ANOTHER ONE HERE HAS. Two called Rex are one row on the account, so only one of
+ * them was ever kept there, and which one changed with every edit. "Rex" beside a Rex is "Rex 2".
+ *
+ * ⚠️ AND THE ONE IN THE CORNER IS FOUND BY NAME, so it is told, or another takes its place there.
+ *
+ * ⚠️ THE DRAWING INSIDE IT IS LEFT AS IT IS, the very same object, because the park joins again when that
+ * changes and a boss somebody had called would go.
+ */
 export function renamePet(id: string, name: string) {
-  const to = name.trim().slice(0, PET_NAME_MAX)
-  if (!to) return
-  write(pets().map((p) => (p.id === id ? { ...p, name: to, at: Date.now() } : p)))
+  const was = pets().find((p) => p.id === id)
+  if (!was || !name.trim()) return
+  const others = pets().filter((p) => p.id !== id)
+  const to = freeName(
+    name.trim(),
+    others.map((p) => p.name),
+    PET_NAME_MAX,
+  )
+  const now = { ...was, name: to, at: Date.now() }
+  write(pets().map((p) => (p.id === id ? now : p)))
+  if (companion().name === was.name) setCompanion({ name: to })
 }
 
 export function removePet(id: string) {

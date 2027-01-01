@@ -1,5 +1,14 @@
 import { useCallback, useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react'
-import { isBareHash, landingOf, sectionOf, type Section, type Viewer } from './places'
+import { goHere } from './followHere'
+import {
+  isBareHash,
+  landingOf,
+  sectionOf,
+  signInEnds,
+  signInFrom,
+  type Section,
+  type Viewer,
+} from './places'
 
 /**
  * Keeps a visit's landing honest: the one move the room on screen may make without anybody
@@ -32,6 +41,10 @@ import { isBareHash, landingOf, sectionOf, type Section, type Viewer } from './p
  * ⚠️ A LANDING REPLACES THE ADDRESS and never adds to history. App writes every other room with
  * `location.hash =`, which pushes, and that is right for a step somebody took. A landing is not a
  * step: pushed, the address somebody opened would sit one Back behind the Feed it turned into.
+ *
+ * ⚠️ AND SIGNING IN FROM A PARK OR SCRAP LINK GOES BACK TO THE LINK, not to a landing at all
+ * (OPEN-DECISIONS §98). It rides in the sign-in page's own address, put there below as somebody
+ * arrives on that page and read back by `land`. places.ts says which links and why there.
  */
 export function useLanding(
   viewer: Viewer,
@@ -86,6 +99,49 @@ export function useLanding(
     if (bare !== l.to) put(bare)
   }, [active, bare, put])
 
-  /** wherever a bare address takes this viewer, as a fresh landing */
-  return useCallback(() => put(bare), [put, bare])
+  /* ⚠️ HEARD AS THEY ARRIVE, NOT WRITTEN INTO EACH LINK. There are a dozen ways to the sign-in page
+     — the strip, the ⚙, the phone's bar, the arrow keys, a link in each members' room — and they
+     get there three different ways. All of them end in a hashchange that says which address was
+     left, so one listener covers them and the next one somebody adds.
+     ⚠️ ONLY AN ADDRESS THAT IS EXACTLY `#signin`: one that already carries a link is left alone.
+     ⚠️ SIGN IN PRESSED AGAIN GOES BACK TO THE PAGE THAT CARRIES THE LINK. The plain address is a
+     step of its own, and filled in like the first it would be one more dead Back for every press. */
+  useEffect(() => {
+    const carry = (e: HashChangeEvent) => {
+      if (window.location.hash !== '#signin') return
+      const left = e.oldURL.replace(/^[^#]*/, '')
+      if (signInEnds(left)) return window.history.back()
+      const at = signInFrom(left)
+      if (at !== '#signin') window.history.replaceState(window.history.state, '', at)
+    }
+    window.addEventListener('hashchange', carry)
+    return () => window.removeEventListener('hashchange', carry)
+  }, [])
+
+  /** the link signing in went back to, for as long as App is still on the sign-in page */
+  const returned = useRef<`#${string}` | null>(null)
+  useEffect(() => {
+    if (active !== 'signin') returned.current = null
+  }, [active])
+
+  /**
+   * Straight after signing in: back to the park or scrap link they came from, or else wherever a
+   * bare address takes this viewer, as a fresh landing.
+   *
+   * ⚠️ THE ADDRESS IS REPLACED FIRST AND THEN GONE TO. The sign-in page must not stay one Back
+   * away, for the reason a landing replaces. And replacing tells nobody, so a Games window already
+   * open on the canvas would stay as it was: goHere tells it, and App.
+   *
+   * ⚠️ ASKED TWICE BEFORE THE ROOM HAS CHANGED, IT GIVES THE SAME ANSWER. App asks from an effect,
+   * and in dev StrictMode runs those twice on the way in. By the second run App's own sync has put
+   * a plain `#signin` back over the link, so somebody already signed in who opened
+   * `#signin?then=…` was sent to the link and then to Feed.
+   */
+  return useCallback(() => {
+    const link = signInEnds(window.location.hash) ?? returned.current
+    if (!link) return put(bare)
+    returned.current = link
+    window.history.replaceState(window.history.state, '', link)
+    goHere(link)
+  }, [put, bare])
 }

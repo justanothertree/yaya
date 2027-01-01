@@ -64,6 +64,24 @@ describe('a draft survives a reload, for the person who made it', () => {
     expect(await makeDrafts(memoryBackend(rows), () => 'ann').read('paint', text)).toBeNull()
   })
 
+  it('is changed where it lies, keeping when it was made', async () => {
+    const rows = new Map<string, unknown>()
+    let at = 1000
+    const store = makeDrafts(
+      memoryBackend(rows),
+      () => 'ann',
+      () => at,
+    )
+    const longer = (b: unknown) => `${String(b)}, renamed`
+    expect(await store.edit('paint', longer)).toBe(false)
+    expect(rows.size).toBe(0)
+    await store.write('paint', 'a minion')
+    at = 9000
+    expect(await store.edit('paint', longer)).toBe(true)
+    expect(await store.read('paint', text)).toEqual({ at: 1000, body: 'a minion, renamed' })
+    expect(await store.edit('paint', (b) => b)).toBe(false)
+  })
+
   it('a row the reader refuses is null and is LEFT where it is', async () => {
     const rows = new Map<string, unknown>([['paint|ann', { v: 1, at: 5, body: 42 }]])
     expect(await makeDrafts(memoryBackend(rows), () => 'ann').read('paint', text)).toBeNull()

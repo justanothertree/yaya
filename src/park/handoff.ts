@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef } from 'react'
+import { petNowCalled } from '../library/renamed'
 import { MINIONS_AT, parkAsked, parkWith } from '../nav/places'
 
 /**
@@ -61,7 +62,9 @@ export function arrivalAt(
   const asked = parkAsked(hash)
   const walk = asked.walk
   const want = asked.map
-  const at = walk === null ? -1 : pets.findIndex((p) => same(p.name, walk))
+  const called = (name: string) => pets.findIndex((p) => same(p.name, name))
+  /* the door can be older than the name: the sync gives a minion another when the account has one */
+  const at = walk === null ? -1 : called(walk) < 0 ? called(petNowCalled(walk)) : called(walk)
   const found =
     want === null
       ? undefined
