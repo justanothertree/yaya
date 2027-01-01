@@ -489,141 +489,6 @@ describe('the three chips, pressed with a mouse', () => {
   })
 })
 
-describe('a stamp, walked up to', () => {
-  /**
-   * ⚠️ IT STOPS YOU WHERE ITS PICTURE IS, NOT WHERE A SQUARE WOULD BE. In pixels of a world 4800 by
-   * 3000, read off the little map: a stamp 528 across is 176 tall when it is three times as wide as
-   * it is tall, and 1320 when it is 0.4 as wide. The wall used to be 330 tall under both, so you
-   * were stopped 77 short of the fence by nothing, and walked through the top of the tree.
-   */
-  const shaped = (
-    ratio: number,
-    over: Partial<MapDoc['pieces'][number]> = {},
-  ): Partial<MapDoc> => ({
-    palette: [{ ...art('rock'), ratio }],
-    pieces: [{ art: 0, at: { x: 0.5, y: 0.5 }, wide: 528 / 4800, kind: 'wall', top: 0, ...over }],
-  })
-  /** the start, in pixels from the middle of the stamp */
-  const from = (dx: number, dy: number) => ({ x: 0.5 + dx / 4800, y: 0.5 + dy / 3000 })
-  const off = () => ({ x: (where().x - 0.5) * 4800, y: (where().y - 0.5) * 3000 })
-  /** hold a key until the stamp has you, or for that many frames */
-  const into = async (k: string, n = 120) => {
-    key('keydown', { key: k })
-    await run(n)
-    key('keyup', { key: k })
-    return off()
-  }
-
-  it('from below a wide one: at its edge, not 77 pixels before it', async () => {
-    await walk({ ...shaped(3), spawn: from(0, 200) })
-    const at = await into('w')
-    expect(at.y).toBeGreaterThan(88)
-    expect(at.y).toBeLessThan(88 + 8)
-  })
-
-  it('and the side of a tall one, near its top', async () => {
-    await walk({ ...shaped(0.4), spawn: from(-380, -600) })
-    const at = await into('d')
-    expect(at.x).toBeLessThan(-264)
-    expect(at.x).toBeGreaterThan(-264 - 12)
-    /* the control: 80 pixels over its top you walk on past */
-    cleanup()
-    await walk({ ...shaped(0.4), spawn: from(-380, -740) })
-    expect((await into('d')).x).toBeGreaterThan(-264 + 100)
-  })
-
-  /**
-   * ⚠️ A MAP WHOSE START IS IN THE PART OF A WALL THAT IS NEW. It was open ground while the wall was
-   * 330 tall, so somebody may well have put a start there. You begin beside the tree and can walk.
-   */
-  it('and a start inside a tall one is beside it, and the keys work', async () => {
-    await walk({ ...shaped(0.4), spawn: from(-200, -400) })
-    const began = off()
-    expect(began.x).toBeLessThan(-264)
-    expect(began.x).toBeGreaterThan(-264 - 12)
-    expect(began.y).toBeCloseTo(-400, 6)
-    expect((await into('a', 30)).x).toBeLessThan(began.x - 20)
-  })
-
-  /**
-   * ⚠️ A DOOR DRAWN ON THE FRONT OF A HOUSE. Its middle is 113 pixels up from the foot, which is inside
-   * the house, and a solid house stops you at the foot.
-   */
-  const house = (door: [number, number], start: [number, number], more: Partial<MapDoc> = {}) =>
-    ({
-      ...shaped(1),
-      spawn: from(...start),
-      doors: [{ at: from(...door), wide: 0.055, to: 'Indoors' }],
-      ...more,
-    }) as Partial<MapDoc>
-  const indoors = async () => {
-    const { saveMap } = await import('./maps')
-    saveMap(doc({ name: 'Indoors', spawn: { x: 0.1, y: 0.1 } }))
-  }
-  /** hold a key and say whether you were taken to the other map */
-  const through = async (k: string, n = 120) => {
-    key('keydown', { key: k })
-    for (let i = 0; i < n && where().x > 0.2; i++) await frame()
-    key('keyup', { key: k })
-    await settle()
-    await frame()
-    return Math.abs(where().x - 0.1) < 0.01
-  }
-
-  /* ⚠️ 60 BELOW THE FOOT AS WELL AS A FIELD AWAY. A map whose house has a cellar starts you there when
-     you come up, and a door you are put down on stays shut until you have been off it */
-  it.each([30, 60, 156])(
-    'a door on the front of a solid house opens when you walk up to it from %s below',
-    async (below) => {
-      await indoors()
-      await walk(house([0, 264 - 113], [0, 264 + below]))
-      expect(await through('w')).toBe(true)
-    },
-  )
-
-  it('and not when you walk past along the street, or when it is deep inside', async () => {
-    await indoors()
-    await walk(house([0, 264 - 113], [-250, 264 + 50]))
-    expect(await through('d')).toBe(false)
-    /* the control: that walk went by the whole width of the door */
-    expect(off().x).toBeGreaterThan(150)
-    cleanup()
-    await walk(house([0, 0], [0, 420]))
-    expect(await through('w')).toBe(false)
-    expect(off().y).toBeGreaterThan(264)
-    expect(off().y).toBeLessThan(264 + 8)
-  })
-
-  /* somebody may have painted over a door to shut it */
-  it('and a door under a painted zone stays shut, as it always did', async () => {
-    await indoors()
-    const cells = blankZone()
-    brushZone(cells, 0.5, 0.5, 0.05, true)
-    const paint = { palette: [], pieces: [], block: packZone(cells) }
-    await walk(house([0, 0], [0, 420], paint))
-    expect(await through('w')).toBe(false)
-    const foot = off().y
-    /* the control: the paint is what stopped you, a good way from its middle */
-    expect(foot).toBeGreaterThan(150)
-    cleanup()
-    await walk(house([0, foot - 120], [0, 420], paint))
-    expect(await through('w')).toBe(false)
-    expect(off().y).toBeCloseTo(foot, 0)
-  })
-
-  /** lifted off the grass by what is under it: the picture is drawn that much higher */
-  it('one you can stand on holds you up on its picture, and not in the air above it', async () => {
-    await walk({ ...shaped(3, { kind: 'rocks', top: 0.3 }), spawn: from(0, 0) })
-    await run(30)
-    const on = lift()
-    expect(on).toBeLessThan(0)
-    cleanup()
-    await walk({ ...shaped(3, { kind: 'rocks', top: 0.3 }), spawn: from(0, -130) })
-    await run(30)
-    expect(lift()).toBe(0)
-  })
-})
-
 describe('a wall, against the two things that move you without walking', () => {
   /**
    * ⚠️ A ROLL AND A LUNGE ARE NOT WALKS, AND THE WALLS WERE ONLY EVER ASKED ABOUT A WALK. Both
@@ -637,7 +502,7 @@ describe('a wall, against the two things that move you without walking', () => {
 
   /** a hedge somebody stamped, straight ahead of the start: one box, the kind that never broke */
   const HEDGE = { x: 0.6, y: 0.5, wide: 0.08 }
-  /** its near face, for somebody coming from the start */
+  /** its near face, for somebody coming from the start: a stamped piece is as deep as it is wide */
   const FACE = HEDGE.x - HEDGE.wide / 2
   const hedged: Partial<MapDoc> = {
     spawn: { x: 0.5, y: 0.5 },
@@ -929,16 +794,11 @@ describe('where a boss is put down', () => {
     await settle()
     await frame()
     const at = boss()
-    /* ⚠️ IN PIXELS, of a world 4800 by 3000: the hedge's picture is square, 384 each way, and the
-       same number of pixels is a different fraction of each side. Out of it on one side or another,
-       by more than the little map rounds to */
-    const out = Math.max(
-      Math.abs(at.x - HEDGE.x) * 4800 - 192,
-      Math.abs(at.y - HEDGE.y) * 3000 - 192,
-    )
+    /* out of the hedge on one side or another, by more than the little map rounds to */
+    const out = Math.max(Math.abs(at.x - HEDGE.x), Math.abs(at.y - HEDGE.y)) - HEDGE.wide / 2
     expect(out).toBeGreaterThan(0)
     /* and still AT the hedge, which is the point of calling it to a place: a step, not a walk */
-    expect(out).toBeLessThan(30)
+    expect(out).toBeLessThan(0.01)
   })
 
   it('and beside a painted zone it was stamped on, where it can see you and come', async () => {

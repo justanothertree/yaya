@@ -1,5 +1,5 @@
-import type { Spot } from './walk'
-import { onPlace, worldPlanes } from './world'
+import { VIEW, type Spot } from './walk'
+import { worldPlanes } from './world'
 
 /**
  * How high the ground is, place by place.
@@ -32,15 +32,7 @@ export type Plane = {
   top: number
 }
 
-export type Ground = {
-  at: Spot
-  size: number
-  /** half its drawn height, when it has a picture — see Mark.half */
-  half?: number
-  top: number
-  name: string
-  kind: string
-}
+export type Ground = { at: Spot; size: number; top: number; name: string; kind: string }
 
 /**
  * ⚠️ THE TABLE MOVED TO world.ts AND THE REASONING STAYED HERE. The three heights above
@@ -53,9 +45,7 @@ export const PLANES = worldPlanes
 /**
  * ⚠️ STOOD ON, NOT STOOD IN. A landmark's `size` is how big it looks; the ground you can put
  * your feet on is the middle of it, because a creature standing on the very lip of a circle is
- * a creature half in the air with nothing under it. Two thirds is the flat part. Of a stamp, that
- * is two thirds of its picture both ways, so a long low one holds you along its length and not
- * over the grass above it.
+ * a creature half in the air with nothing under it. Two thirds is the flat part.
  */
 const STAND = 0.66
 
@@ -64,21 +54,28 @@ const STAND = 0.66
  *
  * ⚠️ MEASURED ON SCREEN, NOT IN WORLD UNITS, the same rule nearestMark follows and for the
  * same reason: the field is 16:10, so a circle in world units is an ellipse to look at, and a
- * plateau you could stand on from the north but not from the east is not a plateau. See onPlace,
- * which does the measuring.
+ * plateau you could stand on from the north but not from the east is not a plateau.
  *
  * ⚠️ THE HIGHEST WINS, so overlapping places stack rather than fight. None overlap today; a
  * rule that only works while nothing overlaps is a rule waiting for the map maker.
  */
 export function groundAt(s: Spot): number {
   let top = 0
-  for (const p of worldPlanes()) if (p.top > top && onPlace(s, p, STAND)) top = p.top
+  for (const p of worldPlanes()) {
+    const dx = ((s.x - p.at.x) / VIEW.w) * (16 / 10)
+    const dy = (s.y - p.at.y) / VIEW.h
+    if (Math.hypot(dx, dy) <= p.size * STAND && p.top > top) top = p.top
+  }
   return top
 }
 
 /** Which place you are stood on top of, or null on the grass. */
 export function planeAt(s: Spot): Ground | null {
   let best: Ground | null = null
-  for (const p of worldPlanes()) if ((!best || p.top > best.top) && onPlace(s, p, STAND)) best = p
+  for (const p of worldPlanes()) {
+    const dx = ((s.x - p.at.x) / VIEW.w) * (16 / 10)
+    const dy = (s.y - p.at.y) / VIEW.h
+    if (Math.hypot(dx, dy) <= p.size * STAND && (!best || p.top > best.top)) best = p
+  }
   return best
 }

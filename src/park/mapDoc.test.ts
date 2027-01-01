@@ -210,49 +210,14 @@ describe('a piece becomes somewhere you can walk', () => {
     expect(three.size / one.size).toBeCloseTo(3, 6)
   })
 
-  /**
-   * ⚠️ IN PIXELS, BECAUSE THE WORLD'S NUMBERS HID THE SLIP. The world is 4800 pixels across and
-   * 3000 down (a 1600 by 1000 field, three screens each way), so a fraction of one side is not the
-   * same length as that fraction of the other. The box used half the WIDTH for both: 528 by 330
-   * for every picture, and right only for one shaped 1.6 to 1. These are what a ruler laid on the
-   * map maker reads, with the width the slider starts at.
-   */
-  const SHAPES: Array<[ratio: number, tall: number]> = [
-    [0.4, 1320],
-    [1, 528],
-    [1.6, 330],
-    [3, 176],
-  ]
-  const placed = (ratio: number, at = { x: 0.4, y: 0.6 }) =>
-    placesOf({
-      ...readMapDoc(doc())!,
-      palette: [ink(0.1, 0.1, 0.9, 0.9, ratio)],
-      pieces: [piece({ at, wide: 528 / 4800 })],
-    })[0]
-
-  it('and its box is the picture, edge to edge, whatever shape the picture is', () => {
-    for (const [ratio, tall] of SHAPES) {
-      const { box } = placed(ratio)
-      expect((box.x1 - box.x0) * 4800, `${ratio}: wide`).toBeCloseTo(528, 6)
-      expect((box.y1 - box.y0) * 3000, `${ratio}: tall`).toBeCloseTo(tall, 6)
-      /* centred on where it was put, which is 1920 across and 1800 down */
-      expect(((box.x0 + box.x1) / 2) * 4800, `${ratio}: across`).toBeCloseTo(1920, 6)
-      expect(((box.y0 + box.y1) / 2) * 3000, `${ratio}: down`).toBeCloseTo(1800, 6)
-    }
-  })
-
-  /* the number the drawing, the standing and "You are at" all read: half of it, in screens of 1000 */
-  it('and it says how tall the picture is, once, for everything that asks', () => {
-    for (const [ratio, tall] of SHAPES)
-      expect(placed(ratio).half! * 1000, String(ratio)).toBeCloseTo(tall / 2, 6)
-  })
-
-  it('and a shape that makes no sense is square, as it is in the map maker', () => {
-    for (const ratio of [0, -2, 0.05, 20, 50, Number.NaN]) {
-      const { box, half } = placed(ratio)
-      expect((box.y1 - box.y0) * 3000, String(ratio)).toBeCloseTo(528, 6)
-      expect(half! * 1000, String(ratio)).toBeCloseTo(264, 6)
-    }
+  it('and its box is the square it was stamped in, in world units', () => {
+    const [place] = placesOf(
+      readMapDoc(doc({ pieces: [piece({ at: { x: 0.4, y: 0.6 }, wide: 0.2 })] }))!,
+    )
+    expect(place.box.x0).toBeCloseTo(0.3, 6)
+    expect(place.box.x1).toBeCloseTo(0.5, 6)
+    expect(place.box.y0).toBeCloseTo(0.5, 6)
+    expect(place.box.y1).toBeCloseTo(0.7, 6)
   })
 
   /* ⚠️ a Mark is keyed by name, and fifty copies of one drawing are fifty separate things */
@@ -278,32 +243,6 @@ describe('how big a world a map needs', () => {
   it('and grows when something is placed past the edge of it', () => {
     const edge = worldOf(readMapDoc(doc({ pieces: [piece({ at: { x: 1, y: 1 }, wide: 0.2 })] }))!)
     expect(edge.across).toBeGreaterThan(PARK.across)
-  })
-
-  /**
-   * ⚠️ BY THE PICTURE'S OWN FOOT. A stamp 960 pixels wide whose middle is 450 up from the bottom of
-   * the map reaches past it when it is square (480 down) and stops short when it is three times as
-   * wide as it is tall (160 down). Measured by its width both answers were wrong.
-   */
-  it('and over the bottom edge, by how tall the picture is and not by how wide', () => {
-    const down = (ratio: number, upBy: number, life?: 'boss') =>
-      worldOf({
-        ...readMapDoc(doc())!,
-        palette: [ink(0.1, 0.1, 0.9, 0.9, ratio)],
-        pieces: [piece({ at: { x: 0.5, y: 1 - upBy / 3000 }, wide: 960 / 4800, life })],
-      }).down
-    for (const [ratio, half] of [
-      [0.4, 1200],
-      [1, 480],
-      [1.6, 300],
-      [3, 160],
-    ]) {
-      expect(down(ratio, half - 2), `${ratio}: two pixels over`).toBe(4)
-      expect(down(ratio, half + 2), `${ratio}: two pixels short of it`).toBe(3)
-    }
-    /* a creature you stamped is drawn in its own shape there too, and is asked the same way */
-    expect(down(1, 478, 'boss')).toBe(4)
-    expect(down(3, 162, 'boss')).toBe(3)
   })
 
   /**

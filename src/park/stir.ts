@@ -15,7 +15,7 @@ import type { Mark, Spot } from './walk'
  *
  * ⚠️ ONE UNIT PER NUMBER, AND NO across(), down() OR outBy() ANYWHERE IN THIS FILE. That
  * conversion is the one that has gone missing three times (see strike.ts), so this file has
- * nowhere to put it: Mark.size, Mark.half, Swipe.reach, Swipe.half and Patch.r are screen-heights
+ * nowhere to put it: Mark.size, Swipe.reach, Swipe.half and Patch.r are screen-heights
  * already, and a world position becomes screen-heights through toScreen and nothing else. The
  * tunables are PET-heights — a lean, a squash, how fast a mote leaves — and they stay
  * pet-heights until the canvas, which multiplies by PARK_TALL times its own height, once.
@@ -174,16 +174,21 @@ const grain = (n: number): number => {
  *
  * ⚠️ A STAMP HAS NO FOOTPRINT, SO IT IS ASKED ABOUT ITS PICTURE. inSwipe and inPatch pad a
  * blow by a creature's footprint ellipse, which is built from how wide a pet is drawn; a stamp
- * is not a pet and has no such number. What it has is the box it is painted in: Mark.size is half
- * of it across and Mark.half is half of it down, in screen-heights, the unit a swing and a cast
- * are measured in.
+ * is not a pet and has no such number. What it has is the box it is painted in, and Mark.size
+ * is the radius of the circle inside that box — already in screen-heights, the unit a swing
+ * and a cast are measured in.
  *
- * ⚠️ THE WHOLE BOX, BECAUSE THE WHOLE BOX IS THE WALL. A solid stamp stops a creature at the edge
- * of its picture, and the shortest swing a creature can have is half a pet-height, so anything
- * smaller is a thing you can lean on, swing at, and get no answer from. It was the circle inside
- * the box, as wide as the picture: near the ends of a tall tree nothing answered, and a low fence
- * rocked from well above it. The test leans a creature on every side, at the middle and near both
- * ends, rather than trusting this paragraph.
+ * ⚠️ THE WHOLE RADIUS, NOT A COMFORTABLE FRACTION OF IT. A solid stamp stops a creature at the
+ * edge of its box, and sideways that edge is exactly Mark.size from the middle. The shortest
+ * swing a creature can have is half a pet-height, so on a field 1000px tall a creature against
+ * a six-creature stamp has a 44px swing, and a circle at three quarters of the size would
+ * begin 66px away: the thing you are leaning on, out of reach. The test stands a creature
+ * against the wall and swings, rather than trusting this paragraph.
+ *
+ * ⚠️ WHICH IS A PROMISE ABOUT THE MIDDLE OF THAT WALL, NOT ABOUT ITS ENDS. The circle curves away
+ * from the box, and the wall is the box. At the maker's starting size the shortest swing reaches
+ * it from anywhere along its side; on the biggest solid stamp it stops reaching less than halfway
+ * from the middle to the corner, and past that you can lean on it, swing, and get no answer.
  *
  * ⚠️ THE SWING IS THE RECTANGLE SwipePatch DRAWS: from the creature out to `reach` along the
  * aim — or from `-reach` when the move comes out both ways — and `half` either side. So what
@@ -220,8 +225,6 @@ export function struck(
   for (const m of marks) {
     /* a mound with no picture is the built-in park's, and those do not move — see .park-mark */
     if (!m.art || busy.has(m)) continue
-    const hw = m.size
-    const hh = m.half ?? m.size
     let near = Infinity
     let ax = 0
     let ay = 0
@@ -229,22 +232,13 @@ export function struck(
     let aimed: Aimed | null = null
     if (swipe) {
       const { sx, sy } = toScreen(m.at.x - swipe.from.x, m.at.y - swipe.from.y)
-      const { x, y } = swipe.aim
-      const along = sx * x + sy * y
-      const side = sy * x - sx * y
-      /* ⚠️ TWO RECTANGLES, ONE OF THEM TURNED, AND THEY TOUCH UNLESS SOME LINE RUNS BETWEEN THEM.
-         A line that does can always be found square to a side of one of the two, so it is four
-         questions: along the swing, across it, across the screen, and down it. */
-      const long = swipe.both ? swipe.reach : swipe.reach / 2
-      const mid = swipe.both ? 0 : swipe.reach / 2
-      const ux = Math.abs(x)
-      const uy = Math.abs(y)
-      if (
-        Math.abs(along - mid) <= long + hw * ux + hh * uy &&
-        Math.abs(side) <= swipe.half + hw * uy + hh * ux &&
-        Math.abs(sx - mid * x) <= hw + long * ux + swipe.half * uy &&
-        Math.abs(sy - mid * y) <= hh + long * uy + swipe.half * ux
-      ) {
+      const along = sx * swipe.aim.x + sy * swipe.aim.y
+      const side = sy * swipe.aim.x - sx * swipe.aim.y
+      /* how far the stamp's middle is OUTSIDE the rectangle, each way; zero when it is over it */
+      const back = swipe.both ? -swipe.reach : 0
+      const past = along - Math.max(back, Math.min(swipe.reach, along))
+      const wide = side - Math.max(-swipe.half, Math.min(swipe.half, side))
+      if (Math.hypot(past, wide) <= m.size) {
         near = Math.hypot(sx, sy)
         ax = sx
         ay = sy
@@ -255,9 +249,7 @@ export function struck(
       if (!p.live) continue
       const { sx, sy } = toScreen(m.at.x - p.at.x, m.at.y - p.at.y)
       const d = Math.hypot(sx, sy)
-      /* from the middle of the cast to the nearest of the picture, which is nothing when it is on it */
-      const off = Math.hypot(Math.max(0, Math.abs(sx) - hw), Math.max(0, Math.abs(sy) - hh))
-      if (off <= p.r && d < near) {
+      if (d <= p.r + m.size && d < near) {
         near = d
         ax = sx
         ay = sy
@@ -439,9 +431,9 @@ export function stepJolts(jolts: Map<Mark, Jolt>, dt: number): void {
  *
  * ⚠️ THEY START WHERE THE BLOW MET THE PICTURE AND LEAVE THE WAY IT WAS GOING. `near` and
  * `away` together say where the blow came from, so the start is that point pulled inside the
- * picture — the near side when you are swinging from outside, level with you however tall it is,
- * and your own feet when you are standing on a rug. Then along `way` and always upward, so they
- * read as knocked loose rather than as dropped.
+ * picture's circle — the near rim when you are swinging from outside, your own feet when you
+ * are standing on a rug. Then along `way` and always upward, so they read as knocked loose
+ * rather than as dropped.
  *
  * ⚠️ AND NOTHING AT ALL ONCE THE AIR IS FULL. `already` is how many are flying; a stamp that
  * would take the count past MOTE.most sheds none, rather than a few — half a puff looks like a
@@ -452,15 +444,11 @@ export function motesFrom(hit: Struck, ink: string, already = 0): Mote[] {
   if (already + MOTE.each > MOTE.most) return out
   const { mark, away, near, way } = hit
   /* screen-heights into pet-heights, the unit a mote lives in */
-  const hw = mark.size / PARK_TALL
-  const hh = (mark.half ?? mark.size) / PARK_TALL
-  /* where the blow came from, brought in to 85% of the way out to a side if it is further than that */
-  const inside = (v: number, h: number) => Math.max(-0.85 * h, Math.min(0.85 * h, v))
-  const startX = inside((-away.x * near) / PARK_TALL, hw)
-  const startY = inside((-away.y * near) / PARK_TALL, hh)
-  /* spread ACROSS the way they are going, and small enough that none of them starts outside the
-     picture, whichever way that is */
-  const loose = Math.min(0.3, 0.15 * Math.min(hw, hh))
+  const rim = mark.size / PARK_TALL
+  const back = Math.min(near / PARK_TALL, rim * 0.85)
+  /* spread ACROSS the way they are going, and small enough that back + loose stays inside
+     even when that is straight out from the middle */
+  const loose = Math.min(0.3, rim * 0.15)
   const seed = mark.at.x * 127.1 + mark.at.y * 311.7 + away.x * 17.3 + away.y * 29.7
   for (let i = 0; i < MOTE.each; i++) {
     const fan = MOTE.each > 1 ? (i / (MOTE.each - 1)) * 2 - 1 : 0
@@ -468,8 +456,8 @@ export function motesFrom(hit: Struck, ink: string, already = 0): Mote[] {
     const lift = 0.6 + 0.4 * grain(seed + i * 3.17 + 1.9)
     out.push({
       from: mark.at,
-      ox: startX - way.y * fan * loose,
-      oy: startY + way.x * fan * loose,
+      ox: -away.x * back - way.y * fan * loose,
+      oy: -away.y * back + way.x * fan * loose,
       /* the fan only opens for a blow from above or below; from the side they already spread
          by speed, and a fan there would send some back the way the blow came */
       vx: MOTE.speed * (way.x * go + fan * 0.35 * (1 - Math.abs(way.x))),

@@ -7399,7 +7399,12 @@ needs an account. It was walked in Chrome with Paint behind Games, off the scree
 
 ---
 
-## 104. Stamps in the park keep the shape they were drawn in (1 Jan 2027)
+## 104. Stamps in the park keep the shape they were drawn in (1 Jan 2027) — ⏸ UNDONE, WAITING FOR EVAN
+
+**Held by Evan, 1 Jan 2027**, until they have seen which saved maps change. #643 had already merged by
+then, so this takes its code out again and keeps the words below as what it did. Of the nine maps saved to
+accounts, all nine look different with it and three get different walls: crystal grove, ghostfight and
+starfall harbor. To put it back, revert the revert.
 
 **What was wrong.** The map maker shows a stamped picture in its own shape. The park squeezed every one
 into a square, so a tall tree was squashed and a long fence was blown up three times too tall. The wall

@@ -87,11 +87,6 @@ const OAK: Drawing = {
   strokes: [stroke('#2e7d32', 24, 0.05, 0.9), stroke('#6d4c41', 9, 0.03, 0.7, 'marker')],
 }
 
-/** the same picture on other paper: `ratio` is how many times wider it is than tall */
-const shaped = (ratio: number): Drawing => ({ ...OAK, name: 'shaped', ratio })
-/** as tall as it is wide, for the tests that measure to an edge and want one number for it */
-const CRATE = shaped(1)
-
 type Put = { at: Spot; widePx: number; kind?: Piece['kind']; top?: number }
 
 /** stamps as the park is handed them: a saved width, through placesOf and setWorld */
@@ -157,136 +152,45 @@ describe('the imagined field', () => {
 
 describe('what a blow reaches', () => {
   /**
-   * How far a 200 by 200 picture comes towards you from its middle: 100 to the middle of a side,
-   * and 141.42 to a corner, which is the part that meets a blow coming at it slantwise.
-   */
-  const NEAR: Record<string, number> = {
-    right: 100,
-    down: 100,
-    left: 100,
-    'down and right': 141.42,
-    'up and left': 141.42,
-  }
-
-  /**
-   * ⚠️ THE SAME PIXEL ACROSS AND DOWN, which is the test for the axis mistake. The world is
-   * 4800 pixels across and 3000 down, so a step in world-x and the same step in world-y are
-   * different distances; code that forgot that would find the across and down cut-offs 60%
-   * apart. The slanted ones are further out by exactly how far a square's corner is.
+   * ⚠️ THE SAME PIXEL IN EVERY DIRECTION, which is the test for the axis mistake. The world
+   * is 4800 pixels across and 3000 down, so a step in world-x and the same step in world-y
+   * are different distances; code that forgot that would find the across and down cut-offs
+   * 60% apart, and the diagonal somewhere between.
    */
   it('a stamp is hit when the wedge on the grass touches its picture', () => {
     const REACH = 120
     const HALF = 50
+    const RADIUS = 100
     for (const [name, aim] of WAYS) {
       const reached = (n: number) => {
-        const { marks } = stamps([{ at: pxFrom(HOME, aim.x * n, aim.y * n), widePx: 200 }], CRATE)
+        const { marks } = stamps([{ at: pxFrom(HOME, aim.x * n, aim.y * n), widePx: RADIUS * 2 }])
         return struck(marks, swing(HOME, aim, REACH, HALF), [], NOBODY).length === 1
       }
-      expect(reached(REACH + NEAR[name] - 1), `${name}: a pixel inside`).toBe(true)
-      expect(reached(REACH + NEAR[name] + 1), `${name}: a pixel outside`).toBe(false)
+      expect(reached(REACH + RADIUS - 1), `${name}: a pixel inside`).toBe(true)
+      expect(reached(REACH + RADIUS + 1), `${name}: a pixel outside`).toBe(false)
     }
   })
 
   it('and beside the wedge, by how wide the wedge is', () => {
     const REACH = 120
     const HALF = 50
+    const RADIUS = 100
     for (const [name, aim] of WAYS) {
       /* halfway along the swing, then out to the side of it */
       const beside = (n: number) => {
         const at = pxFrom(HOME, aim.x * 60 - aim.y * n, aim.y * 60 + aim.x * n)
-        const { marks } = stamps([{ at, widePx: 200 }], CRATE)
+        const { marks } = stamps([{ at, widePx: RADIUS * 2 }])
         return struck(marks, swing(HOME, aim, REACH, HALF), [], NOBODY).length === 1
       }
-      expect(beside(HALF + NEAR[name] - 1), `${name}: a pixel inside`).toBe(true)
-      expect(beside(HALF + NEAR[name] + 1), `${name}: a pixel outside`).toBe(false)
+      expect(beside(HALF + RADIUS - 1), `${name}: a pixel inside`).toBe(true)
+      expect(beside(HALF + RADIUS + 1), `${name}: a pixel outside`).toBe(false)
     }
-  })
-
-  /**
-   * ⚠️ AND FOR A PICTURE THAT IS NOT SQUARE, BY ITS OWN SIDES. A fence 300 wide and 100 tall is 150
-   * from its middle to an end and 50 to its top; a tree 200 wide and 500 tall is 100 and 250. The
-   * old circle was as wide as the picture both ways: it rocked the fence from a hundred pixels over
-   * it, and gave no answer along most of the tree.
-   */
-  it('and by its own shape: a long low one from its ends, a tall thin one from its foot', () => {
-    for (const [ratio, widePx, toSide, toTop] of [
-      [3, 300, 150, 50],
-      [0.4, 200, 100, 250],
-    ]) {
-      for (const [name, aim, far] of [
-        ['right', { x: 1, y: 0 }, toSide],
-        ['left', { x: -1, y: 0 }, toSide],
-        ['down', { x: 0, y: 1 }, toTop],
-        ['up', { x: 0, y: -1 }, toTop],
-      ] as Array<[string, Aimed, number]>) {
-        const say = `${ratio}, ${name}`
-        const at = (n: number) =>
-          stamps([{ at: pxFrom(HOME, aim.x * n, aim.y * n), widePx }], shaped(ratio)).marks
-        const swung = (n: number) =>
-          struck(at(n), swing(HOME, aim, 120, 50), [], NOBODY).length === 1
-        expect(swung(120 + far - 1), `${say}: a swing, inside`).toBe(true)
-        expect(swung(120 + far + 1), `${say}: a swing, outside`).toBe(false)
-        const cast = (n: number) => struck(at(n), null, [patch(HOME, 60)], NOBODY).length === 1
-        expect(cast(60 + far - 1), `${say}: a cast, inside`).toBe(true)
-        expect(cast(60 + far + 1), `${say}: a cast, outside`).toBe(false)
-      }
-    }
-  })
-
-  /**
-   * ⚠️ A SWING ON A SLANT, PAST A CORNER. Level with the middle of a side is one number; off the end
-   * of one is the case where "how far out along x" and "how far out along y" are both small and the
-   * wedge is still nowhere near the picture, so it is asked with nothing but pixels: the nearest of
-   * the wedge's own points to the picture, a pixel apart.
-   */
-  it('a wedge at any angle touches exactly the pictures it is drawn over', () => {
-    let hits = 0
-    let misses = 0
-    for (let turn = 0; turn < 24; turn++) {
-      const a = (turn * Math.PI) / 12 + 0.07
-      const aim = { x: Math.cos(a), y: Math.sin(a) }
-      for (const [ratio, widePx, w, h] of [
-        [3, 300, 150, 50],
-        [0.4, 120, 60, 150],
-      ])
-        for (const [dx, dy] of [
-          [170, 130],
-          [-190, 90],
-          [120, -210],
-          [-60, -170],
-          [230, 20],
-        ]) {
-          const both = turn % 2 === 1
-          /* every pixel of the wedge: is any of them on the picture, and by how much at the best? */
-          let best = Infinity
-          for (let i = both ? -120 : 0; i <= 120; i += 2)
-            for (let j = -50; j <= 50; j += 2) {
-              const x = Math.abs(aim.x * i - aim.y * j - dx) - w
-              const y = Math.abs(aim.y * i + aim.x * j - dy) - h
-              best = Math.min(best, Math.max(x, y))
-            }
-          /* too near the line to be settled by counting every other pixel */
-          if (Math.abs(best) < 3) continue
-          const { marks } = stamps([{ at: pxFrom(HOME, dx, dy), widePx }], shaped(ratio))
-          const hit = struck(marks, swing(HOME, aim, 120, 50, both), [], NOBODY).length === 1
-          expect(hit, `${ratio} at ${dx},${dy}, turned ${turn}: ${best}px`).toBe(best < 0)
-          if (hit) hits++
-          else misses++
-        }
-    }
-    /* the control: it was asked both ways, many times */
-    expect(hits).toBeGreaterThan(40)
-    expect(misses).toBeGreaterThan(40)
   })
 
   it('behind a one-way swing is not hit, behind a both-ways one is', () => {
-    /* 150px behind you and 100px to its side: 50px of clear grass from where the swing begins, and
-       9 when it is the picture's corner that is towards you */
+    /* 150px behind you, with a 100px picture: 50px of clear grass from where the swing begins */
     for (const [name, aim] of WAYS) {
-      const { marks } = stamps(
-        [{ at: pxFrom(HOME, -aim.x * 150, -aim.y * 150), widePx: 200 }],
-        CRATE,
-      )
+      const { marks } = stamps([{ at: pxFrom(HOME, -aim.x * 150, -aim.y * 150), widePx: 200 }])
       expect(struck(marks, swing(HOME, aim, 120, 50), [], NOBODY), `${name}, one way`).toEqual([])
       expect(
         struck(marks, swing(HOME, aim, 120, 50, true), [], NOBODY).map((h) => h.mark),
@@ -295,14 +199,14 @@ describe('what a blow reaches', () => {
     }
   })
 
-  it("a cast's circle against the stamp's picture", () => {
+  it("a cast's circle against the stamp's", () => {
     for (const [name, way] of WAYS) {
       const reached = (d: number, live = true) => {
-        const { marks } = stamps([{ at: pxFrom(HOME, way.x * d, way.y * d), widePx: 200 }], CRATE)
+        const { marks } = stamps([{ at: pxFrom(HOME, way.x * d, way.y * d), widePx: 200 }])
         return struck(marks, null, [patch(HOME, 60, live)], NOBODY).length === 1
       }
-      expect(reached(60 + NEAR[name] - 1), `${name}: a pixel inside`).toBe(true)
-      expect(reached(60 + NEAR[name] + 1), `${name}: a pixel outside`).toBe(false)
+      expect(reached(60 + 100 - 1), `${name}: a pixel inside`).toBe(true)
+      expect(reached(60 + 100 + 1), `${name}: a pixel outside`).toBe(false)
       /* still winding up: the circle is on the grass and nothing is happening in it yet */
       expect(reached(0, false), `${name}: not landed yet`).toBe(false)
     }
@@ -315,38 +219,22 @@ describe('what a blow reaches', () => {
    * The three widths are the map maker's smallest, its starting one and its largest (FAT in
    * MapMaker.tsx), and half a creature is the least a move may reach (attack.ts clamps it).
    * It never calls slideAround, so it means the same whatever the walls do next.
-   *
-   * ⚠️ FROM ALL ALONG ITS EDGE, NOT ONLY LEVEL WITH ITS MIDDLE. A wall is as tall as its picture, so
-   * the way to lean on most of a tall tree is from well above or below the middle of it, and that is
-   * where a circle had curved away: you leaned, swung, and nothing answered.
    */
-  it('from anywhere against a solid stamp, the shortest swing there is reaches it', () => {
-    for (const ratio of [0.4, 1, 3])
-      for (const across of [0.5, 6, 24]) {
-        const wide = across * CREATURE
-        const tall = wide / ratio
-        const { marks } = stamps([{ at: HOME, widePx: wide, kind: 'wall' }], shaped(ratio))
-        /* a few pixels off each side, at its middle and a twentieth of it in from both ends */
-        for (const along of [-0.45, 0, 0.45])
-          for (const [side, dx, dy, aim] of [
-            ['its left', -wide / 2 - 8, along * tall, { x: 1, y: 0 }],
-            ['its right', wide / 2 + 8, along * tall, { x: -1, y: 0 }],
-            ['its top', along * wide, -tall / 2 - 8, { x: 0, y: 1 }],
-            ['its foot', along * wide, tall / 2 + 8, { x: 0, y: -1 }],
-          ] as Array<[string, number, number, Aimed]>) {
-            const say = `${ratio}, ${across} across, ${side} at ${along}`
-            const short = (to: Aimed) =>
-              swing(pxFrom(HOME, dx, dy), to, 0.5 * CREATURE, 0.3 * CREATURE)
-            expect(
-              struck(marks, short(aim), [], NOBODY).map((h) => h.mark),
-              `${say}: swung at`,
-            ).toEqual([marks[0]])
-            expect(
-              struck(marks, short({ x: -aim.x, y: -aim.y }), [], NOBODY),
-              `${say}: swung away from`,
-            ).toEqual([])
-          }
-      }
+  it('from against the side of a solid stamp, the shortest swing there is reaches it', () => {
+    for (const across of [0.5, 6, 24]) {
+      const { marks, places } = stamps([{ at: HOME, widePx: across * CREATURE, kind: 'wall' }])
+      /* a hair outside the wall's left side, level with its middle */
+      const me = { x: places[0].box.x0 - 0.002, y: HOME.y }
+      const short = (aim: Aimed) => swing(me, aim, 0.5 * CREATURE, 0.3 * CREATURE)
+      expect(
+        struck(marks, short({ x: 1, y: 0 }), [], NOBODY).map((h) => h.mark),
+        `${across} creatures across, swung at`,
+      ).toEqual([marks[0]])
+      expect(
+        struck(marks, short({ x: -1, y: 0 }), [], NOBODY),
+        `${across} creatures across, swung away from`,
+      ).toEqual([])
+    }
   })
 
   /** forty small stamps in a row through you, 20px apart: 10px, 30px, 50px… either side */
@@ -467,12 +355,10 @@ describe('what a blow reaches', () => {
         expect(motes, said).toHaveLength(6)
         for (const m of motes) {
           if (Math.abs(aim.x) > 0.7) expect(Math.sign(m.vx), said).toBe(Math.sign(aim.x))
-          /* still knocked loose at your feet, whichever way you face, and still off the picture,
-             which is 528 wide and, at this shape, 660 tall */
+          /* still knocked loose at your feet, whichever way you face, and still off the picture */
           const start = pxFrom(HOME, m.ox * CREATURE, m.oy * CREATURE)
           expect(pxApart(start, me), said).toBeLessThan(0.75 * CREATURE)
-          expect(Math.abs(m.ox * CREATURE), said).toBeLessThan(264)
-          expect(Math.abs(m.oy * CREATURE), said).toBeLessThan(330)
+          expect(pxApart(start, HOME), said).toBeLessThan(3 * CREATURE)
         }
       }
   })
@@ -780,7 +666,7 @@ describe('who sways', () => {
 
 describe('the bits that come off', () => {
   const AT = { x: 0.4217, y: 0.6381 }
-  /** a stamp 200px by 250, and a cast landing 150px from its middle on the side `away` points from */
+  /** a 100px stamp, and a cast landing 150px from its middle on the side `away` points from */
   const hitFrom = (away: Aimed, apart = 150): Struck => {
     const { marks } = stamps([{ at: AT, widePx: 200 }])
     const [hit] = struck(
@@ -805,9 +691,8 @@ describe('the bits that come off', () => {
         expect(m.ink).toBe('#2e7d32')
         expect(m.age).toBe(0)
         expect(m.from).toEqual(AT)
-        /* it starts inside the picture: 100px from its middle to a side, 125 to its top… */
-        expect(Math.abs(m.ox) * CREATURE).toBeLessThan(100)
-        expect(Math.abs(m.oy) * CREATURE).toBeLessThan(125)
+        /* it starts inside the picture, which is 100px from its middle to its edge… */
+        expect(Math.hypot(m.ox, m.oy) * CREATURE).toBeLessThan(100)
         /* …on the side the blow came from, not the far one */
         expect(m.ox * away.x + m.oy * away.y).toBeLessThan(0)
         /* always upward: up the screen is negative */
@@ -838,43 +723,6 @@ describe('the bits that come off', () => {
     for (const m of motesFrom(hit, '#6d4c41')) {
       const start = pxFrom(AT, m.ox * CREATURE, m.oy * CREATURE)
       expect(pxApart(start, me)).toBeLessThan(0.5 * CREATURE)
-    }
-  })
-
-  /**
-   * ⚠️ OFF THE PICTURE, AT THE PLACE YOU HIT IT. Leaning on a tall tree near its top, the bits come
-   * off beside you and not half way down it; and over a long low fence they start on the fence and
-   * not in the air above it, where a circle as wide as the fence would have put them.
-   */
-  it('they start inside the picture, by you, whatever shape the picture is', () => {
-    for (const [ratio, widePx, w, h] of [
-      [0.4, 528, 264, 660],
-      [1, 528, 264, 264],
-      [3, 528, 264, 88],
-      [3, 60, 30, 10],
-    ]) {
-      const { marks } = stamps([{ at: AT, widePx }], shaped(ratio))
-      for (const along of [-0.9, 0, 0.9])
-        for (const [dx, dy, aim] of [
-          [-w - 8, along * h, { x: 1, y: 0 }],
-          [w + 8, along * h, { x: -1, y: 0 }],
-          [along * w, -h - 8, { x: 0, y: 1 }],
-          [along * w, h + 8, { x: 0, y: -1 }],
-        ] as Array<[number, number, Aimed]>) {
-          const say = `${ratio}, ${widePx} wide, from ${Math.round(dx)},${Math.round(dy)}`
-          const [hit] = struck(marks, swing(pxFrom(AT, dx, dy), aim, 44, 26), [], NOBODY)
-          expect(hit, say).toBeTruthy()
-          for (const m of motesFrom(hit, '#2e7d32')) {
-            /* on the picture, its very edge included */
-            expect(Math.abs(m.ox) * CREATURE, `${say}: across`).toBeLessThan(w + 1e-6)
-            expect(Math.abs(m.oy) * CREATURE, `${say}: down`).toBeLessThan(h + 1e-6)
-            /* and by you: 15% of the way in from a side, and a third of a creature either way */
-            expect(Math.abs(m.ox * CREATURE - dx), `${say}: beside you`).toBeLessThan(0.15 * w + 35)
-            expect(Math.abs(m.oy * CREATURE - dy), `${say}: level with you`).toBeLessThan(
-              0.15 * h + 35,
-            )
-          }
-        }
     }
   })
 

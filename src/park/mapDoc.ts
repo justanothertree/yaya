@@ -1,7 +1,7 @@
 import { readDrawing, type Drawing } from '../draw/strokes'
 import { inkBox } from '../pets/rig'
 import { ASPECT } from './strike'
-import { PARK, VIEW, type Spot } from './walk'
+import { PARK, type Spot } from './walk'
 import { readZone } from './zone'
 import type { Place, PlaceKind } from './mapOf'
 
@@ -148,13 +148,6 @@ export type MapDoc = {
 }
 
 /**
- * A picture's own shape, width over height. One that makes no sense counts as square, which is
- * the rule the map maker draws by.
- */
-export const ratioOf = (art: Drawing | undefined): number =>
-  art && art.ratio > 0.05 && art.ratio < 20 ? art.ratio : 1
-
-/**
  * The same drawing with the empty paper around it taken off.
  *
  * ⚠️ BECAUSE A STAMP IS THE THING, NOT THE PAGE IT WAS DRAWN ON. Somebody draws a small
@@ -180,7 +173,7 @@ export function cropToInk(d: Drawing): Drawing {
   if (!(bw > 0) || !(bh > 0)) return d
   /* already tight: nothing to gain, and a no-op keeps the palette's identity checks simple */
   if (bw > 0.985 && bh > 0.985) return d
-  const ratio = ratioOf(d)
+  const ratio = d.ratio > 0.05 && d.ratio < 20 ? d.ratio : 1
   const shortBefore = Math.min(ratio, 1)
   const shortAfter = Math.min(bw * ratio, bh)
   const fat = shortAfter > 0 ? shortBefore / shortAfter : 1
@@ -408,18 +401,6 @@ export function readMapDoc(v: unknown): MapDoc | null {
 }
 
 /**
- * Half a stamp's width and half its height as drawn, both in screen-heights.
- *
- * ⚠️ TWO NUMBERS, BECAUSE `wide` IS A FRACTION OF THE WORLD'S WIDTH AND ONLY ITS WIDTH. The same
- * fraction of the world's height is a shorter thing to look at, and a stamp's box used half of
- * `wide` both ways: every solid picture was a wall five eighths as tall as it was wide, whatever
- * had been drawn. So the height is asked for here, from the picture, and comes back in the unit
- * the width does.
- */
-const radiusOf = (p: Piece): number => ((p.wide * PARK.across) / 2) * ASPECT
-const halfOf = (doc: MapDoc, p: Piece): number => radiusOf(p) / ratioOf(doc.palette[p.art])
-
-/**
  * How big the world has to be to hold what was placed.
  *
  * ⚠️ COMPUTED, NOT STORED, so "it expands as far as you draw" is a fact about the pieces
@@ -435,7 +416,7 @@ export function worldOf(doc: MapDoc): { across: number; down: number } {
   let y1 = 0
   for (const p of doc.pieces) {
     x1 = Math.max(x1, p.at.x + p.wide / 2)
-    y1 = Math.max(y1, p.at.y + halfOf(doc, p) * VIEW.h)
+    y1 = Math.max(y1, p.at.y + p.wide / 2)
   }
   return {
     across: Math.max(PARK.across, Math.ceil(x1 * PARK.across)),
@@ -448,19 +429,14 @@ export function worldOf(doc: MapDoc): { across: number; down: number } {
  *
  * ⚠️ THE ONE PLACE A WIDTH BECOMES A `size`, and the only reason this function exists rather
  * than the editor writing `size` directly. `Place.size` is a RADIUS in screen-HEIGHTS: the
- * renderer draws `(size * 2) / ASPECT` of the field's width. So a width in world units becomes
+ * renderer draws `(size * 2) / ASPECT` of the field's width and `size * 2` of its height, which
+ * is what makes a round pond round. So a width in world units becomes
  *
  *     size = wide * PARK.across * ASPECT / 2
  *
  * — across to turn world units into screenfuls, ASPECT to turn a width into a height, and the
  * half to turn a diameter into a radius. Written out, because the last version of this had two
  * of those three missing and nearly cancelling.
- *
- * ⚠️ AND THE ONE PLACE A STAMP'S HEIGHT IS WORKED OUT, from the picture's own shape: `half`, in
- * the unit `size` is in. The drawing, the wall, the part you can stand on, "You are at" and what
- * a blow rocks all read that one number, because they have to change together. The park used to
- * draw every stamp square, which hid that its walls were not: with only the drawing put right, a
- * wide fence would have stopped people at nothing, above it and below it.
  */
 /**
  * ⚠️ SCENERY ONLY. A stamp with a `life` on it is a creature, and a creature is not a place:
@@ -473,21 +449,18 @@ export function placesOf(doc: MapDoc): Place[] {
   return doc.pieces
     .filter((p) => !p.life)
     .map((p, i) => {
-      const half = halfOf(doc, p)
-      /* the box is in world units and always has been — see solid.ts, where a wall is its box.
-         A half of each, and not one number for both: see halfOf */
-      const hw = p.wide / 2
-      const hh = half * VIEW.h
+      const size = ((p.wide * PARK.across) / 2) * ASPECT
+      const half = p.wide / 2
       return {
         /* ⚠️ unique, because a Mark is keyed by name and two rocks are two things. The index is
          what makes fifty copies of one drawing fifty separate places you can stand on. */
         name: `${doc.palette[p.art]?.name || 'place'} ${i + 1}`,
         at: p.at,
-        size: radiusOf(p),
-        half,
+        size,
         kind: p.kind,
         top: p.top,
-        box: { x0: p.at.x - hw, y0: p.at.y - hh, x1: p.at.x + hw, y1: p.at.y + hh },
+        /* the box is in world units and always has been — see solid.ts, where a wall is its box */
+        box: { x0: p.at.x - half, y0: p.at.y - half, x1: p.at.x + half, y1: p.at.y + half },
         /* ⚠️ AND THE PICTURE ITSELF, which is the whole point of stamping one. Without this the
          park draws its own mound for the kind and the drawing never appears anywhere but the
          editor — two views of one map that do not agree. */

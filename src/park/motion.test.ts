@@ -14,17 +14,7 @@ import {
 } from './strike'
 import { PARK, restingWalker, type Spot } from './walk'
 import { POUNCE, shaped, type Attack } from '../pets/attack'
-import {
-  canSee,
-  carried,
-  clearOf,
-  doorAt,
-  inWall,
-  slideAround,
-  SOLID,
-  wallOf,
-  type Wall,
-} from './solid'
+import { canSee, carried, clearOf, inWall, slideAround, SOLID, wallOf, type Wall } from './solid'
 import { blankZone, brushZone, ZONE, zoneWalls } from './zone'
 
 /**
@@ -324,7 +314,7 @@ describe('walking into a wall', () => {
   it('and with nothing in the way it changes nothing', () => {
     const to = { x: 0.8, y: 0.2 }
     expect(slideAround({ x: 0.3, y: 0.5 }, to, [])).toEqual(to)
-    expect(slideAround({ x: 0.3, y: 0.2 }, to, wall)).toEqual(to)
+    expect(slideAround({ x: 0.3, y: 0.5 }, to, wall)).toEqual(to)
   })
 
   it('and however many overlap, you end up out of all of them', () => {
@@ -692,64 +682,6 @@ describe('a roll or a lunge at a wall', () => {
   })
 
   /**
-   * ⚠️ A FENCE LOWER THAN ONE FRAME OF A ROLL. Pixels of a world 3000 tall: 6.8 and 8.8 are the thinnest
-   * a stamp can be, half a creature wide with the map maker's scatter and without, 17.6 is one creature
-   * wide at 5 to 1 and 44 is one and a half at 3 to 1. From every distance, because which frame meets the
-   * fence is luck. Nothing is asked of the boxes: you were above it, so you still are. Up and down as
-   * well as across, and at the slowest a phone goes.
-   */
-  it.each([6.8, 8.8, 17.6, 44])('never comes out of the far side of a fence %s tall', (tall) => {
-    const top = 0.5
-    const foot = top + tall / 3000
-    const fence = [wallOf(0.2, top, 0.8, foot, 'fence', 1)]
-    /* a post is never under 34 pixels across, which is half a creature shrunk by the scatter */
-    const post = [wallOf(top, 0.2, top + Math.max(34, tall) / 4800, 0.8, 'post', 1)]
-    const through: string[] = []
-    let past = 0
-    for (const dt of [1 / 60, 1 / 30, 1 / 20])
-      for (let gap = 1; gap <= 90; gap += 1) {
-        const say = `${gap} away, ${Math.round(1 / dt)} a second`
-        const above = { x: 0.5, y: top - gap / 3000 }
-        const below = { x: 0.5, y: foot + gap / 3000 }
-        const left = { x: top - gap / 4800, y: 0.5 }
-        if (last(roll(above, [], { x: 0, y: 1 }, dt)).y > foot) past++
-        if (last(roll(above, fence, { x: 0, y: 1 }, dt)).y > top) through.push(`down, ${say}`)
-        if (last(roll(below, fence, { x: 0, y: -1 }, dt)).y < foot) through.push(`up, ${say}`)
-        if (last(roll(left, post, RIGHT, dt)).x > top) through.push(`right, ${say}`)
-      }
-    expect(through).toEqual([])
-    /* and most of them would have been over it with no fence there */
-    expect(past).toBeGreaterThan(150)
-  })
-
-  /* and a walk, which goes on being pushed: a frame of it is 5 pixels, and 15 at twenty a second */
-  it.each([6.8, 8.8, 17.6])('and is not walked through either, %s tall', (tall) => {
-    const top = 0.5
-    const foot = top + tall / 3000
-    const fence = [wallOf(0.2, top, 0.8, foot, 'fence', 1)]
-    for (const step of [3, 5, 7.5, 10, 15])
-      for (let gap = 1; gap <= 40; gap += 0.5) {
-        let down: Spot = { x: 0.5, y: top - gap / 3000 }
-        let up: Spot = { x: 0.5, y: foot + gap / 3000 }
-        for (let i = 0; i < 60; i++) {
-          down = slideAround(down, { x: down.x, y: down.y + step / 3000 }, fence)
-          up = slideAround(up, { x: up.x, y: up.y - step / 3000 }, fence)
-        }
-        expect(down.y, `down, ${step} at a time from ${gap}`).toBeLessThanOrEqual(top)
-        expect(up.y, `up, ${step} at a time from ${gap}`).toBeGreaterThanOrEqual(foot)
-      }
-  })
-
-  /* stopped at the end of a fence and not past it: the part of a long move after the corner is free */
-  it('and a long step past the end of a fence goes round it, not back to where it began', () => {
-    const fence = [wallOf(0.3, 0.5, 0.5, 0.51, 'fence', 1)]
-    const at = slideAround({ x: 0.49, y: 0.498 }, { x: 0.53, y: 0.538 }, fence)
-    expect(at.x).toBeCloseTo(0.53, 6)
-    expect(at.y).toBeGreaterThan(0.51)
-    expect(at.y).toBeLessThan(0.538)
-  })
-
-  /**
    * ⚠️ AND AT PAINT, WHICH IS MANY BOXES AND NOT ONE. Along the middle of every row of cells the
    * pond lies across and along every line between two rows, from two cells short of where the
    * pond starts on that line, found by walking the cells rather than by asking the boxes.
@@ -811,181 +743,6 @@ describe('a roll or a lunge at a wall', () => {
           expect(inWall(s, hedge), `gap ${gap} at ${dt}`).toBeNull()
           expect(s.x, `gap ${gap} at ${dt}`).toBeLessThanOrEqual(FACE)
         }
-  })
-})
-
-describe('where a door is opened from', () => {
-  /** pixels from the middle of a world 4800 by 3000, and a creature is 88 of them */
-  const px = (x: number, y: number): Spot => ({ x: 0.5 + x / 4800, y: 0.5 + y / 3000 })
-  const box = (x0: number, y0: number, x1: number, y1: number) => {
-    const [a, b] = [px(x0, y0), px(x1, y1)]
-    return wallOf(a.x, a.y, b.x, b.y, 'house', 1)
-  }
-  const square = (side: number) => box(-side / 2, -side / 2, side / 2, side / 2)
-  /* the map maker's own size: 264 across, so its ring is 132 to either side and 82.5 up and down */
-  const door = (x: number, y: number, to = 'in') => ({ at: px(x, y), wide: 0.055, to })
-  /* two creatures */
-  const near = { x: 176 / 4800, y: 176 / 3000 }
-  const open = (s: Spot, doors = [door(0, 151)], solids = [square(528)]) =>
-    doorAt(s, doors, solids, near)?.to ?? null
-  /** walk straight at a house until it stops you, and say whether the door opens where you end up */
-  const walkUp = (
-    from: [number, number],
-    by: [number, number],
-    d = door(0, 151),
-    w = square(528),
-  ) => {
-    let s = px(...from)
-    for (let i = 0; i < 400; i++)
-      s = slideAround(s, { x: s.x + by[0] / 4800, y: s.y + by[1] / 3000 }, [w])
-    expect(inWall(s, [w])).toBeNull()
-    return open(s, [d], [w])
-  }
-
-  it('is its own ring and nothing else, out on the grass', () => {
-    const grass = [door(0, 700)]
-    expect(open(px(0, 700), grass)).toBe('in')
-    expect(open(px(130, 700), grass)).toBe('in')
-    expect(open(px(134, 700), grass)).toBeNull()
-    expect(open(px(0, 781), grass)).toBe('in')
-    expect(open(px(0, 784), grass)).toBeNull()
-    expect(open(px(0, 268), grass)).toBeNull()
-  })
-
-  /* whatever the speed: a walk is about 5 pixels a frame, and 15 on a slow phone */
-  it('is wherever a house stops you, level with one drawn on its front', () => {
-    for (const step of [1, 5, 15]) {
-      expect(walkUp([0, 500], [0, -step]), `${step}`).toBe('in')
-      expect(walkUp([125, 500], [0, -step]), `${step}`).toBe('in')
-      expect(walkUp([140, 500], [0, -step]), `${step}: beside the door`).toBeNull()
-      expect(walkUp([0, -500], [0, step]), `${step}: from behind`).toBeNull()
-      expect(walkUp([500, 151], [-step, 0]), `${step}: from the side`).toBeNull()
-    }
-  })
-
-  /**
-   * ⚠️ AND NOT FROM THE STREET. Half a creature from the foot is somebody walking past, or the start of
-   * a map whose house you come out of: a door you are put down on stays shut until you have been off it.
-   */
-  it('and not a few steps back from it', () => {
-    for (const back of [20, 30, 44, 60, 88])
-      for (const x of [-100, 0, 100]) expect(open(px(x, 264 + back)), `${back} back`).toBeNull()
-  })
-
-  /* 150 pixels in from two of its sides, which is further than its own ring reaches from either */
-  it('and every side it is near to, near a corner', () => {
-    for (const x of [-1, 1])
-      for (const y of [-1, 1]) {
-        const d = door(x * 114, y * 114)
-        const say = `${x},${y}`
-        expect(walkUp([x * 114, y * 500], [0, -5 * y], d), say).toBe('in')
-        expect(walkUp([x * 500, y * 114], [-5 * x, 0], d), say).toBe('in')
-        expect(walkUp([-x * 500, y * 114], [5 * x, 0], d), `${say}: the far side`).toBeNull()
-        expect(walkUp([x * 114, -y * 500], [0, 5 * y], d), `${say}: the far end`).toBeNull()
-        /* and only level with it, along the side as along the foot */
-        expect(walkUp([x * 500, y * 200], [-5 * x, 0], d), `${say}: too far along`).toBeNull()
-        expect(open(px(x * 290, y * 114), [d]), `${say}: a step back`).toBeNull()
-      }
-  })
-
-  /* the middle of a drawn door is in one place in the picture, whatever size the picture is stamped */
-  it('and the foot of a big house as well as a small one', () => {
-    for (const creatures of [3, 6, 10, 12, 24]) {
-      const side = creatures * 88
-      const at = door(0, side / 2 - side * 0.215)
-      expect(walkUp([0, side / 2 + 200], [0, -5], at, square(side)), `${creatures}`).toBe('in')
-    }
-    /* half way up is two creatures or less on a small one, and is not on a big one */
-    expect(walkUp([0, 400], [0, -5], door(0, 0), square(3 * 88))).toBe('in')
-    expect(walkUp([0, 1500], [0, -5], door(0, 0), square(24 * 88))).toBeNull()
-  })
-
-  it('and not the far side of a house it is deep inside', () => {
-    for (const [from, by] of [
-      [
-        [0, 500],
-        [0, -5],
-      ],
-      [
-        [0, -500],
-        [0, 5],
-      ],
-      [
-        [500, 0],
-        [-5, 0],
-      ],
-      [
-        [-500, 0],
-        [5, 0],
-      ],
-    ] as Array<[[number, number], [number, number]]>)
-      expect(walkUp(from, by, door(0, 0))).toBeNull()
-  })
-
-  /**
-   * ⚠️ A HEDGE IS OFTEN TWO STAMPS THICK, and the one in front is not the one the door is in. All of the
-   * pictures that touch are one thing to walk up to, so they are one thing to lean on.
-   */
-  it('and the front of a hedge made of several, when the door is behind the nearest row', () => {
-    /** rows of one-creature squares from the top down, each `apart` under the last */
-    const rows = (many: number, apart = 88, side = 88) =>
-      Array.from({ length: many * 5 }, (_, i) => {
-        const [x, y] = [((i % 5) - 2.5) * side, Math.floor(i / 5) * apart]
-        return box(x, y, x + side, y + side)
-      })
-    const from = (x: number, y: number, by: number, solids: Wall[], d: ReturnType<typeof door>) => {
-      let s = px(x, y)
-      for (let i = 0; i < 400; i++) s = slideAround(s, { x: s.x, y: s.y + by / 3000 }, solids)
-      expect(inWall(s, solids)).toBeNull()
-      return open(s, [d], solids)
-    }
-    /* in the middle of it, which is on the line where two rows meet, and in the row furthest away */
-    for (const y of [88, 44])
-      for (const x of [0, 20, 44, 120]) {
-        expect(from(x, 500, -5, rows(2), door(0, y)), `${x}, a door at ${y}, from below`).toBe('in')
-        expect(from(x, -300, 5, rows(2), door(0, y)), `${x}, a door at ${y}, from above`).toBe('in')
-      }
-    /* rows that are thinner, and more of them: still no further in than two creatures */
-    expect(from(0, 500, -5, rows(4, 40, 40), door(0, 20))).toBe('in')
-    expect(from(0, 700, -5, rows(4), door(0, 44))).toBeNull()
-    /* laid a hair apart, as a hand lays them, there is no getting between */
-    expect(from(0, 500, -5, rows(2, 96), door(0, 44))).toBe('in')
-    /* ⚠️ but with a way between, the front one is somebody else's fence */
-    expect(from(0, 500, -5, rows(2, 130), door(0, 44))).toBeNull()
-  })
-
-  /* two houses joined at one end, and you against the first with your back to the second */
-  it('and not one behind you, across the alley', () => {
-    const yard = [box(-200, -300, 400, -100), box(-200, -100, 0, 50), box(-200, 50, 400, 600)]
-    expect(open(px(20, -94), [door(-20, 300)], yard)).toBeNull()
-    expect(open(px(20, -94), [door(-20, -200)], yard)).toBe('in')
-  })
-
-  /* level with the door along a line, and nowhere near the house */
-  it('and not from beside a house narrower than its door, on the way past', () => {
-    const tower = box(-50, -264, 50, 264)
-    for (let y = 400; y > -400; y -= 5)
-      for (const x of [-70, 70])
-        expect(open(px(x, y), [door(0, 100)], [tower]), `${x},${y}`).toBe(
-          Math.hypot(x / 132, (y - 100) / 82.5) < 1 ? 'in' : null,
-        )
-    expect(walkUp([0, 500], [0, -5], door(0, 100), tower)).toBe('in')
-  })
-
-  it('and the nearest, when two are in reach, whichever was put down first', () => {
-    const narrow = box(-100, -264, 100, 264)
-    const left = door(-60, 200, 'left')
-    const right = door(60, 200, 'right')
-    for (const both of [
-      [left, right],
-      [right, left],
-    ]) {
-      expect(open(px(107.2, 200), both, [narrow])).toBe('right')
-      expect(open(px(-107.2, 200), both, [narrow])).toBe('left')
-      /* and on the grass with no house, where their rings cross */
-      expect(open(px(10, 200), both, [])).toBe('right')
-      expect(open(px(-10, 200), both, [])).toBe('left')
-    }
   })
 })
 
