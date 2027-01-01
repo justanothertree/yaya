@@ -2133,9 +2133,9 @@ describe('the line under the page', () => {
     expect(line()).toMatch(/^Not here yet — /)
   })
 
-  /* The owner, 30 Dec 2026: it still said "no ratings yet" after rating. `movies_rated` counts a
-     map that was emptied on 3 Nov, so it is 0 here whatever has been rated — as it is for every
-     member — and the achievements beside it count the rows. */
+  /* The owner, 30 Dec 2026: it still said "no ratings yet" after rating. `movies_rated` was 0 for
+     every member then, and is still 0 for somebody who has rated no films (§101), so it is 0 here.
+     The achievements beside it count every rating. */
   describe('about ratings', () => {
     const rated = (have: number) =>
       ok([
@@ -2198,7 +2198,7 @@ describe('the line under the page', () => {
       expect(theirLine()).toContain('no ratings you can see')
     })
 
-    /* signed out nothing asks for achievements, and there movies_rated does count the rows */
+    /* signed out nothing asks for achievements, and there movies_rated is every rating */
     it('signed out, takes the page’s own count', async () => {
       answers.get_public_profile = [ok({ ...BO, blocks: [] })]
       render(<Profile authed={false} />)

@@ -856,22 +856,23 @@ jobs:
           fi
           echo "rolled back: both SELECT policies are today's again"
 
-      # ⏸ DRAFT, NOT APPLIED: the 🎬 Movies card on a member's page counts ratings again
-      # (docs/2026-12-30-movies-card-counts-ratings.DRAFT.sql, OPEN-DECISIONS §101). It counted the
-      # per-film map that 20261103182532 emptied on 3 Nov, so it has been 0 for everybody since.
-      # ⚠️ `db reset` builds from the 4 Nov dump and no migration since names get_member_profile, so
-      # TODAY's function is asked first: it must go red for the counts and for nothing else, so what
-      # it withholds is not what changes. Then the draft, green, and everything in the function but
-      # the one statement the same to the character. It runs AGAIN, which must refuse. Then wrong
-      # versions of it, each made inside the transaction the test rolls back, each red for its own
-      # check. Then the rollback, which must give the function back byte for byte.
+      # ✅ APPLIED 31 Dec 2026 as 20270101044038_movies_card_counts_ratings: the 🎬 Movies card on a
+      # member's page counts ratings again
+      # (docs/applied/2026-12-30-movies-card-counts-ratings.DRAFT.sql, OPEN-DECISIONS §101). It
+      # counted the per-film map that 20261103182532 emptied on 3 Nov, so it was 0 for everybody.
+      # ⚠️ `db reset` builds from the 4 Nov dump, which holds the function as production had it until
+      # then, so the function as it WAS is asked first: it must go red for the counts and for nothing
+      # else, so what it withholds is not what changed. Then the migration, green, and everything in
+      # the function but the one statement the same to the character. It runs AGAIN, which must
+      # refuse. Then wrong versions of it, each made inside the transaction the test rolls back, each
+      # red for its own check. Then the rollback, which must give the function back byte for byte.
       - name: Run the Movies card checks
         run: |
           DB_URL="$(supabase status -o env | grep '^DB_URL=' | cut -d= -f2- | tr -d '"')"
           if [ -z "$DB_URL" ]; then
             DB_URL="postgresql://postgres:postgres@127.0.0.1:54322/postgres"
           fi
-          D=docs/2026-12-30-movies-card-counts-ratings.DRAFT.sql
+          D=supabase/migrations/20270101044038_movies_card_counts_ratings.sql
           R=docs/2026-12-30-movies-card-counts-ratings.ROLLBACK.sql
           T=supabase/tests/movies-card-counts-ratings.sql
           FN="'public.get_member_profile(text)'::regprocedure"
