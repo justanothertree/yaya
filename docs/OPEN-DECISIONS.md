@@ -7194,3 +7194,24 @@ about two seconds, and past it they were gone. GitHub keeps a copy of each file 
 dropped the old ones the moment a deploy landed (watched on 30 Dec), so the list read is the last one
 published. Not known: how many files GitHub hands out before it says to slow down, and how long it takes
 to publish a site near 200 MB (6 MB takes 9 seconds, and the limit is ten minutes).
+
+---
+
+## 100. A saved file waits a minute for you (30 Dec 2026)
+
+On `fix/download-link-stays`. A picture, GIF or shot file saved from Paint was let go of after one
+second. An iPhone asks "Do you want to download…?" first and reads the file when you answer, so
+anybody slower than that got nothing. It is held for a minute now, and the link is on the page while
+it is pressed, which some browsers need.
+
+- **100a. The account's backup file goes the same way** — default taken. It had the same second, and it
+  is the one file nobody wants to find missing. Both use one helper now, `src/lib/saveFile.ts`.
+- **100b. Up to a minute of files is kept in memory.** Pressing Save ten times on a big GIF holds ten
+  of them until each one's minute is up. The other choice is a shorter hold, and a slower thumb gets
+  nothing.
+
+**The same second is in other rooms**, left for whoever owns them: Chronicle's copy
+(`src/chronicle/YourCopy.tsx`), the Instrument's MIDI file (`src/instrument/ExportSong.tsx`) and the
+Lab's toys (`src/gpu/*Demo.tsx`, `morphExport.ts`). Each can call `saveFile` instead.
+
+**Not checked:** a real iPhone. What is tested is a browser that reads the file half a minute later.

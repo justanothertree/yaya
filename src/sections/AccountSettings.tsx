@@ -12,6 +12,7 @@ import { previewMember, PREVIEW_ME, PREVIEW_GROUPS } from '../dev/previewMember'
 import { hasFinanceSupabaseEnv } from '../finance/env'
 import { getSupabaseClient } from '../finance/client'
 import { read } from '../lib/read'
+import { saveFile } from '../lib/saveFile'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { site } from '../config/site'
 import { VisibilityPicker } from '../components/VisibilityPicker'
@@ -1145,16 +1146,8 @@ function BackupCard() {
   const counts = myBackupCounts()
   const total = backupTotal(counts)
 
-  const download = () => {
-    const blob = new Blob([JSON.stringify(mine)], { type: 'application/json' })
-    const url = URL.createObjectURL(blob)
-    const a = document.createElement('a')
-    a.href = url
-    a.download = backupName()
-    a.click()
-    /* the object URL holds the whole backup in memory until it is let go of */
-    setTimeout(() => URL.revokeObjectURL(url), 1000)
-  }
+  const download = () =>
+    saveFile(new Blob([JSON.stringify(mine)], { type: 'application/json' }), backupName())
 
   const load = async (f: File) => {
     setBusy(true)

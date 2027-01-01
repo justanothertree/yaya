@@ -314,21 +314,8 @@ export function fileNameFor(d: Drawing, ext: string): string {
   return `${slug}-${stamp}.${ext}`
 }
 
-/**
- * Hand a file to the browser.
- *
- * ⚠️ The object URL holds the whole file in memory until it is let go of — the same note the
- * account backup carries, and the reason both revoke on a timer rather than immediately: revoking
- * in the same tick can beat the download starting in some browsers.
- */
-export function save(blob: Blob, name: string) {
-  const url = URL.createObjectURL(blob)
-  const a = document.createElement('a')
-  a.href = url
-  a.download = name
-  a.click()
-  setTimeout(() => URL.revokeObjectURL(url), 1000)
-}
+/** Hand a file to the browser: the one way the site has, which the account backup uses too. */
+export { saveFile as save } from '../lib/saveFile'
 
 /** Bytes, for a line of copy that has to fit on a phone. */
 export const sizeLabel = (n: number) =>
