@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
    browser (tsconfig.app.json has no node types), and `npm run typecheck` refuses node:fs here. */
 import html from '../../index.html?raw'
 import notFound from '../../public/404.html?raw'
+import resumePage from '../../public/resume.html?raw'
 import ogImage from '../../public/og-image.png?inline'
 import robots from '../../public/robots.txt?raw'
 import manifestText from '../../public/site.webmanifest?raw'
@@ -769,11 +770,11 @@ describe('index.html with scripts off', () => {
 
 describe('public/404.html: what a mistyped address gets', () => {
   /* ⚠️ THE HOST SERVES THIS, NOT THE APP, AND FOR A WRONG ADDRESS AT ANY DEPTH. Until 24 Dec 2026
-     there was no such file and evancook.dev/resume was answered with the host's own grey page
+     there was no such file and a mistyped path was answered with the host's own grey page
      (asked with curl that day: 404, titled "Page not found · GitHub Pages"). Nothing here can
      say the host picks the file up: that is its documented behaviour for a file of this name at
      the top of the site, and it shows only once deployed. What is held is that the file is fit
-     to be served that way. */
+     to be served that way. /resume is no longer one of those addresses: public/resume.html is. */
   const page = notFound.replace(/<!--[\s\S]*?-->/g, '')
   const body = page.slice(page.indexOf('<body'))
 
@@ -872,11 +873,77 @@ describe('public/404.html: what a mistyped address gets', () => {
   })
 })
 
+describe('public/resume.html: the address somebody types for the résumé', () => {
+  /* ⚠️ GITHUB PAGES SERVES resume.html AT /resume, the same mapping that already answers
+     /singer-vibe from singer-vibe.html (asked of the live site, 1 Jan 2027: both 200). Until
+     this file, /resume was a 404. Nothing here can say the host does that for this file: it
+     shows only once deployed. What is held is that the file is fit to be that address. */
+  const page = resumePage.replace(/<!--[\s\S]*?-->/g, '')
+  const body = page.slice(page.indexOf('<body'))
+
+  it('is a whole page of its own, in English, that a phone can read', () => {
+    expect(/^<!doctype html>/i.test(resumePage)).toBe(true)
+    expect(/<html\s+lang="en"/.test(page)).toBe(true)
+    const m = tags('meta', page)
+    expect(m.some((t) => t.charset?.toLowerCase() === 'utf-8')).toBe(true)
+    expect(m.filter((t) => t.name === 'viewport').map((t) => t.content)).toEqual([
+      'width=device-width, initial-scale=1.0',
+    ])
+  })
+
+  it('says the front door’s own words, so a paste of /resume unfurls as the site', () => {
+    const title = /<title>([^<]*)<\/title>/.exec(page)?.[1]
+    expect(title).toBe(site.title)
+    const metas = tags('meta', page)
+    const meta = (key: string) =>
+      metas.filter((t) => t.name === key || t.property === key).map((t) => t.content)
+    expect(meta('description')).toEqual([site.description])
+    expect(meta('og:title')).toEqual([site.title])
+    expect(meta('og:description')).toEqual([site.description])
+    expect(meta('twitter:title')).toEqual([site.title])
+    expect(meta('twitter:description')).toEqual([site.description])
+    expect(meta('og:image')).toEqual([`https://${site.domain}/og-image.png`])
+    expect(
+      tags('link', page)
+        .filter((l) => l.rel === 'canonical')
+        .map((l) => l.href),
+    ).toEqual([site.url])
+  })
+
+  it('sends the browser to /#home, which is the résumé, and not to a bare /', () => {
+    /* ⚠️ A BARE / IS FEED FOR A MEMBER. landingOf sends a visit with no hash to Feed when Feed
+       is offered; #home is the portfolio. Somebody who typed /resume asked for the résumé. */
+    const refresh = tags('meta', page).filter((t) => t['http-equiv'] === 'refresh')
+    expect(refresh.map((t) => t.content)).toEqual(['0; url=/#home'])
+    expect(page).toMatch(/location\.replace\(\s*'\/#home'\s*\)/)
+    const links = tags('a', body)
+    expect(links.map((a) => a.href)).toEqual(['/#home'])
+    const names = [...body.matchAll(/<a\b[^>]*>([\s\S]*?)<\/a>/g)].map((a) => text(a[1]))
+    expect(names).toEqual(['Open the résumé'])
+    /* in-page addresses start at the top of the site, as 404.html's do. Canonical and og:url
+       are absolute on purpose: a scraper reads them detached from the page. */
+    const asked = [...page.matchAll(/\b(?:href|src)\s*=\s*"([^"]*)"/g)].map((a) => a[1])
+    expect(asked.length).toBeGreaterThan(1)
+    for (const address of asked) {
+      if (address === site.url) continue
+      expect(address, address).toMatch(/^\//)
+    }
+  })
+
+  it('can be read if the redirect never runs: a heading, and the one link to press', () => {
+    const h1 = [...body.matchAll(/<h1>([\s\S]*?)<\/h1>/g)].map((h) => text(h[1]))
+    expect(h1).toEqual(['The résumé is the front page.'])
+    expect(body.match(/<main>/g)?.length).toBe(1)
+    expect(text(body)).toContain(site.name)
+  })
+})
+
 describe('public/: the files read instead of the page', () => {
-  it('lists the one address the site has', () => {
+  it('lists the front page, and the résumé address somebody types', () => {
     const locs = [...sitemap.matchAll(/<loc>([^<]*)<\/loc>/g)].map((m) => m[1])
-    /* every room is a #fragment of one page — a sitemap of fragments is one page five times */
-    expect(locs).toEqual([site.url])
+    /* every room is a #fragment of one page — a sitemap of fragments is one page five times.
+       /resume is a path, not a fragment, and it is the address this finding is about. */
+    expect(locs).toEqual([site.url, `${site.url}resume`])
   })
 
   it('points crawlers at that sitemap', () => {
