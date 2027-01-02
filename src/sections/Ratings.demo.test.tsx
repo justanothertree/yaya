@@ -152,6 +152,21 @@ it('a person’s own numbers are against everybody', () => {
   )
 })
 
+/* ⚠️ odd, and left alone with the rest of the demo: signed in, the dialog shows a score as it is given */
+it('a title’s own dialog goes on saying what it said when it was opened', async () => {
+  press('Dune — see all ratings')
+  const dialog = screen.getByRole('dialog', { name: /Dune/ })
+  const before = dialog.textContent
+  press('Edit', dialog)
+  const sheet = screen.getByRole('dialog', { name: 'Evan · Dune' })
+  fireEvent.change(within(sheet).getByRole('spinbutton'), { target: { value: '35' } })
+  press('Save', sheet)
+  await settle()
+  expect(dialog.textContent).toBe(before)
+  press('Close', dialog)
+  expect(detail('Dune')).toContain('Evan🔥35Edit')
+})
+
 it('a visitor can rate as anybody, and a first score brings a column', async () => {
   await rate('Evan', 'Pho', '55')
   expect(rows()[2]).toBe('3 | 🍔Pho2026-11✕ | 55 | – | 55 | —')

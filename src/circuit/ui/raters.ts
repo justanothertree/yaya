@@ -9,6 +9,23 @@ export type You = { id: string; name: string }
 type Title = Pick<Movie, 'groupId' | 'ratings'>
 
 /**
+ * Whether a title you have been sent is one for you, by your account.
+ *
+ * ⚠️ AN ADMIN IS SENT EVERYBODY'S. The policy on titles ends `or is_admin()` and the one on ratings does
+ * not, so a title somebody kept to themselves was on the site owner's board by name, with a Rate
+ * button the server refuses. One in no circuit is its maker's, and anybody's who has rated it, which
+ * is the rule the ratings go by (`movie_visible`). Not drawing it does not stop it being sent: that is
+ * the policy's to change, see OPEN-DECISIONS §113.
+ *
+ * Not knowing who made it is no reason to hide it: it was just added, or is from a board this device
+ * kept before that was read.
+ */
+export function isForYou(title: Title & Pick<Movie, 'createdBy'>, me: string): boolean {
+  if (title.groupId || title.createdBy === undefined) return true
+  return title.createdBy === me || me in title.ratings
+}
+
+/**
  * The people of a circuit, by the id their ratings are kept under.
  *
  * ⚠️ DERIVED FROM CIRCUIT MEMBERSHIP, never written out. This was `MV_PIDS`, five person

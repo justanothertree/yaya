@@ -18,6 +18,25 @@ const sent: string[] = []
 /** title inserts the server has been sent and has not answered: each lands it, or refuses it */
 const out: Array<{ land: () => void; refuse: () => void }> = []
 const no = (message: string): Answer => ({ error: { code: '42501', message } })
+/** while this is on, a rating or a clear is taken by the server and its answer waits here */
+let holding = false
+const answers: Array<(a?: Answer) => void> = []
+/** the requests called off, as sent */
+const off: string[] = []
+/** one write of a rating: what it does is done as it is sent, as a slow answer's is */
+function request(what: string, write: () => Answer) {
+  sent.push(what)
+  const said = write()
+  const answer = holding
+    ? new Promise<Answer>((done) => answers.push((a = said) => done(a)))
+    : Promise.resolve(said)
+  return Object.assign(answer, {
+    abortSignal(s: AbortSignal) {
+      s.addEventListener('abort', () => off.push(what))
+      return answer
+    },
+  })
+}
 const key = (r: Row) => `${String(r.movie_id)}::${String(r.user_id)}`
 
 const fake = {
@@ -35,25 +54,30 @@ const fake = {
         }),
       )
     },
-    upsert: async (row: Row): Promise<Answer> => {
-      if (table !== 'circuit_ratings') {
-        sent.push(`edit ${String(row.id)}`)
+    upsert: (row: Row) => {
+      if (table !== 'circuit_ratings')
+        return request(`edit ${String(row.id)}`, () => ({ error: null }))
+      return request(`rate ${String(row.movie_id)} ${String(row.score)}`, () => {
+        if (!held.movies.has(String(row.movie_id)))
+          return no('new row violates row-level security policy for table "circuit_ratings"')
+        held.ratings.set(key(row), row)
         return { error: null }
-      }
-      sent.push(`rate ${String(row.movie_id)}`)
-      if (!held.movies.has(String(row.movie_id)))
-        return no('new row violates row-level security policy for table "circuit_ratings"')
-      held.ratings.set(key(row), row)
-      return { error: null }
+      })
     },
     delete: () => {
       const where: Row = {}
+      /* PostgREST's shape: nothing is sent until it is awaited */
+      const signals: AbortSignal[] = []
       const q = {
         eq: (col: string, v: unknown) => ((where[col] = v), q),
-        then: (done: (a: Answer) => unknown) => {
-          sent.push(`clear ${String(where.movie_id)}`)
-          held.ratings.delete(key(where))
-          return Promise.resolve({ error: null } as Answer).then(done)
+        abortSignal: (s: AbortSignal) => (signals.push(s), q),
+        then: (done: (a: Answer) => unknown, fail?: (e: unknown) => unknown) => {
+          const asked = request(`clear ${String(where.movie_id)}`, () => {
+            held.ratings.delete(key(where))
+            return { error: null }
+          })
+          for (const s of signals) asked.abortSignal(s)
+          return asked.then(done, fail)
         },
       }
       return q
@@ -108,11 +132,15 @@ const open = async () => {
 beforeEach(() => {
   held.movies = new Map([['m-heat', { id: 'm-heat', title: 'Heat', group_id: null }]])
   held.ratings = new Map()
-  for (const list of [sent, out, said]) list.length = 0
+  for (const list of [sent, out, said, answers, off]) list.length = 0
+  holding = false
   kept.clear()
   vi.spyOn(console, 'error').mockImplementation(() => undefined)
 })
-afterEach(() => void vi.restoreAllMocks())
+afterEach(() => {
+  vi.useRealTimers()
+  vi.restoreAllMocks()
+})
 
 describe('a rating of a title that is still being added', () => {
   it('is sent once the title is there, and kept whole', async () => {
@@ -125,7 +153,7 @@ describe('a rating of a title that is still being added', () => {
     expect(s.getState().ratings?.map((r) => r.score)).toEqual([82])
     out[0].land()
     await Promise.all([added, rated])
-    expect(sent).toEqual(['add m-fargo', 'rate m-fargo'])
+    expect(sent).toEqual(['add m-fargo', 'rate m-fargo 82'])
     expect([...held.ratings.values()]).toMatchObject([
       {
         movie_id: 'm-fargo',
@@ -162,7 +190,7 @@ describe('a rating of a title that is still being added', () => {
     expect(sent).toEqual(['add m-fargo'])
     out[0].land()
     await Promise.all([added, rated, undone])
-    expect(sent).toEqual(['add m-fargo', 'rate m-fargo', 'clear m-fargo'])
+    expect(sent).toEqual(['add m-fargo', 'rate m-fargo 82', 'clear m-fargo'])
     expect(held.ratings.size).toBe(0)
     expect(said).toEqual([])
   })
@@ -180,12 +208,133 @@ describe('a rating of a title that is still being added', () => {
   })
 })
 
+/**
+ * ⚠️ WHAT WAITED FOR A TITLE WAS LET GO TOGETHER, and the last to land won. A clear took longer over
+ * it than a save, so rated, cleared and rated again, the clear was sent last: the server held
+ * nothing, the new score was on screen and nothing was said (review, 1 Jan 2027).
+ */
+describe('several writes of one rating', () => {
+  const now = (s: { getState: () => { ratings?: Rating[] } }) =>
+    s.getState().ratings?.map((r) => r.score)
+  const scores = () => [...held.ratings.values()].map((r) => r.score)
+
+  it('rated, cleared and rated again before the title is there, is the last of them', async () => {
+    const s = await open()
+    const all = [
+      s.saveMovie(FARGO),
+      s.saveRating(rating('m-fargo', 82)),
+      s.deleteRating('m-fargo::zed'),
+      s.saveRating(rating('m-fargo', 64)),
+    ]
+    await settle()
+    expect(sent).toEqual(['add m-fargo'])
+    out[0].land()
+    await Promise.all(all)
+    expect(sent).toEqual(['add m-fargo', 'rate m-fargo 82', 'clear m-fargo', 'rate m-fargo 64'])
+    expect(scores()).toEqual([64])
+    expect(now(s)).toEqual([64])
+    expect(said).toEqual([])
+  })
+
+  it('so is rated, undone and redone', async () => {
+    const s = await open()
+    const all = [s.saveMovie(FARGO), s.saveRating(rating('m-fargo', 82)), s.undo(), s.redo()]
+    await settle()
+    out[0].land()
+    await Promise.all(all)
+    expect(sent).toEqual(['add m-fargo', 'rate m-fargo 82', 'clear m-fargo', 'rate m-fargo 82'])
+    expect(scores()).toEqual([82])
+    expect(now(s)).toEqual([82])
+  })
+
+  it('the second is not sent until the first is answered, with no title to wait for either', async () => {
+    const s = await open()
+    holding = true
+    const first = s.saveRating(rating('m-heat', 82))
+    const second = s.saveRating(rating('m-heat', 64))
+    await settle()
+    expect(sent).toEqual(['rate m-heat 82'])
+    answers[0]()
+    await first
+    await settle()
+    expect(sent).toEqual(['rate m-heat 82', 'rate m-heat 64'])
+    answers[1]()
+    await second
+    expect(scores()).toEqual([64])
+  })
+
+  it('one that fails does not take the next with it', async () => {
+    const a = createSupabaseAdapter()
+    await a.load()
+    holding = true
+    const first = a.saveRating(rating('m-heat', 82))
+    const second = a.saveRating(rating('m-heat', 64))
+    await settle()
+    answers[0](no('TypeError: Failed to fetch'))
+    await expect(first).rejects.toThrow('Failed to fetch')
+    await settle()
+    answers[1]()
+    await second
+    expect(scores()).toEqual([64])
+  })
+
+  /* without an end to it, every score given after one on a stalled connection would wait unsent,
+     with nothing said */
+  it('one the server never answers is called off, and the next has its turn', async () => {
+    const a = createSupabaseAdapter()
+    await a.load()
+    vi.useFakeTimers()
+    holding = true
+    const first = a.deleteRating('m-heat::zed')
+    const failed = expect(first).rejects.toThrow('did not answer')
+    const second = a.saveRating(rating('m-heat', 64))
+    await vi.advanceTimersByTimeAsync(14_000)
+    expect(sent).toEqual(['clear m-heat'])
+    await vi.advanceTimersByTimeAsync(1_000)
+    await failed
+    expect(off).toEqual(['clear m-heat'])
+    expect(sent).toEqual(['clear m-heat', 'rate m-heat 64'])
+    answers[1]()
+    await second
+    expect(off).toEqual(['clear m-heat'])
+  })
+
+  it('none of them is sent when the title is not kept, and none blames the database', async () => {
+    const s = await open()
+    const all = [
+      s.saveMovie(FARGO),
+      s.saveRating(rating('m-fargo', 82)),
+      s.deleteRating('m-fargo::zed'),
+      s.saveRating(rating('m-fargo', 64)),
+    ]
+    await settle()
+    out[0].refuse()
+    await Promise.all(all)
+    await settle()
+    expect(sent).toEqual(['add m-fargo'])
+    expect(new Set(said)).toEqual(new Set(['Not saved — check your connection']))
+    expect(now(s)).toEqual([])
+  })
+})
+
 describe('nothing else waits', () => {
+  it('a rating of another title goes while one is still out', async () => {
+    const s = await open()
+    held.movies.set('m-ronin', { id: 'm-ronin', title: 'Ronin', group_id: null })
+    holding = true
+    const heat = s.saveRating(rating('m-heat', 82))
+    const ronin = s.saveRating(rating('m-ronin', 70))
+    await settle()
+    expect(sent).toEqual(['rate m-heat 82', 'rate m-ronin 70'])
+    for (const answer of answers) answer()
+    await Promise.all([heat, ronin])
+  })
+
   it('a rating of another title goes at once', async () => {
     const s = await open()
     const added = s.saveMovie(FARGO)
     await s.saveRating(rating('m-heat', 70))
-    expect(sent).toEqual(['add m-fargo', 'rate m-heat'])
+    expect(sent).toEqual(['add m-fargo', 'rate m-heat 70'])
     out[0].land()
     await added
   })
@@ -200,7 +349,7 @@ describe('nothing else waits', () => {
     const rated = a.saveRating(rating('m-fargo', 82))
     out[1].land()
     await Promise.all([again, rated])
-    expect(sent).toEqual(['add m-fargo', 'add m-fargo', 'rate m-fargo'])
+    expect(sent).toEqual(['add m-fargo', 'add m-fargo', 'rate m-fargo 82'])
     await a.saveRating(rating('m-fargo', 60))
     expect(held.ratings.get('m-fargo::zed')).toMatchObject({ score: 60 })
   })

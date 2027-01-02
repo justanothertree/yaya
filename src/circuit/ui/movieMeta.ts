@@ -3,7 +3,7 @@ import { useMemo } from 'react'
 import { circuitStore, useCircuit } from '../store'
 import { peekPersistedUserId } from '../../finance/auth'
 import type { Movie } from '../types'
-import type { You } from './raters'
+import { isForYou, type You } from './raters'
 
 /**
  * Every review with everybody's scores folded back onto it.
@@ -23,14 +23,16 @@ import type { You } from './raters'
  *
  * ⚠️ The film's own map is the BASE and rows are laid over it, for that same reason: start
  * from `{}` and the public board empties.
+ *
+ * ⚠️ AND SIGNED IN, ONLY THE ONES FOR YOU (`isForYou`), here because every screen that lists titles or
+ * counts them goes through here.
  */
 export function useMoviesWithRatings(): Movie[] {
   const state = useCircuit()
+  const me = peekPersistedUserId()
   return useMemo(() => {
-    const rows = state.ratings ?? []
-    if (rows.length === 0) return state.movies
     const byMovie = new Map<string, Movie['ratings']>()
-    for (const r of rows) {
+    for (const r of state.ratings ?? []) {
       const into = byMovie.get(r.movieId) ?? {}
       /* ⚠️ EVERY FIELD, because this is a projection and a field left out of it simply is not
          there — the same shape as a save that omits a column, with no error either. `picture`
@@ -38,11 +40,12 @@ export function useMoviesWithRatings(): Movie[] {
       into[r.userId] = { score: r.score, icons: r.icons, review: r.review, picture: r.picture }
       byMovie.set(r.movieId, into)
     }
-    return state.movies.map((m) => {
+    const merged = state.movies.map((m) => {
       const mine = byMovie.get(m.id)
       return mine ? { ...m, ratings: { ...m.ratings, ...mine } } : m
     })
-  }, [state.movies, state.ratings])
+    return me ? merged.filter((m) => isForYou(m, me)) : merged
+  }, [state.movies, state.ratings, me])
 }
 
 /**

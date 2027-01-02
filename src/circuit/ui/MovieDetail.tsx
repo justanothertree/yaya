@@ -34,7 +34,7 @@ export function MovieDetail({
   /** your display name, for your own card before any person row gives you one */
   myName?: string | null
 }) {
-  const { people } = useCircuit()
+  const { people, movies } = useCircuit()
   const you = useYou(myName)
   /**
    * ⚠️ THE TITLE AS IT IS NOW, not as it was when this opened. The board hands over a copy, so a
@@ -57,6 +57,16 @@ export function MovieDetail({
 
   /* only a signed-in member can retag; the demo sandbox has no account to attribute it to */
   const canEdit = !!you
+  /**
+   * ⚠️ WITH THE TITLE'S OWN RATINGS, NOT `movie`'s, which have everybody's rows folded in for reading
+   * (useMoviesWithRatings). Saved with those, the title held a copy of every score, and a copy is not
+   * taken away when its row is: a score cleared after a change of category stayed here and on the
+   * board, and the next Save put it back on the server.
+   */
+  const retag = (kind: string) => {
+    const ratings = movies.find((m) => m.id === movie.id)?.ratings ?? {}
+    void circuitStore.saveMovie({ ...movie, ratings, kind })
+  }
   const scores = raters.map((p) => movie.ratings[p.id]?.score).filter((s): s is number => s != null)
   const avg = scores.length ? scores.reduce((a, b) => a + b, 0) / scores.length : null
 
@@ -156,7 +166,7 @@ export function MovieDetail({
               <span aria-hidden>{kindOf(movie.kind).emoji}</span>
               <select
                 value={movie.kind ?? 'movie'}
-                onChange={(e) => void circuitStore.saveMovie({ ...movie, kind: e.target.value })}
+                onChange={(e) => retag(e.target.value)}
                 style={{ fontSize: '0.78rem' }}
               >
                 {kindsPresent([movie.kind ?? '']).map((k) => (

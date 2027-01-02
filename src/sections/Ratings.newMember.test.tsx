@@ -12,7 +12,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
  * The real room, store and Supabase adapter, over a server that answers as the real policies do:
  *   a title goes into a circuit you are in, or into none; into another it is refused
  *   a rating is yours, and only on a title you can see: your circuit's, one you made, one you rated
- * and `wrote` has every write that was sent, so "no circuit was made for them" is asked of it.
+ * and an admin is sent every title there is, and may rate no more of them than anybody else.
+ * `wrote` has every write that was sent, so "no circuit was made for them" is asked of it.
  */
 type Row = Record<string, unknown>
 const ME = 'acct-zed'
@@ -23,8 +24,12 @@ const server = {
   mine: [] as { id: string; name: string }[],
   movies: new Map<string, Row>(),
   ratings: new Map<string, Row>(),
+  /** whether you run the site */
+  admin: false,
 }
 const wrote: string[] = []
+/** every title sent, as it was sent */
+const titlesSent: Row[] = []
 const called: string[] = []
 
 const inCircuit = (g: unknown) => server.mine.some((c) => c.id === g)
@@ -41,7 +46,7 @@ const rowsOf: Record<string, () => Row[]> = {
   circuit_people: () => server.people,
   circuit_person_groups: () => server.personGroups,
   circuit_groups: () => server.mine,
-  circuit_movies: () => [...server.movies.values()].filter(visible),
+  circuit_movies: () => [...server.movies.values()].filter((m) => visible(m) || server.admin),
   circuit_ratings: () =>
     [...server.ratings.values()].filter((r) => {
       const title = server.movies.get(String(r.movie_id))
@@ -51,6 +56,7 @@ const rowsOf: Record<string, () => Row[]> = {
 function put(verb: 'insert' | 'upsert', table: string, row: Row) {
   wrote.push(`${verb} ${table}`)
   if (table === 'circuit_movies') {
+    titlesSent.push(row)
     const was = server.movies.get(String(row.id))
     if (!was && verb === 'upsert') return refused(table)
     if (row.group_id != null && !inCircuit(row.group_id)) return refused(table)
@@ -70,6 +76,7 @@ function deleting(table: string) {
   const where: Array<[string, unknown]> = []
   const q = {
     eq: (col: string, v: unknown) => (where.push([col, v]), q),
+    abortSignal: () => q,
     then: (done: (a: { error: null }) => unknown) => {
       wrote.push(`delete ${table}`)
       const rows = table === 'circuit_ratings' ? server.ratings : server.movies
@@ -86,7 +93,10 @@ const fake = {
       error: null,
     }),
     insert: async (row: Row) => put('insert', table, structuredClone(row)),
-    upsert: async (row: Row) => put('upsert', table, structuredClone(row)),
+    upsert: (row: Row) => {
+      const answer = Promise.resolve(put('upsert', table, structuredClone(row)))
+      return Object.assign(answer, { abortSignal: () => answer })
+    },
     delete: () => deleting(table),
   }),
   rpc: async (fn: string) => (called.push(fn), { data: [], error: null }),
@@ -139,9 +149,9 @@ beforeEach(() => {
     mine: [],
     movies: new Map(),
     ratings: new Map(),
+    admin: false,
   })
-  wrote.length = 0
-  called.length = 0
+  for (const list of [wrote, called, titlesSent]) list.length = 0
   told.mockClear()
   stop = onRatingsChanged(told)
   vi.spyOn(console, 'error').mockImplementation(() => undefined)
@@ -212,6 +222,32 @@ describe('a member in no circuit', () => {
     expect(dialog.textContent).toContain('Zed64Edit')
     expect(theRatings()).toEqual([[theTitle().id, ME, 64]])
     expect(told).toHaveBeenCalledTimes(2)
+    nothingRefused()
+  })
+
+  /* the category was saved with everybody's scores folded into the title, and a score in the title
+     outlives its row: cleared, it stayed in the dialog and on the board, and Save put it back */
+  it('changes its category, and a score cleared after that is gone', async () => {
+    await open()
+    await add('Fargo')
+    /* as the next visit has it, with who made it read */
+    await open()
+    press('Fargo — see all ratings')
+    const dialog = screen.getByRole('dialog', { name: /Fargo/ })
+    press('Rate', dialog)
+    await give('82', 'Zed · Fargo')
+    fireEvent.change(within(dialog).getByRole('combobox'), { target: { value: 'game' } })
+    await settle()
+    expect(theTitle()).toMatchObject({ title: 'Fargo', kind: 'game', group_id: null })
+    expect(dialog.textContent).toContain('Zed82Edit')
+    press('Edit', dialog)
+    await give('', 'Zed · Fargo')
+    expect(theRatings()).toEqual([])
+    expect(dialog.textContent).toContain('0 of 1 rated')
+    expect(dialog.textContent).toContain('Not rated yet')
+    expect(screen.getByRole('button', { name: 'Rate Fargo as Zed' })).toBeTruthy()
+    /* who made it is the server's to say, and is never sent back to it */
+    expect(titlesSent.map((t) => 'created_by' in t)).toEqual([false, false])
     nothingRefused()
   })
 
@@ -472,6 +508,59 @@ describe('people you share no circuit with', () => {
     expect(cards(openTitle('Heat'))).toEqual(['Zeddy', 'Al', 'Mo'])
   })
 
+  /* the site's admin is sent every title, whoever it is for, and was offered a Rate button under each
+     that the server refuses. "Only me" means nobody else, the owner of the site included */
+  it('and a title somebody keeps to themselves is not on the admin’s board', async () => {
+    crew()
+    server.admin = true
+    const alone = (id: string, title: string, by: string | null) =>
+      server.movies.set(id, {
+        id,
+        title,
+        kind: 'food',
+        date: '2026-12-05',
+        rt: null,
+        group_id: null,
+        created_by: by,
+      })
+    alone('m-mine', 'My soup', ME)
+    alone('m-theirs', 'Private thing', 'acct-pat')
+    alone('m-nobodys', 'Left behind', null)
+    /* somebody else's, and you have rated it: you were let, and still are */
+    alone('m-shared', 'Their soup', 'acct-pat')
+    rated('m-shared', ME, 44)
+    await open()
+    expect(circuitStore.getState().movies.map((m) => m.title)).toContain('Private thing')
+    const titles = () =>
+      screen.getAllByRole('button', { name: /see all ratings/ }).map((b) => b.textContent)
+    expect(titles()).toEqual(['🎬Heat', '🍔Their soup', '🍔My soup'])
+    expect(pane()).toContain('3 rated')
+    expect(pane()).not.toMatch(/Private thing|Left behind/)
+  })
+
+  /* you, named to somebody else: there is no row of yours to take it from */
+  it('a match in taste with you is by your name, from the board and from a title', async () => {
+    crew()
+    server.people = [server.people[0]]
+    inCrew('m-two', 'Ronin')
+    inCrew('m-three', 'Sicario')
+    rated('m-heat', ME, 90)
+    for (const [movie, mine, theirs] of [
+      ['m-two', 60, 58],
+      ['m-three', 71, 75],
+    ] as const) {
+      rated(movie, ME, mine)
+      rated(movie, 'acct-al', theirs)
+    }
+    await open()
+    const closest = () => screen.getByRole('dialog', { name: 'Al' }).textContent
+    fireEvent.click(screen.getByTitle("Al's rating stats"))
+    expect(closest()).toContain('Closest to Zed (avg')
+    press('Close', screen.getByRole('dialog', { name: 'Al' }))
+    press('Al — rating stats', openTitle('Heat'))
+    expect(closest()).toContain('Closest to Zed (avg')
+  })
+
   it('a match in taste is never named by an account id', async () => {
     crew()
     inCrew('m-two', 'Ronin')
@@ -513,6 +602,39 @@ describe('the stats compare a person with the room only where there is one', () 
     press('📊 Stats')
     expect(facts()).toContain('Most generousAl+31.0 vs room')
     expect(facts()).toContain('Harshest criticZeddy-31.0 vs room')
+  })
+
+  /* Cy is in The Club and not in The Crew, and is no part of the room while you look at The Crew */
+  it('and the room is the circuit you are looking at', async () => {
+    crew()
+    server.mine.push({ id: 'g-club', name: 'The Club' })
+    server.people.push(person('p-cy', 'Cy', 'acct-cy'))
+    server.personGroups.push({ person_id: 'p-cy', group_id: 'g-club' })
+    server.movies.set('m-club', {
+      ...server.movies.get('m-heat'),
+      id: 'm-club',
+      title: 'Ronin',
+      group_id: 'g-club',
+    })
+    const gave = (movie: string, user: string, score: number) =>
+      server.ratings.set(key(movie, user), { movie_id: movie, user_id: user, score })
+    gave('m-heat', ME, 60)
+    gave('m-club', 'acct-al', 50)
+    gave('m-club', 'acct-cy', 90)
+    await open()
+    const versus = () => {
+      fireEvent.click(screen.getByTitle("Al's rating stats"))
+      const al = screen.getByRole('dialog', { name: 'Al' })
+      const said = al.textContent!.match(/Lowest(.*?)vs room/)?.[1]
+      press('Close', al)
+      return said
+    }
+    /* 31 over you on Heat and 40 under Cy on Ronin; then Heat alone */
+    expect(versus()).toBe('-4.5')
+    fireEvent.change(screen.getByRole('combobox', { name: 'Which circuit to show' }), {
+      target: { value: 'g-crew' },
+    })
+    expect(versus()).toBe('+31.0')
   })
 
   it('and nobody has rated the most when nobody has rated anything', async () => {

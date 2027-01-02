@@ -7695,3 +7695,33 @@ Defaults taken, each easy to change:
 `#profile?u=evan` and `#profile?demo=1`. Production still answers 105 beside "movies rated" on
 both, which is today's every-kind count. **Not checked:** those cards after this draft, which
 needs the SQL applied — then a stranger should be shown 83 films.
+
+---
+
+## 113. Ratings for new members (1 Jan 2027)
+
+On `feat/ratings-for-new-members`. A member in no circuit can add a title and rate it. That title is
+in no circuit either, and is meant for them alone.
+
+### 113a. The database sends an admin the titles members keep to themselves: your call
+
+The rule on who may read a title (`circuit_movies_select`) ends with "or is an admin". So your
+account is sent every title, including one a member keeps in no circuit. The rule on ratings has no
+such ending: you are sent the title's name and not what they said about it, and the server refuses
+you a rating of it. Your board listed it all the same, with a Rate button that failed.
+
+**Default taken:** Ratings does not list a title in no circuit that somebody else added, unless you
+have rated it. Nothing leaves your board today, because there is no such title yet (read 1 Jan 2027).
+This is only what the page draws. The name still reaches your browser.
+
+Since 30 Oct the site's rule has been "Only me means no one else, owner included". To make the
+database hold it here too, "or is an admin" has to come out of that one rule. That needs your yes,
+and **nothing has been drafted or applied.** Until then "only you can see it" is true of the site's
+pages and not of the database. So a page telling a member that a title is private should say it is
+in no circuit, and not that nobody else could ever see it.
+
+Two more that come from the same ending, read in the rules and not tried:
+
+- **A title in a circuit you are not in** is sent to you and is on your board, with a Rate button the
+  server refuses. Left as it is, because hiding those could take titles off the board you use today.
+- **A pool somebody keeps to themselves** is sent to you by the same ending in `pools_select`.

@@ -121,6 +121,8 @@ type MovieRow = {
   date: string | null
   rt: string | null
   group_id?: string | null
+  /* read, and never sent: a trigger stamps it on the way in and keeps it after */
+  created_by?: string | null
 }
 type WlRow = {
   id: string
@@ -217,6 +219,7 @@ const rowToMovie = (r: MovieRow): Movie => ({
      once keyed by account from circuit_ratings. */
   ratings: {},
   groupId: r.group_id ?? null,
+  createdBy: r.created_by,
 })
 /* ⚠️ `votes` is NOT sent any more even though the column still exists. Votes are rows in
    pool_votes now (see docs/2026-09-05-pools-belong-to-friends.sql); writing the dead array
@@ -675,10 +678,30 @@ export function createSupabaseAdapter(
    * takes a rating only on a title you can see: sent together, the rating was refused and the score
    * taken back off the screen, for being quick. So an insert still out is kept here by title, and
    * what is asked of that title's ratings goes once it is answered. One that fails fails them too,
-   * with its own reason. Clearing a rating waits with the saves, or it would go ahead of the one it
-   * clears and the rating would land after it.
+   * with its own reason.
    */
   const arriving = new Map<ID, Promise<void>>()
+  /**
+   * The last thing asked of each rating and not yet answered, by the rating's id. The next waits for it.
+   *
+   * ⚠️ SENT TOGETHER, THE ONE THAT STAYED WAS THE LAST TO LAND, NOT THE LAST ASKED. What a title held
+   * back was let go in one moment, and a clear took longer over that than a save. Rated, cleared and
+   * rated again, the clear went last: the server held nothing, under a score still on the screen,
+   * and nothing was said (review, 1 Jan 2027). Two scores given quickly could cross the same way.
+   *
+   * One that fails does not fail the one behind it, and none waits for ever: see `answered`.
+   */
+  const ratingOut = new Map<ID, Promise<void>>()
+  /** One thing asked of a rating: sent when what was asked of it before has been answered. */
+  function ratingInTurn(id: ID, write: () => Promise<void>): Promise<void> {
+    const ahead = ratingOut.get(id)
+    /* nothing out for this rating: sent now, as it always was */
+    const mine = (ahead ? ahead.then(write, write) : write()).finally(() => {
+      if (ratingOut.get(id) === mine) ratingOut.delete(id)
+    })
+    ratingOut.set(id, mine)
+    return mine
+  }
   /** a write made from the board, held while the last load failed */
   function mustBeLoaded(write: CircuitWrite) {
     if (!mayWrite(write, unloaded)) throw new BoardNotLoaded()
@@ -989,31 +1012,52 @@ export function createSupabaseAdapter(
        cannot reach any other. */
     async saveRating(r: Rating) {
       mustBeLoaded('saveRating')
+      /* asked now and not at its turn: a title refused while this waits is still its answer */
       const title = arriving.get(r.movieId)
-      if (title) await title
-      await must(
-        sb.from('circuit_ratings').upsert(
-          {
-            movie_id: r.movieId,
-            user_id: r.userId,
-            score: r.score,
-            icons: r.icons ?? null,
-            review: r.review ?? null,
-            updated_at: new Date().toISOString(),
-          },
-          { onConflict: 'movie_id,user_id' },
-        ),
-      )
+      return ratingInTurn(ratingId(r.movieId, r.userId), async () => {
+        if (title) await title
+        await must(
+          answered((off) =>
+            sb
+              .from('circuit_ratings')
+              .upsert(
+                {
+                  movie_id: r.movieId,
+                  user_id: r.userId,
+                  score: r.score,
+                  icons: r.icons ?? null,
+                  review: r.review ?? null,
+                  updated_at: new Date().toISOString(),
+                },
+                { onConflict: 'movie_id,user_id' },
+              )
+              .abortSignal(off),
+          ),
+        )
+      })
     },
     async deleteRating(id: ID) {
       mustBeLoaded('deleteRating')
       const [movieId, userId] = id.split('::')
       if (!movieId || !userId) return
       const title = arriving.get(movieId)
-      const kept = !title || (await title.then(() => true).catch(() => false))
-      /* a title that was not kept has no rating to clear */
-      if (!kept) return
-      await must(sb.from('circuit_ratings').delete().eq('movie_id', movieId).eq('user_id', userId))
+      return ratingInTurn(id, async () => {
+        try {
+          if (title) await title
+        } catch {
+          return /* a title that was not kept has no rating to clear */
+        }
+        await must(
+          answered((off) =>
+            sb
+              .from('circuit_ratings')
+              .delete()
+              .eq('movie_id', movieId)
+              .eq('user_id', userId)
+              .abortSignal(off),
+          ),
+        )
+      })
     },
     subscribe(onExternalChange) {
       emitExternal = onExternalChange

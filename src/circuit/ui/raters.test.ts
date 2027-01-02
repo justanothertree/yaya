@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Person } from '../types'
-import { ratersOf, ratersOver } from './raters'
+import { isForYou, ratersOf, ratersOver } from './raters'
 
 /**
  * Who the ratings are listed for. The pages are in sections/Ratings.newMember.test.tsx (signed in)
@@ -72,6 +72,29 @@ describe('ratersOver: the list for several', () => {
 
   it('nothing rated yet is still you', () => {
     expect(names(ratersOver(PEOPLE, [], ME))).toEqual(['Zed'])
+  })
+})
+
+describe('isForYou: the titles an admin is sent', () => {
+  const by = (createdBy: string | null | undefined, groupId: string | null, ...who: string[]) =>
+    isForYou({ ...title(groupId, ...who), createdBy }, 'zed')
+
+  it('one in no circuit is for whoever added it, and whoever has rated it', () => {
+    expect(by('zed', null)).toBe(true)
+    expect(by('al', null)).toBe(false)
+    expect(by('al', null, 'al', 'zed')).toBe(true)
+    expect(by('al', null, 'al')).toBe(false)
+    /* the account that added it has gone */
+    expect(by(null, null)).toBe(false)
+  })
+
+  it('one in a circuit is, whoever added it', () => {
+    expect(by('al', 'crew')).toBe(true)
+    expect(by(null, 'crew')).toBe(true)
+  })
+
+  it('and so is one that says nothing of who added it', () => {
+    expect(by(undefined, null)).toBe(true)
   })
 })
 

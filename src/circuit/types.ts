@@ -163,9 +163,12 @@ export interface Movie {
    * erase other people's reviews, so `movieToRow` no longer sends the column at all.
    */
   ratings: Record<ID, MovieRating>
-  /** Circuit (group) this film belongs to. Null is in none: only whoever added it can see it.
-   *  Undefined in the signed-out demo. */
+  /** Circuit (group) this film belongs to. Null is in none: it is for whoever added it, and the
+   *  server also sends it to an admin (see `isForYou`). Undefined in the signed-out demo. */
   groupId?: string | null
+  /** the account that added it, null when that was not recorded. The server stamps it, so it is read
+   *  and never sent. Undefined where it is not known here: just added, or the signed-out demo. */
+  createdBy?: string | null
 }
 
 /**
