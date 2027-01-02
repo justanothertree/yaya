@@ -1,0 +1,302 @@
+/**
+ * The rating dialog (MovieRate.tsx, RateScore.tsx). Held by scripts/rate-sheet-css.test.mjs.
+ *
+ * ⚠️ ITS OWN FILE, like party.css and StarterStrip.css: it ships with Ratings and shares no line with
+ * index.css.
+ *
+ * ⚠️ SIZES A FINGER NEEDS ARE IN PIXELS. The root font size is fluid on this site, so a rem is not a
+ * length. Text and the space round it stay in rem and follow the reader's text size.
+ */
+
+/* ⚠️ THE SHEET'S OWN HEIGHT IS 92vh, AND ON A PHONE vh IS THE SCREEN WITH THE BROWSER'S BARS AWAY.
+   With them showing, a sheet that tall ends below the bottom of the page, and its bottom is Save.
+   `!important` because Modal writes its height inline. */
+@supports (height: 1dvh) {
+  [role='dialog']:has(.rate-score) {
+    max-height: 92dvh !important;
+  }
+}
+.rate-title {
+  overflow-wrap: anywhere;
+}
+
+/* ── the score ─────────────────────────────────────────────────────────── */
+.rate-score {
+  container-type: inline-size;
+  display: grid;
+  gap: 0.35rem;
+}
+.rate-row {
+  display: grid;
+  grid-template-columns: repeat(10, minmax(0, 1fr));
+  gap: 4px;
+}
+/* ten at 24 and nine gaps. Narrower than that is a 320px screen, and five and five keeps them wide */
+@container (max-width: 275px) {
+  .rate-row {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+}
+.rate-tap {
+  min-width: 24px;
+  min-height: 44px;
+  padding: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  background: var(--control-bg);
+  color: var(--text);
+  font: inherit;
+  font-size: 1.05rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  /* a second tap close behind the first is a change of mind, not a zoom */
+  touch-action: manipulation;
+}
+.rate-tap[aria-checked='true'] {
+  background: var(--rate-fill);
+  border-color: var(--rate-fill);
+  color: var(--rate-ink);
+}
+
+/**
+ * ⚠️ 44px TALL, WITH A THIN LINE DRAWN IN IT, as .pics-dial's is: a bare range input is about 16px
+ * high, and the box is what a finger has to hit.
+ */
+.rate-slide {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 44px;
+  margin: 0;
+  background: transparent;
+  cursor: pointer;
+  --rate-line: linear-gradient(
+    to right,
+    var(--rate-fill) calc(12px + (100% - 24px) * var(--rate-n, 0)),
+    var(--border-strong) 0
+  );
+}
+.rate-slide::-webkit-slider-runnable-track {
+  height: 6px;
+  border-radius: 3px;
+  background: var(--rate-line);
+}
+.rate-slide::-moz-range-track {
+  height: 6px;
+  border-radius: 3px;
+  background: var(--rate-line);
+}
+.rate-slide::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 24px;
+  height: 24px;
+  margin-top: -9px;
+  border: 2px solid var(--panel);
+  border-radius: 50%;
+  background: var(--rate-fill);
+  box-shadow: 0 0 0 1px var(--rate-fill);
+}
+.rate-slide::-moz-range-thumb {
+  width: 20px;
+  height: 20px;
+  border: 2px solid var(--panel);
+  border-radius: 50%;
+  background: var(--rate-fill);
+  box-shadow: 0 0 0 1px var(--rate-fill);
+}
+/* ⚠️ HOLLOW, AND THE LINE IS PLAIN: nothing has been chosen. Apart from the two rules above because a
+   browser drops a whole rule over one selector it does not know. */
+.rate-slide.is-unset::-webkit-slider-runnable-track {
+  background: var(--border-strong);
+}
+.rate-slide.is-unset::-moz-range-track {
+  background: var(--border-strong);
+}
+.rate-slide.is-unset::-webkit-slider-thumb {
+  background: var(--panel);
+  border: 2px dashed var(--muted);
+  box-shadow: none;
+}
+.rate-slide.is-unset::-moz-range-thumb {
+  background: var(--panel);
+  border: 2px dashed var(--muted);
+  box-shadow: none;
+}
+
+.rate-said {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem 0.65rem;
+}
+.rate-box,
+.rate-own input,
+.rate-note {
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  background: var(--control-bg);
+  color: var(--text);
+}
+/* ⚠️ A HEIGHT AND NOT A min-height: index.css gives every field one of 40px under a thumb, with more
+   weight than a class, so a 44 asked for here was drawn 40. It grows with the reader's own text. */
+.rate-box {
+  width: 72px;
+  height: max(44px, 2.2em);
+  padding: 0.3rem;
+  text-align: center;
+  font-size: 1.25rem;
+  font-weight: 800;
+}
+.rate-word {
+  font-size: 1.1rem;
+  font-weight: 700;
+}
+.rate-word.is-unset {
+  color: var(--muted);
+  font-weight: 500;
+}
+.rate-clear {
+  margin-left: auto;
+  min-height: 36px;
+  padding: 0.25rem 0.7rem;
+  font-size: 0.8rem;
+}
+
+/* ── everything optional ───────────────────────────────────────────────── */
+.rate-more {
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  margin-top: 0.9rem;
+  text-align: left;
+}
+.rate-label {
+  margin: 1rem 0 0.4rem;
+  color: var(--muted);
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.rate-hint {
+  margin: -0.15rem 0 0.45rem;
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+.rate-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.rate-chip {
+  min-height: 32px;
+  padding: 4px 11px;
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 0.82rem;
+  font-weight: 600;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.rate-chip[aria-pressed='true'] {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--btn-text);
+}
+.rate-vibe {
+  display: inline-flex;
+  gap: 2px;
+}
+.rate-another {
+  min-width: 32px;
+  padding: 0;
+}
+.rate-own {
+  display: flex;
+  gap: 0.4rem;
+  margin-top: 0.5rem;
+}
+.rate-own input {
+  /* an input asks for twenty letters' room unless it is told it may have less */
+  min-width: 0;
+  flex: 1;
+  padding: 0.35rem 0.5rem;
+}
+.rate-note {
+  display: block;
+  width: 100%;
+  padding: 0.5rem;
+  font-family: inherit;
+  resize: vertical;
+}
+.rate-photo {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+@media (max-width: 640px), (pointer: coarse) {
+  .rate-chip,
+  .rate-clear {
+    min-height: 40px;
+  }
+  .rate-another {
+    min-width: 40px;
+  }
+  /* under 16px, an iPhone zooms the page in on a field as it is tapped and leaves it there */
+  .rate-own input,
+  .rate-note {
+    font-size: max(16px, 1rem);
+  }
+}
+
+/* ── the foot, which is there whatever is scrolled away ────────────────── */
+.rate-foot {
+  width: 100%;
+}
+.rate-do {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.5rem;
+}
+.rate-do .btn {
+  min-height: 44px;
+}
+/* ⚠️ ONE ROW OF THREE, EVEN AT 320. "Save without it" comes in beside Save as Save is pressed, and a
+   second row would put Cancel where Save was, under a finger that pressed twice. */
+@media (max-width: 359px) {
+  .rate-do .btn {
+    padding-inline: 0.5rem;
+  }
+}
+.rate-says {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.85rem;
+  overflow-wrap: anywhere;
+}
+/* ⚠️ EMPTY, IT GIVES ITS ROOM BACK BUT STAYS: a screen reader hears a status change only in an element
+   that was there before the words were. */
+.rate-says:not(:empty) {
+  margin-bottom: 0.5rem;
+}
+
+/* somebody's own colours: a fill is not drawn, so the lit one and the chosen one are said with theirs */
+@media (forced-colors: active) {
+  .rate-tap[aria-checked='true'],
+  .rate-chip[aria-pressed='true'] {
+    forced-color-adjust: none;
+    background: Highlight;
+    color: HighlightText;
+  }
+  .rate-slide {
+    -webkit-appearance: auto;
+    appearance: auto;
+  }
+}
