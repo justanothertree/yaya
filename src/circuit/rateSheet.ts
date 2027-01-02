@@ -26,3 +26,46 @@ export function mayRateSave(seed: RateSeed, unloadedNow: boolean): boolean {
 export function mustReseed(seed: RateSeed, unloadedNow: boolean): boolean {
   return !seed.fromLoadedBoard && !unloadedNow
 }
+
+/** What is in the form, as Save would write it. */
+export type RateFields = {
+  score: number | null
+  icons: string[]
+  sentiment: number | null
+  rewatch: number | null
+  rec: 'y' | 'n' | 'm' | null
+  tips: string[]
+  tags: string[]
+  note: string
+  picture: string | null
+}
+
+/**
+ * How many things are in a rating besides its score: what "Add more" says is folded away in there.
+ *
+ * ⚠️ 0 IS AN ANSWER. "Really bad" and "Never again" are saved as 0, so each is asked for null. A vibe
+ * stacked three times is one thing.
+ */
+export const extrasIn = (f: RateFields): number =>
+  new Set(f.icons).size +
+  (f.sentiment == null ? 0 : 1) +
+  (f.rewatch == null ? 0 : 1) +
+  (f.rec == null ? 0 : 1) +
+  f.tips.length +
+  f.tags.length +
+  (f.note.trim() ? 1 : 0) +
+  (f.picture ? 1 : 0)
+
+/**
+ * What pressing Save would do. The dialog says it beside Save, and Save does it, from this one answer.
+ *
+ * ⚠️ A PHOTOGRAPH IS CONTENT, as it is in the count above. Without it, attaching a picture and nothing
+ * else counted as empty, so Save deleted the row and the attachment with it. A photo of the place you
+ * ate is a rating of it.
+ */
+export type SaveDoes = 'saves' | 'saves with no score' | 'removes' | 'nothing'
+export function whatSaveDoes(f: RateFields, had: boolean): SaveDoes {
+  if (f.score != null) return 'saves'
+  if (extrasIn(f)) return 'saves with no score'
+  return had ? 'removes' : 'nothing'
+}
