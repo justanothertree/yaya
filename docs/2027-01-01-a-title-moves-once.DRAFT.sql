@@ -9,7 +9,7 @@
 -- asks, into a circuit they are in. Its ratings, notes and photos go with it, because who can see a
 -- rating is who can see its title. That is what the app offers and says before it does it. The app
 -- works without this file; this makes the database hold the same rule for everything else that can
--- send a request.
+-- send a request. OPEN-DECISIONS §113 has the choices in it.
 --
 -- WHAT THE DATABASE ALLOWS TODAY. The update policy asks who may edit a title, and it has no say
 -- over what the circuit is changed to, so:
@@ -48,11 +48,12 @@
 --   * migrations: 20261103182532 emptied `ratings`, with nobody signed in
 --
 -- WHAT IT LEAVES ALONE:
---   * INSERT. Where a new title may start is the insert policy's: a circuit you are in, or none
+--   * INSERT. Where a new title may start is the insert policy's: a circuit you are in, or none, and
+--     for the admin any circuit
 --   * a suspended member, who is already refused by circuit_movies_not_suspended
---   * somebody else's rating on a title being moved. Only its creator can see a title in no circuit,
---     so nobody else can have rated it, and nobody signed in can send a title back to no circuit
---     once this is in. Check A counts any that already went
+--   * somebody else's rating on a title being moved. Only its creator may rate a title in no circuit
+--     (the admin can see its name, and not rate it), so nobody else has, and nobody signed in can send
+--     a title back to no circuit once this is in. Check A counts any that already went
 --
 -- ⚠️ IT REFUSES IF THE LIVE FUNCTION IS NOT THE ONE IT WAS WRITTEN FROM, and a second run refuses
 -- too. The comparison leaves out carriage returns.

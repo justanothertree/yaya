@@ -7695,3 +7695,71 @@ Defaults taken, each easy to change:
 `#profile?u=evan` and `#profile?demo=1`. Production still answers 105 beside "movies rated" on
 both, which is today's every-kind count. **Not checked:** those cards after this draft, which
 needs the SQL applied — then a stranger should be shown 83 films.
+
+---
+
+## 113. A new member's ratings stay out of Feed, and a title moves once: one check, one draft (1 Jan 2027)
+
+Two parts of the ratings work are about who sees a rating. The first changes nothing and is now checked.
+The second is SQL that waits for your yes.
+
+**Feed is confirmed, not widened.** What decides whether anybody else sees a new member's rating:
+
+- **An age, or being opted in.** Until you record an adult, or a member is opted in, Feed shows them to
+  nobody but themselves. A minor stays out until they are opted in. No screen sets the opt-in yet.
+- **Their own Activity setting, which starts at "Only me".** So recording an adult shows no rating to
+  anybody by itself. The member has to share their Activity too.
+- **Where the title is.** A title in a circuit shows its ratings to that circuit. A "Just me" title shows
+  them to whoever added it. Somebody who has rated a title keeps seeing it after they leave.
+
+So a friend who is not in the circuit does not see its ratings, in Feed or on the member's page. Being
+the admin does not change that. It stays so unless you decide otherwise.
+
+The notice in Admin now says: "Until you set one, nobody else sees their posts in Feed, ratings included.
+New accounts start this way on purpose." After you record an adult it no longer says their posts are in
+Feed now, because for a new account that was not so.
+
+**The draft: a title moves once.** The app is getting "Move to circuit" for a "Just me" title. The
+database is looser than the app. Today it lets whoever added a title put it, with its ratings, into a
+circuit they are not in. It lets anybody in two circuits carry one circuit's titles into the other. And a
+page loaded before a move puts the title back with its next edit.
+
+The draft adds one rule to one function: a title goes out of "Just me", when the person who added it asks,
+into a circuit they are in. Anything else keeps the circuit it has. It touches no row and nobody's access.
+It is `docs/2027-01-01-a-title-moves-once.DRAFT.sql`, with its way back beside it. It refuses to run if
+production's function is not the one it was written from, and refuses a second run. **The app works
+without it, and it waits for your yes.**
+
+Defaults taken, each easy to change:
+
+- **113a. Friends outside a circuit do not see its ratings.** The other choice would show one circuit's
+  ratings to people who were never in it.
+- **113b. A new account's Activity still starts at "Only me"**, and the age rules are as they were. The
+  other choice is to start it at Friends, which would show ratings and workouts as soon as an age is
+  recorded.
+- **113c. The SQL stays a draft** until you say yes. Until then only the app holds the rule.
+- **113d. A move that is not allowed is put back without a word, and the rest of that edit is saved.** The
+  other choice is to refuse it with an error, which would lose edits from pages loaded before the change:
+  they send the old circuit every time.
+- **113e. Never between circuits, and never back to "Just me".** A second move would show one circuit's
+  ratings to another.
+- **113f. You have no extra say over a move as the admin**, because moving a title shows people's ratings
+  to other people. The SQL editor still moves anything.
+- **113g. A title that does not say who added it cannot be moved by anybody signed in.** That is 178 of
+  the 195, all from before the database kept it. None of them is in "Just me".
+
+**Seen on the way, and not changed:**
+
+- **Feed never tells a member that nobody else sees their posts yet**, for want of an age or because
+  Activity is at "Only me". Worth a line on that page, if you want one.
+- **You can see the name of anybody's "Just me" title**, and not its rating: the rule for reading titles
+  ends with "or the admin". So those titles reach your own board when it loads.
+- **You can add a new title straight into any circuit**, by the same kind of rule.
+- **Deleting an account leaves its titles naming an account that is gone.** The database means to empty
+  that, and the function above puts it back. Nobody gains anything by it, but restoring a backup could
+  stop on it. It wants a draft of its own.
+
+**Checked here:** both tests, the draft, its way back and sixteen wrong versions of it, and ten faults
+planted in the functions Feed uses, each of which the tests caught. That was a stand-in for the database on
+one machine. The notice fits at phone width, with invented names. **Not checked here:** the same steps on
+Supabase's own database, which db guards runs once this is pushed, and the notice in the real Admin.

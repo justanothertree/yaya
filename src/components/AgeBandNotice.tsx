@@ -25,10 +25,12 @@ export type AgeBand = 'adult' | 'minor'
  * them out until a guardian opts in. Those are different outcomes and a misclick on the first is
  * the one with a cost, so the line stays on screen until the panel next loads.
  *
- * ⚠️ "IN FEED", AND "CAN". This is Feed's rule and no other room's: with no age recorded, a circuit
- * still sees their ratings on its board, and a friend on their page. And an adult's Activity
- * still starts at Only me, so recording one shows no rating or workout until they change that
- * (supabase/tests/feed-and-new-members.sql asks both).
+ * ⚠️ "IN FEED", AND "CAN". This is Feed's rule and no other room's: with no age recorded, their
+ * circuit still sees their ratings on its board, and a friend in that circuit can see them on their
+ * page if Activity is shared with friends. And an adult's Activity still starts at Only me, so
+ * recording one shows no rating or workout until they change that
+ * (supabase/tests/feed-and-new-members.sql asks both). The one member the words are wrong about is
+ * somebody opted in with no age: they are in this list, and Feed does show them. No screen sets that.
  */
 export function AgeBandNotice({
   handles,

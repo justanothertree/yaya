@@ -5,18 +5,20 @@
 -- ⛔ NEEDS THE DRAFT LOADED FIRST. Without it this goes red: today's database lets a creator put a
 -- title into a circuit they are not in, lets any member of two circuits carry one circuit's titles
 -- into the other, and lets an app loaded before a move put the title back. db-guards.yml asks it
--- that question first, so a pass afterwards means something. It also needs
--- 20261227235735_new_reviews_and_pools_can_be_saved, which production has and the dump does not:
--- an old app's edit is an upsert. It runs only where a throwaway database has been built from the
+-- that question first, so a pass afterwards means something. It also loads
+-- 20261227235735_new_reviews_and_pools_can_be_saved, so that the policies are production's; the
+-- answers are the same without it. This runs only where a throwaway database has been built from the
 -- baseline and seed, and it rolls back. NEVER against production: it writes.
 --
--- THE CAST: two ordinary members (`creator` and `mate`) who share the circuits Ours and Ours too;
--- an `outsider`, in Theirs alone; and the site's `admin`, a friend of the creator, in Admins alone.
+-- THE CAST: two ordinary members (`creator` and `mate`) who share the circuits Ours and Ours too,
+-- both made by `creator`, so `mate` owns neither; an `outsider`, in Theirs alone; and the site's
+-- `admin`, a friend of the creator, in Admins alone.
 --
 -- WHAT IT ASKS:
 --   A  the creator moves a private title into their circuit, and then exactly that circuit's
---      members can see it and its rating. Before the move, nobody but the creator could
---   B  the creator cannot move it into a circuit they are not in
+--      members can see it and its rating. Before the move, nobody but the creator could. So does a
+--      member who did not make the circuit they move theirs into
+--   B  the creator cannot move it into a circuit they are not in, a friend's included
 --   C  a member of two circuits cannot carry a title from one to the other, whether or not the
 --      title says who added it
 --   D  the creator cannot move it back out, or on to another circuit of theirs
@@ -127,10 +129,10 @@ end $fn$;
 
 /* the statement PostgREST makes of an app's `.upsert(row)`: every column sent is set again from the
    row it holds, the circuit included */
-create function pg_temp.edit(p_id text, p_title text, p_circle text) returns text language plpgsql as $fn$
+create function pg_temp.edit(p_id text, p_title text, p_kind text, p_circle text) returns text language plpgsql as $fn$
 begin
   insert into public.circuit_movies (id, title, kind, date, rt, group_id)
-  values (p_id, p_title, 'movie', '2026-12-25', '88%', (select id from circle where k = p_circle))
+  values (p_id, p_title, p_kind, '2026-12-25', '88%', (select id from circle where k = p_circle))
   on conflict (id) do update set id = excluded.id, title = excluded.title, kind = excluded.kind,
     date = excluded.date, rt = excluded.rt, group_id = excluded.group_id;
   return 'ok';
@@ -159,6 +161,7 @@ end $fn$;
 insert into public.circuit_movies (id, title, kind, date, rt, group_id) values
   ('tm-move', 'Just me, for now', 'movie', '2026-12-20', null, null),
   ('tm-astray', 'Not for them', 'movie', '2026-12-20', null, null),
+  ('tm-friend', 'Not for a friend''s circuit', 'movie', '2026-12-20', null, null),
   ('tm-admin', 'Not for the admin either', 'movie', '2026-12-20', null, null),
   ('tm-suspended', 'While suspended', 'movie', '2026-12-20', null, null),
   ('tm-nobody', 'Asked for by nobody', 'movie', '2026-12-20', null, null),
@@ -194,6 +197,17 @@ end $$;
 insert into sight values ('5 after, the creator', pg_temp.sees('tm-move'));
 :be_mate
 insert into sight values ('6 after, a mate', pg_temp.sees('tm-move'));
+-- and a member moves one of their own into a circuit somebody else made, which is most moves
+insert into public.circuit_movies (id, title, kind, date, rt, group_id)
+values ('tm-mates', 'A mate''s own', 'movie', '2026-12-20', null, null);
+do $$
+declare told text := pg_temp.move('tm-mates', 'ours');
+begin
+  if told <> 'ours' or pg_temp.at('tm-mates') <> 'ours' then
+    insert into fails values ('A a member could not move their own title into a circuit they did not make',
+      'told ' || told || ', stored in ' || pg_temp.at('tm-mates'));
+  end if;
+end $$;
 :be_outsider
 insert into sight values ('7 after, an outsider', pg_temp.sees('tm-move'));
 :be_admin
@@ -214,6 +228,7 @@ select 'A who can see it is wrong, ' || substr(w.k, 3), 'expected ' || w.want ||
 -- ── B. not into a circuit they are not in ─────────────────────────────────────────────────────
 :be_creator
 select pg_temp.stays('B a creator moved a title into a circuit they are not in', 'tm-astray', 'theirs', 'no circuit');
+select pg_temp.stays('B a creator moved a title into a friend''s circuit', 'tm-friend', 'admins', 'no circuit');
 :be_outsider
 do $$
 begin
@@ -236,13 +251,15 @@ select pg_temp.stays('D the creator took it back out of its circuit', 'tm-ours-2
 do $$
 declare got text;
 begin
-  got := pg_temp.edit('tm-move', 'Just me, renamed by an old tab', null);
+  got := pg_temp.edit('tm-move', 'Just me, renamed by an old tab', 'food', null);
   if got <> 'ok' then
     insert into fails values ('E an edit from before the move was refused', got);
-  elsif (select title || ', ' || coalesce(rt, '') from public.circuit_movies where id = 'tm-move')
-        is distinct from 'Just me, renamed by an old tab, 88%' then
-    insert into fails values ('E an edit from before the move was lost',
-      (select title from public.circuit_movies where id = 'tm-move'));
+  else
+    -- every column the edit changes, so that no part of it can be dropped with the circuit
+    select concat_ws(', ', title, kind, date, rt) into got from public.circuit_movies where id = 'tm-move';
+    if got is distinct from 'Just me, renamed by an old tab, food, 2026-12-25, 88%' then
+      insert into fails values ('E an edit from before the move was lost', 'found ' || coalesce(got, 'nothing'));
+    end if;
   end if;
   if pg_temp.at('tm-move') <> 'ours' then
     insert into fails values ('E an edit from before the move put the title back', pg_temp.at('tm-move'));
@@ -250,7 +267,7 @@ begin
 end $$;
 :be_mate
 do $$
-declare got text := pg_temp.edit('tm-ours', 'Ours, renamed by a mate', 'ours');
+declare got text := pg_temp.edit('tm-ours', 'Ours, renamed by a mate', 'movie', 'ours');
 begin
   if got <> 'ok' or (select title from public.circuit_movies where id = 'tm-ours')
                     is distinct from 'Ours, renamed by a mate' then
