@@ -1,3 +1,4 @@
+import { kindOf } from '../reviewKinds'
 import { TAG_PRESETS, TIPS } from './movieMeta'
 
 /**
@@ -85,7 +86,6 @@ const OTHER: RateWords = {
 const BY_KIND = new Map<string, RateWords>([
   ['movie', MOVIE],
   ['tv', TV],
-  ['tvshow', TV],
   [
     'game',
     {
@@ -178,14 +178,13 @@ const BY_KIND = new Map<string, RateWords>([
 /**
  * The words for a category, which may be one of ours or one somebody typed.
  *
- * ⚠️ "T.V" IS A CATEGORY PEOPLE HERE ALREADY USE, made before there was one for TV, so a typed one is
- * matched by its letters alone. No category at all is a film: that is what it meant before there were
- * any (see kindOf in reviewKinds.ts).
+ * ⚠️ WHAT THE BOARD CALLS ONE OF OURS HAS ITS WORDS, so `kindOf` is asked first. Only then the letters
+ * alone: "T.V" is a category people here already use, made before there was one for TV, and it stays
+ * its own on the board while being asked about as TV.
  */
 export function wordsFor(kind?: string | null): RateWords {
-  const raw = (kind ?? '').trim()
-  if (!raw) return MOVIE
-  return BY_KIND.get(raw.toLowerCase().replace(/[^a-z]/g, '')) ?? OTHER
+  const { id } = kindOf(kind)
+  return BY_KIND.get(id) ?? BY_KIND.get(id.toLowerCase().replace(/[^a-z]/g, '')) ?? OTHER
 }
 
 /**

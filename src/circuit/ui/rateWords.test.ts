@@ -6,8 +6,7 @@ import { REVIEW_KINDS } from '../reviewKinds'
 /**
  * What the rating dialog asks, by category (Evan, 1 Jan 2027: a game was asked "Watch it again?").
  */
-/* 'tv' is being added to the built-ins beside this, so it is named here whichever lands first */
-const KINDS = [...new Set([...REVIEW_KINDS.map((k) => k.id), 'tv'])]
+const KINDS = REVIEW_KINDS.map((k) => k.id)
 const everyWord = (kind: string) => {
   const w = wordsFor(kind)
   return [w.again, ...w.answers, w.recommend, w.note, ...w.tags].join(' | ')
@@ -65,6 +64,13 @@ describe('the words for a category', () => {
     for (const tv of ['T.V', 't.v.', 'TV show', 'tv']) expect(wordsFor(tv), tv).toBe(wordsFor('tv'))
     for (const own of ['hike', 'hot sauce', 'constructor', 'фильм', '📚'])
       expect(wordsFor(own), own).toBe(wordsFor('other'))
+  })
+
+  /* whatever the board counts as one of ours has its words: a shelf of "Beers" was asked "Again?" */
+  it('reads a built-in by any name the board knows it by', () => {
+    for (const k of REVIEW_KINDS)
+      for (const name of [k.id, k.label, k.plural, k.plural.toUpperCase(), ` ${k.label} `])
+        expect(wordsFor(name), name).toBe(wordsFor(k.id))
   })
 
   it('reads no category at all as a film, which is what it meant before there were any', () => {

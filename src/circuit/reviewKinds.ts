@@ -1,7 +1,7 @@
 // The review system is generic: a review is just a rated thing with a KIND tag. Movies
 // were the first kind; food, beer, restaurants, games and more are the same mechanic —
 // a title, per-person scores, and the rich rating (sentiment, rec, tags, note). Only the
-// external-score field (RT%) is kept to what is watched, and the "tip of the cap" votes to films.
+// external-score field (RT%) and the "tip of the cap" votes are kept to what is watched.
 
 export type ReviewKind = {
   id: string

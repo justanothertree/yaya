@@ -7724,8 +7724,11 @@ The notice in Admin now says: "Until you set one, nobody else sees their posts i
 New accounts start this way on purpose." After you record an adult it no longer says their posts are in
 Feed now, because for a new account that was not so.
 
-**The draft: a title moves once.** The app is getting "Move to circuit" for a "Just me" title. The
-database is looser than the app. Today it lets whoever added a title put it, with its ratings, into a
+**Where a title goes, and moving one.** The Add dialog always says which circuit a new title goes into, or
+"Just me". A "Just me" title you added has "Move to circuit". It names who will see it and asks before it
+moves anything. The title's ratings, notes and photos go with it.
+
+**The draft: a title moves once.** The database is looser than the app. Today it lets whoever added a title put it, with its ratings, into a
 circuit they are not in. It lets anybody in two circuits carry one circuit's titles into the other. And a
 page loaded before a move puts the title back with its next edit.
 
@@ -7762,8 +7765,62 @@ Defaults taken, each easy to change:
 - **113i. Somebody who rated a title and whose name you cannot see is listed as "A member"**, in grey. Their
   score was in the average before, with nobody beside it.
 
+Adding and moving a title:
+
+- **113j. "tv" and "TV", typed by hand before there was a TV show category, now count as it.** What is
+  stored is not changed, and "T.V." stays a category of its own. The other choice is to fold "T.V." in too.
+- **113k. "+ Custom" with nothing typed files the title under Other**, and the dialog says so. The other
+  choice is to hold Add back until something is typed.
+- **113l. A new title starts on the circuit you are looking at**, else the one with the most titles, as
+  before. The other choice is to start on "Just me", so nothing is shared until you pick.
+- **113m. If you leave that circuit with the dialog open, the title becomes "Just me"** and the dialog says
+  so. The other choice is another of your circuits, which would show it to people nobody mentioned.
+- **113n. A title added somewhere you are not looking gets a short message saying where it went.** The
+  other choice is to switch the board to that circuit, and lose your place.
+- **113o. Editing a title somebody else has deleted is refused.** The other choice is the old way, where
+  your edit brought it back as a new title of yours.
+- **113p. A title somebody else has rated cannot be moved**, because that would show their score and note
+  to people they did not choose. The other choice is to allow it and name whose rating goes too. The
+  draft SQL does not hold this one. Its first check counts such titles, and there were none.
+- **113q. In more than one circuit, you pick which one it moves to.** Nothing is picked for you. If the
+  app cannot read who is in it, there is only Retry. Closing the dialog while a title is moving does not
+  stop it, and a message says how it ended.
+
+The rating dialog:
+
+- **113r. "Add more" stays shut and says how many extras there are:** "Add more · 3 added". The other
+  choice is to open it by itself when there are some.
+- **113s. A score lights the nearest of the ten**, a half going up, so 85 lights the 9. 0 to 4 light the 1,
+  because there is no tap for 0.
+- **113t. The words for a score:** really bad, bad (20), okay (40), decent (60), good (70), really good
+  (80), excellent (90), perfect (100). They are one short table, `src/circuit/ui/scoreWords.ts`.
+- **113u. Tapping a vibe that is on takes all of it off**, and the + beside it adds another. The other
+  choice is one at a time, which is five taps for a stack of five.
+- **113v. Save waits for a photo that is still going up**, with "Save without it" beside it. It used to
+  close, and the rating was saved with no photo.
+- **113w. "Babes" is not offered any more**, because you asked for PG. You did not name it, so check this
+  one. The two ratings that have it keep it until somebody takes it off.
+- **113x. Films keep today's tags, "woke" and "gross" among them.** The other categories have short lists
+  of their own, in `src/circuit/ui/rateWords.ts`. TV shows get the same three tips of the cap as films.
+- **113y. A tag you typed but did not add is saved with the rest.** The other choice is to leave it out.
+- **113z. If you rate one title on two devices at once, the last Save wins**, except for the photo.
+
+Your own page, and a second draft:
+
+- **113aa. Your own page will count every film you have rated, and that number tells only you.** This is
+  `docs/2027-01-01-your-own-films-count-on-your-page.DRAFT.sql`. It changes one function and no access,
+  and **it waits for your yes**. Until then a member in no circuit has no Movies card on their own page,
+  and one in a circuit sees a number that leaves out their "Just me" films.
+- **113ab. Until it is applied, your own page says "7 movies rated in your circuits"**, which is exactly
+  what is counted. The change that records it must take those last three words off straight after.
+- **113ac. A film rated in a circuit you have left counts on your own page too**, because you can still
+  open it. The other choice is to leave those out, as today.
+
 **Seen on the way, and not changed:**
 
+- **Your published page and your achievements already count "Just me" films, and tell other people.** They
+  give the number and never the titles. Leaving them out is one more line in the waiting public Movies
+  draft (section 108) for the first, and a draft of its own for the second.
 - **Feed never tells a member that nobody else sees their posts yet**, for want of an age or because
   Activity is at "Only me". Worth a line on that page, if you want one.
 - **You can add a new title straight into any circuit**, by the same kind of rule. A title in a circuit you
