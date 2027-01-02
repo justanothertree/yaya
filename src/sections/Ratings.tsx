@@ -29,7 +29,14 @@ function initialTab(): RTab {
   return 'reviews'
 }
 
-export function Ratings({ authed = false }: { authed?: boolean }) {
+export function Ratings({
+  authed = false,
+  myName = null,
+}: {
+  authed?: boolean
+  /** what to call you where you have no board of your own to be named on: App's, from useMe */
+  myName?: string | null
+}) {
   usePersonInk()
   const state = useCircuit()
   /**
@@ -212,7 +219,7 @@ export function Ratings({ authed = false }: { authed?: boolean }) {
       <div className="cz-pane" key={tab}>
         {/* the reviews and the pool are the Circuit's board too, loaded in the same go */}
         <BoardLoad what="the ratings">
-          {tab === 'reviews' && <Movies viewGroup={activeGroup} />}
+          {tab === 'reviews' && <Movies viewGroup={activeGroup} myName={myName} />}
           {tab === 'watchlist' && <Watchlist />}
         </BoardLoad>
       </div>

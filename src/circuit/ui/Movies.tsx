@@ -12,8 +12,8 @@ import { MoviePersonProfile } from './MoviePersonProfile'
 import { MovieDetail } from './MovieDetail'
 import { Modal } from './Modal'
 import { MovieStats } from './MovieStats'
-import { canRateAs, ratersIn, scoreColor, useMoviesWithRatings } from './movieMeta'
-import { peekPersistedUserId } from '../../finance/auth'
+import { canRateAs, scoreColor, useMoviesWithRatings, useYou } from './movieMeta'
+import { ratersIn, withYou } from './raters'
 import { kindEmoji, kindOf, kindsPresent } from '../reviewKinds'
 import { personInk } from '../personInk'
 import { readableOn } from '../../theme/customTheme'
@@ -38,11 +38,15 @@ const stickyTh: React.CSSProperties = {
 export function Movies({
   viewGroup = '',
   groups = [],
+  myName,
 }: {
   viewGroup?: string
   groups?: CircuitGroup[]
+  /** your display name, for the column you have before any person row gives you one */
+  myName?: string | null
 } = {}) {
   const state = useCircuit()
+  const you = useYou(myName)
   const [rate, setRate] = useState<{ movie: Movie; person: Person } | null>(null)
   const [adding, setAdding] = useState(false)
   const [profile, setProfile] = useState<Person | null>(null)
@@ -118,13 +122,15 @@ export function Movies({
      * ⚠️ And YOU are always here, rated or not. Every candidate had to have a score already,
      * which cannot heal: with no column to rate in you never get a rating, so the board stays
      * empty for a circuit that has not started yet. Your own column appears whether or not you
-     * have used it.
+     * have used it, and whether or not you are on anybody's board: see withYou.
      */
-    const me = peekPersistedUserId()
-    const everyone = ratersIn(state.people, '')
-    const keep = everyone.filter((p) => present.has(p.id) || (!!me && p.id === me))
-    return keep.sort((a, b) => order(a.id) - order(b.id))
-  }, [inGroup, state.people, viewGroup])
+    const keep = ratersIn(state.people, '').filter((p) => present.has(p.id))
+    return withYou(
+      keep.sort((a, b) => order(a.id) - order(b.id)),
+      state.people,
+      you,
+    )
+  }, [inGroup, state.people, viewGroup, you])
 
   const [hidden, setHidden] = useState<Set<string>>(() => {
     try {
@@ -310,7 +316,7 @@ export function Movies({
 
       {view === 'stats' && (
         <div style={{ marginTop: '0.9rem' }}>
-          <MovieStats viewGroup={viewGroup} />
+          <MovieStats viewGroup={viewGroup} myName={myName} />
         </div>
       )}
 
@@ -574,6 +580,7 @@ export function Movies({
           personName={profile.name}
           color={profile.color}
           viewGroup={viewGroup}
+          myName={myName}
           onClose={() => setProfile(null)}
         />
       )}
@@ -615,7 +622,7 @@ export function Movies({
           </p>
         </Modal>
       )}
-      {detail && <MovieDetail movie={detail} onClose={() => setDetail(null)} />}
+      {detail && <MovieDetail movie={detail} myName={myName} onClose={() => setDetail(null)} />}
     </div>
   )
 }

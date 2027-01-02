@@ -1,9 +1,9 @@
 // Movie rating vocabulary (mirrors the standalone app) + shared helpers.
 import { useMemo } from 'react'
-import { peopleInGroup } from '../groupFilter'
 import { circuitStore, useCircuit } from '../store'
 import { peekPersistedUserId } from '../../finance/auth'
-import type { Movie, Person } from '../types'
+import type { Movie } from '../types'
+import type { You } from './raters'
 
 /**
  * Every review with everybody's scores folded back onto it.
@@ -46,59 +46,6 @@ export function useMoviesWithRatings(): Movie[] {
 }
 
 /**
- * Who can rate and vote here.
- *
- * ⚠️ DERIVED FROM CIRCUIT MEMBERSHIP, never written out. This was `MV_PIDS`, five person
- * ids typed in when the crew was five people — and it decided who got a rating slot, who got a
- * vote chip in the pool, and who appeared in the stats, across six files. Everyone else was
- * invisible to the whole ratings surface, and invisible in a way that could not heal: with no
- * slot to rate in you never get a rating, and several places only showed people who already had
- * one. Measured on the live board, four of nine people were locked out, including both of the
- * members who had actually signed up and joined — and one circuit of two people had exactly one
- * participant.
- *
- * Membership was already modelled, already enforced by RLS on every verb, and already synced by
- * realtime. Only this list disagreed with it.
- *
- * An empty group means "all circuits", which is what the toolbar's picker means by it too.
- */
-export function ratersIn(people: Person[], group?: string | null): Person[] {
-  /**
-   * ⚠️ THE ID IS THE ACCOUNT NOW, not circuit_people.id, because that is what a rating is keyed
-   * by since ratings became rows. Everything downstream does `movie.ratings[rater.id]`, so
-   * swapping the id here is the whole of the change — five screens carried on unedited.
-   *
-   * ⚠️ `?? p.id` is not defensive padding, it is the signed-out demo. Nobody in the public seed
-   * has an account, so filtering to people who do would empty the board of columns for every
-   * visitor. Falling back keeps the sandbox internally consistent — it writes and reads its own
-   * ratings under the same key — while a real member gets a real account id.
-   */
-  /**
-   * ⚠️ ONE ENTRY PER ACCOUNT, because two person rows can point at the same one.
-   *
-   * Swapping in the account id makes that collision visible: tIN had both a "Tin" row carrying 46
-   * logs and a later "Ramtin" row carrying none, both with his owner_user_id — so the board drew
-   * two columns with the SAME id. Duplicate React keys, `hidden` applying to both at once, and a
-   * column that would not hide and multiplied when toggled.
-   *
-   * The account is the identity for a rating, so two rows sharing one is one rater however the
-   * people table got that way. Deduped here rather than trusted not to happen, because a merged
-   * account, a re-invite or a second device can all produce it again.
-   *
-   * The row carrying history wins: keeping the one with a real id over a generated one would be
-   * arbitrary, but "the one people have actually logged against" is the row the rest of the app
-   * already treats as that person.
-   */
-  const seen = new Map<string, Person>()
-  for (const p of peopleInGroup(people, group ?? '')) {
-    const keyed = p.ownerUserId ? { ...p, id: p.ownerUserId } : p
-    const had = seen.get(keyed.id)
-    if (!had) seen.set(keyed.id, keyed)
-  }
-  return [...seen.values()]
-}
-
-/**
  * Whether you may rate in this person's name.
  *
  * ⚠️ You may not, and the policies say so too: a rating row carries `user_id = auth.uid()`. The
@@ -109,6 +56,18 @@ export function ratersIn(people: Person[], group?: string | null): Person[] {
 export function canRateAs(raterId: string): boolean {
   const me = peekPersistedUserId()
   return !me || raterId === me
+}
+
+/**
+ * You, for the lists in raters.ts: null signed out, where there is nobody to be.
+ *
+ * ⚠️ THE ACCOUNT IS PEEKED FRESH ON EVERY RENDER, as canRateAs peeks it, so the column you are given
+ * and the button in it are about the same person. `myName` is App's (useMe); without one you are
+ * "You", which is what you are called until it has loaded and if it never does.
+ */
+export function useYou(myName?: string | null): You | null {
+  const id = peekPersistedUserId()
+  return useMemo(() => (id ? { id, name: myName || 'You' } : null), [id, myName])
 }
 
 /**
@@ -125,8 +84,13 @@ export function canRateAs(raterId: string): boolean {
  */
 export function defaultMovieGroup(): string | undefined {
   const st = circuitStore.getState()
+  /* ⚠️ ONLY A CIRCUIT YOU ARE IN. Titles you rated stay yours to see after you leave, so for somebody
+     who left the most titles could be in that circuit, and the server refuses a new one there: with
+     no circuit left they could add nothing at all. */
+  const yours = new Set(st.groups?.map((g) => g.id))
   const counts = new Map<string, number>()
-  for (const m of st.movies) if (m.groupId) counts.set(m.groupId, (counts.get(m.groupId) ?? 0) + 1)
+  for (const m of st.movies)
+    if (m.groupId && yours.has(m.groupId)) counts.set(m.groupId, (counts.get(m.groupId) ?? 0) + 1)
   let best: string | undefined
   let bestN = 0
   for (const [g, n] of counts)

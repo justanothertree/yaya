@@ -670,6 +670,15 @@ export function createSupabaseAdapter(
     }
     await must(sb.from(table).upsert(row))
   }
+  /**
+   * ⚠️ A RATING WAITS FOR ITS TITLE. A title added and rated at once is two writes, and the server
+   * takes a rating only on a title you can see: sent together, the rating was refused and the score
+   * taken back off the screen, for being quick. So an insert still out is kept here by title, and
+   * what is asked of that title's ratings goes once it is answered. One that fails fails them too,
+   * with its own reason. Clearing a rating waits with the saves, or it would go ahead of the one it
+   * clears and the rating would land after it.
+   */
+  const arriving = new Map<ID, Promise<void>>()
   /** a write made from the board, held while the last load failed */
   function mustBeLoaded(write: CircuitWrite) {
     if (!mayWrite(write, unloaded)) throw new BoardNotLoaded()
@@ -937,7 +946,11 @@ export function createSupabaseAdapter(
       })
     },
     async saveMovie(m: Movie) {
-      await saveNew('circuit_movies', movieToRow(m))
+      const isNew = !onServer.circuit_movies.has(m.id) && !arriving.has(m.id)
+      const saving = saveNew('circuit_movies', movieToRow(m))
+      if (!isNew) return saving
+      arriving.set(m.id, saving)
+      return saving.finally(() => arriving.delete(m.id))
     },
     async deleteMovie(id: ID) {
       await must(sb.from('circuit_movies').delete().eq('id', id))
@@ -976,6 +989,8 @@ export function createSupabaseAdapter(
        cannot reach any other. */
     async saveRating(r: Rating) {
       mustBeLoaded('saveRating')
+      const title = arriving.get(r.movieId)
+      if (title) await title
       await must(
         sb.from('circuit_ratings').upsert(
           {
@@ -994,6 +1009,10 @@ export function createSupabaseAdapter(
       mustBeLoaded('deleteRating')
       const [movieId, userId] = id.split('::')
       if (!movieId || !userId) return
+      const title = arriving.get(movieId)
+      const kept = !title || (await title.then(() => true).catch(() => false))
+      /* a title that was not kept has no rating to clear */
+      if (!kept) return
       await must(sb.from('circuit_ratings').delete().eq('movie_id', movieId).eq('user_id', userId))
     },
     subscribe(onExternalChange) {

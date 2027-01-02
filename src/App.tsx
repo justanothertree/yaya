@@ -846,7 +846,13 @@ export default function App() {
   }, [])
 
   /* who the cog menu greets, and the handle every "your page" link is built from — see useMe */
-  const { me, failed: meFailed, retry: retryMe, renamed: meRenamed } = useMe(isFinanceAuthed)
+  const {
+    me,
+    called,
+    failed: meFailed,
+    retry: retryMe,
+    renamed: meRenamed,
+  } = useMe(isFinanceAuthed)
   // ANY mounted canvas (home's or the Circuit's own) announces itself; the global zoom
   // is suspended while one is up — CSS zoom fights the fixed full-screen surface and
   // used to push a "full screen" window past the viewport (scroll to see it all).
@@ -1758,7 +1764,7 @@ export default function App() {
       case 'chat':
         return <ChatPage authed={isFinanceAuthed || previewMember} voiceIn={voiceIn} />
       case 'ratings':
-        return <Ratings authed={isFinanceAuthed || previewMember} />
+        return <Ratings authed={isFinanceAuthed || previewMember} myName={called} />
       case 'pictures':
         return <Pictures authed={isFinanceAuthed || previewMember} />
       case 'feed':
@@ -2458,7 +2464,7 @@ export default function App() {
                   </div>
                 }
               >
-                <Ratings authed={isFinanceAuthed || previewMember} />
+                <Ratings authed={isFinanceAuthed || previewMember} myName={called} />
               </Suspense>
             </section>
           )}

@@ -163,8 +163,8 @@ export interface Movie {
    * erase other people's reviews, so `movieToRow` no longer sends the column at all.
    */
   ratings: Record<ID, MovieRating>
-  /** Circuit (group) this film belongs to; server-set/preserved. New ones default to the
-   *  member's circuit via a DB trigger. Undefined in the signed-out demo. */
+  /** Circuit (group) this film belongs to. Null is in none: only whoever added it can see it.
+   *  Undefined in the signed-out demo. */
   groupId?: string | null
 }
 

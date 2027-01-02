@@ -3,7 +3,8 @@
 import { useMemo } from 'react'
 import { useCircuit } from '../store'
 import { Modal } from './Modal'
-import { ratersIn, scoreColor, useMoviesWithRatings } from './movieMeta'
+import { scoreColor, useMoviesWithRatings, useYou } from './movieMeta'
+import { ratersIn, withYou } from './raters'
 import { personInk } from '../personInk'
 
 const mean = (a: number[]) => (a.length ? a.reduce((x, y) => x + y, 0) / a.length : 0)
@@ -34,6 +35,7 @@ export function MoviePersonProfile({
   color,
   onClose,
   viewGroup = '',
+  myName,
 }: {
   personId: string
   personName: string
@@ -41,15 +43,21 @@ export function MoviePersonProfile({
   onClose: () => void
   /** whose circle to compare against — '' means everyone you can see */
   viewGroup?: string
+  /** your display name, for when somebody is measured against you and you have no person row */
+  myName?: string | null
 }) {
   /* ⚠️ the MERGED list, not state.movies — ratings are rows and a review's own map is empty
      for anybody signed in, so the raw list made this say "No ratings yet" to people with
      hundreds of them. See useMoviesWithRatings. */
   const movies = useMoviesWithRatings()
   const { people } = useCircuit()
+  const you = useYou(myName)
   /* who this person is measured against: their circle, not a fixed five. Generosity and taste
      matches are comparisons, so who is in the comparison decides what the numbers mean. */
-  const peers = useMemo(() => ratersIn(people, viewGroup).map((p) => p.id), [people, viewGroup])
+  const peers = useMemo(
+    () => withYou(ratersIn(people, viewGroup), people, you).map((p) => p.id),
+    [people, viewGroup, you],
+  )
   /**
    * ⚠️ TWO ID SPACES, AND THIS WAS READING THE WRONG ONE. ratersIn swaps each person's id
    * for their ACCOUNT id, because that is what a rating is keyed by since ratings became rows — so
@@ -67,8 +75,10 @@ export function MoviePersonProfile({
    */
   const nameById = useMemo(
     () =>
-      Object.fromEntries(ratersIn(people, '').map((p) => [p.id, p.name])) as Record<string, string>,
-    [people],
+      Object.fromEntries(
+        withYou(ratersIn(people, ''), people, you).map((p) => [p.id, p.name]),
+      ) as Record<string, string>,
+    [people, you],
   )
 
   const stats = useMemo(() => {

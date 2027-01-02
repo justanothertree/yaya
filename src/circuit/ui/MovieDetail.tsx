@@ -10,10 +10,11 @@ import {
   SENTIMENT,
   TIPS,
   canRateAs,
-  ratersIn,
   scoreColor,
+  useMoviesWithRatings,
+  useYou,
 } from './movieMeta'
-import { peekPersistedUserId } from '../../finance/auth'
+import { ratersIn, withYou } from './raters'
 import { useSeenPicture } from '../../pictures/seen'
 import { useBigPicture } from '../../pictures/useBigPicture'
 import { MovieRate } from './MovieRate'
@@ -23,8 +24,25 @@ import { kindOf, kindsPresent } from '../reviewKinds'
 import { circuitStore } from '../store'
 import type { Movie, Person } from '../types'
 
-export function MovieDetail({ movie, onClose }: { movie: Movie; onClose: () => void }) {
+export function MovieDetail({
+  movie: opened,
+  onClose,
+  myName,
+}: {
+  movie: Movie
+  onClose: () => void
+  /** your display name, for your own card before any person row gives you one */
+  myName?: string | null
+}) {
   const { people } = useCircuit()
+  const you = useYou(myName)
+  /**
+   * ⚠️ THE TITLE AS IT IS NOW, not as it was when this opened. The board hands over a copy, so a
+   * score given from in here was saved and the dialog under it went on saying "Not rated yet", with
+   * Rate to press again. Signed out it is still the copy: the demo is left exactly as it was.
+   */
+  const live = useMoviesWithRatings().find((m) => m.id === opened.id)
+  const movie = (you && live) || opened
   /* tapping a photograph opens it full-size over this dialog — see PhotoViewer's own note on
      why Escape has to be handled in the capture phase to close the photo and not the modal */
   const bigPicture = useBigPicture()
@@ -49,14 +67,16 @@ export function MovieDetail({ movie, onClose }: { movie: Movie; onClose: () => v
        ratersIn and from movie.ratings), while people[].id is the circuit_people id, so filtering
        the raw list matched nobody and the detail view showed an average with no raters under it.
        ratersIn('') is every person, account-keyed — the right pool to filter. */
-    const everyone = ratersIn(people, '')
-    const me = peekPersistedUserId()
-    if (me) ids.add(me)
-    return everyone.filter((p) => ids.has(p.id)).sort((a, b) => order(a.id) - order(b.id))
-  }, [people, movie.ratings, movie.groupId])
+    const listed = ratersIn(people, '').filter((p) => ids.has(p.id))
+    return withYou(
+      listed.sort((a, b) => order(a.id) - order(b.id)),
+      people,
+      you,
+    )
+  }, [people, movie.ratings, movie.groupId, you])
 
   /* only a signed-in member can retag; the demo sandbox has no account to attribute it to */
-  const canEdit = !!peekPersistedUserId()
+  const canEdit = !!you
   const scores = raters.map((p) => movie.ratings[p.id]?.score).filter((s): s is number => s != null)
   const avg = scores.length ? scores.reduce((a, b) => a + b, 0) / scores.length : null
 
@@ -483,6 +503,7 @@ export function MovieDetail({ movie, onClose }: { movie: Movie; onClose: () => v
           personName={personProfile.name}
           color={personProfile.color}
           viewGroup={movie.groupId ?? ''}
+          myName={myName}
           onClose={() => setPersonProfile(null)}
         />
       )}

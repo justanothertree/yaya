@@ -2,7 +2,8 @@
 import { useMemo } from 'react'
 import { useCircuit } from '../store'
 import { moviesInGroup } from '../groupFilter'
-import { ratersIn, scoreColor, useMoviesWithRatings } from './movieMeta'
+import { scoreColor, useMoviesWithRatings, useYou } from './movieMeta'
+import { ratersIn, withYou } from './raters'
 import type { Person } from '../types'
 import { personInk } from '../personInk'
 
@@ -52,13 +53,24 @@ function Fact({
   )
 }
 
-export function MovieStats({ viewGroup = '' }: { viewGroup?: string } = {}) {
+export function MovieStats({
+  viewGroup = '',
+  myName,
+}: {
+  viewGroup?: string
+  /** your display name, for your own numbers before any person row gives you one */
+  myName?: string | null
+} = {}) {
   /* ⚠️ merged, for the reason in useMoviesWithRatings — the raw store list left this whole
      page empty for a signed-in member. */
   const allMovies = useMoviesWithRatings()
   const { people } = useCircuit()
+  const you = useYou(myName)
   const movies = useMemo(() => moviesInGroup(allMovies, viewGroup), [allMovies, viewGroup])
-  const raters = useMemo(() => ratersIn(people, viewGroup), [people, viewGroup])
+  const raters = useMemo(
+    () => withYou(ratersIn(people, viewGroup), people, you),
+    [people, viewGroup, you],
+  )
 
   const stats = useMemo(() => {
     // per-movie aggregate
