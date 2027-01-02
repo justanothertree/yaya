@@ -10,6 +10,9 @@ name: db guards
 # checks and race, the privacy switch, the export and import, the move, the stress checks and the
 # rollback rehearsal, against a throwaway local database on every push.
 #
+# Between the Movies card and the public and demo Movies checks it also runs the title moves once
+# checks (a draft).
+#
 # ⚠️ NO PRODUCTION CREDENTIALS ARE USED OR WANTED HERE. The database this builds is created by
 # `supabase start`, lives for the length of the job and is thrown away. Giving Actions a
 # connection string to the live project would make every workflow run a thing that can read
@@ -953,6 +956,126 @@ jobs:
             echo "::error title=The rollback is not a way back::see above"; exit 1
           fi
           echo "rolled back: get_member_profile is today's again"
+
+      # ⏸ DRAFT, NOT APPLIED: a title moves once, out of no circuit, by whoever added it, into a
+      # circuit they are in (docs/2027-01-01-a-title-moves-once.DRAFT.sql). Until then the database
+      # lets its creator put it anywhere and any member of two circuits carry it between them, though
+      # the app offers neither. ⚠️ There is no `db reset` here: this step runs on the database the
+      # Chronicle branch step replayed, puts back what it changes, and checks the function's md5 is
+      # production's before it asks anything. Production's function is asked first: red for the ten
+      # moves it allows (B to F) and for nothing else, so what already works is not what changed.
+      # Then the draft, which must refuse a function it was not written from, a table a visitor may
+      # update and a trigger that is off, and is green on production's, with no other function,
+      # policy or trigger touched. It runs AGAIN, which must refuse. Then wrong versions, each made inside the transaction the test rolls back,
+      # each red for its own check. Then the rollback, which must give the function back byte for byte.
+      - name: Run the title moves once checks
+        run: |
+          DB_URL="$(supabase status -o env | grep '^DB_URL=' | cut -d= -f2- | tr -d '"')"
+          if [ -z "$DB_URL" ]; then
+            DB_URL="postgresql://postgres:postgres@127.0.0.1:54322/postgres"
+          fi
+          # an old app's edit is an upsert, which production takes since 27 Dec and the dump does not
+          M=supabase/migrations/20261227235735_new_reviews_and_pools_can_be_saved.sql
+          MR=docs/2026-12-25-new-reviews-and-pools-can-be-saved.ROLLBACK.sql
+          D=docs/2027-01-01-a-title-moves-once.DRAFT.sql
+          R=docs/2027-01-01-a-title-moves-once.ROLLBACK.sql
+          T=supabase/tests/a-title-moves-once.sql
+          FN="'public.circuit_movie_stamp_creator()'::regprocedure"
+          def() { psql "$DB_URL" -v ON_ERROR_STOP=1 -At -c "select md5(pg_get_functiondef($FN))"; }
+          # everything else the draft could have touched: functions and who may call them, policies, triggers
+          others() {
+            psql "$DB_URL" -v ON_ERROR_STOP=1 -At \
+              -c "select count(*) || ' functions ' || md5(string_agg(case when p.oid = $FN then '' else md5(pg_get_functiondef(p.oid)) end || coalesce(p.proacl::text, ''), ',' order by p.oid)) from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prokind = 'f'" \
+              -c "select count(*) || ' policies ' || md5(string_agg(concat_ws(' ', polrelid, polname, polcmd, polroles, pg_get_expr(polqual, polrelid), pg_get_expr(polwithcheck, polrelid)), ',' order by oid)) from pg_policy" \
+              -c "select count(*) || ' triggers ' || md5(string_agg(pg_get_triggerdef(oid) || tgenabled::text, ',' order by oid)) from pg_trigger where not tgisinternal"
+          }
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -q -1 -f "$M"
+          before="$(def)"
+          if [ "$before" != "41f50f563b759946360457c9e3069614" ]; then
+            echo "::error title=Not production's circuit_movie_stamp_creator::$before"; exit 1
+          fi
+          others > /tmp/tm-others-before.txt
+          echo "production's circuit_movie_stamp_creator: $before"; cat /tmp/tm-others-before.txt
+
+          # 1. production's function: red, for the ten moves it allows and nothing else
+          if psql "$DB_URL" -v ON_ERROR_STOP=1 -f "$T" > /tmp/tm.out 2>&1; then
+            echo "::error::the title test passed production's function, so it cannot see the gap"; exit 1
+          fi
+          if ! grep -q 'A TITLE MOVES ONCE FAILED' /tmp/tm.out; then
+            echo "::error::production's function went red, but not for that:"; cat /tmp/tm.out; exit 1
+          fi
+          grep -E 'A TITLE MOVES ONCE FAILED|^  [A-I] ' /tmp/tm.out
+          red="$(grep -oE '(FAILED: |^  )[A-I] ' /tmp/tm.out | grep -oE '[A-I] $' | tr -d ' \n' || true)"
+          if [ "$red" != "BBCCDDEFFF" ]; then
+            echo "::error::production's function should fail B, C and D twice, E once and F three times; it failed '$red'"
+            cat /tmp/tm.out; exit 1
+          fi
+          echo "RED as it should be: production's function, for the ten moves it allows and nothing else"
+
+          # 2. the draft: refuses what it was not written for, then green with nothing else touched
+          refuses() { # refuses WHAT WORDS psql-args...
+            local what="$1" words="$2"; shift 2
+            if psql "$DB_URL" -v ON_ERROR_STOP=1 -q "$@" > /tmp/td.out 2>&1; then echo "::error::the draft did not refuse $what"; exit 1; fi
+            grep -qF "$words" /tmp/td.out || { echo "::error::$what failed, but not by refusing:"; cat /tmp/td.out; exit 1; }
+            echo "refused as it should be: $what"
+          }
+          refuses "a function that is not production's" 'is not the text this was written against' -c "begin" \
+            -c "create or replace function public.circuit_movie_stamp_creator() returns trigger language plpgsql as 'begin return new; end'" -f "$D"
+          refuses "a table a visitor may update" 'a visitor may update circuit_movies' -c "begin" \
+            -c "grant update (title) on public.circuit_movies to anon" -f "$D"
+          refuses "a trigger that is off" 'does not run circuit_movie_stamp_creator' -c "begin" \
+            -c "alter table public.circuit_movies disable trigger circuit_movies_stamp_creator" -f "$D"
+          refuses "the rollback, before the draft" 'nothing to roll back' -1 -f "$R"
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -q -1 -f "$D"
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -f "$T"
+          others > /tmp/tm-others-after.txt
+          if ! diff /tmp/tm-others-before.txt /tmp/tm-others-after.txt; then
+            echo "::error title=The draft changes more than its one function::see the diff above"; exit 1
+          fi
+          echo "the draft's circuit_movie_stamp_creator: $(def)"
+          refuses "the draft, run twice" 'already moves a title only once' -1 -f "$D"
+
+          # 3. wrong versions of the draft
+          fn() { sed -n '/^create or replace function public.circuit_movie_stamp_creator/,/^end \$function\$;$/p' "$D"; }
+          for wrong in never anywhere on-and-on back-out by-anybody by-nobody-known by-the-admin no-upkeep refused edit-lost takes-over callable no-path; do
+            case "$wrong" in
+              never)           check='A the creator could not move';   sql="$(fn | sed 's/^         old\.group_id is null$/         false/')" ;;
+              anywhere)        check='B a creator moved a title';      sql="$(fn | sed '/^         and public\.circuit_is_member(new\.group_id)$/d')" ;;
+              on-and-on)       check='D the creator moved it on';      sql="$(fn | sed 's/^         old\.group_id is null$/         true/')" ;;
+              back-out)        check='D the creator took it back out'; sql="$(fn | sed 's/^       and auth\.uid() is not null$/       and auth.uid() is not null and new.group_id is not null/')" ;;
+              by-anybody)      check="F the admin moved somebody's";   sql="$(fn | sed '/^         and old\.created_by is not distinct from auth\.uid()$/d')" ;;
+              by-nobody-known) check='F the admin moved a private title nobody'; sql="$(fn | sed 's/^         and old\.created_by is not distinct from auth\.uid()$/         and old.created_by = auth.uid()/')" ;;
+              by-the-admin)    check="F the admin moved a circuit's";  sql="$(fn | sed 's/^       and auth\.uid() is not null$/       and auth.uid() is not null and not public.is_admin()/')" ;;
+              no-upkeep)       check='H a migration could not move';   sql="$(fn | sed '/^       and auth\.uid() is not null$/d')" ;;
+              refused)         check='E an edit from before the move was refused'; sql="$(fn | sed "s/^      new\.group_id := old\.group_id;$/      raise exception 'a title moves once';/")" ;;
+              edit-lost)       check='E an edit from before the move was lost';    sql="$(fn | sed 's/^      new\.group_id := old\.group_id;$/      new := old;/')" ;;
+              takes-over)      check='E an edit changed who added it'; sql="$(fn | sed '/^    new\.created_by := old\.created_by;$/d')" ;;
+              callable)        check='I circuit_movie_stamp_creator';  sql="$(fn) grant execute on function public.circuit_movie_stamp_creator() to authenticated;" ;;
+              no-path)         check='I circuit_movie_stamp_creator';  sql="$(fn | sed "/^ set search_path to 'public', 'pg_temp'$/d")" ;;
+            esac
+            if [ -z "$(fn)" ] || [ "$sql" = "$(fn)" ]; then echo "::error::a perturbation changed nothing: $wrong"; exit 1; fi
+            if psql "$DB_URL" -v ON_ERROR_STOP=1 -c "begin" -c "$sql" -f "$T" > /tmp/tw.out 2>&1; then
+              echo "::error::the title test passed a wrong version: $wrong"; exit 1
+            fi
+            if ! grep -qE "(A TITLE MOVES ONCE FAILED: |^  )$check" /tmp/tw.out; then
+              echo "::error::the wrong version '$wrong' did not go red for '$check':"; cat /tmp/tw.out; exit 1
+            fi
+            echo "RED as it should be: $wrong"; grep -E 'A TITLE MOVES ONCE FAILED|^  [A-I] ' /tmp/tw.out
+          done
+          if [ "$(def)" = "$before" ]; then
+            echo "::error::the draft is not in place after the wrong versions rolled back"; exit 1
+          fi
+
+          # 4. the rollback gives production's function back, byte for byte, and the database as it was
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -q -1 -f "$R"
+          after="$(def)"
+          others > /tmp/tm-others-after.txt
+          if [ "$after" != "$before" ] || ! diff /tmp/tm-others-before.txt /tmp/tm-others-after.txt; then
+            echo "before: $before"; echo "after:  $after"
+            echo "::error title=The rollback is not a way back::see above"; exit 1
+          fi
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -q -1 -f "$MR"
+          echo "rolled back: circuit_movie_stamp_creator is production's again"
 
       # ⏸ DRAFT, NOT APPLIED: the signed-out Movies card counts films, not every rating of every
       # kind (docs/2027-01-01-public-and-demo-movies-are-films.DRAFT.sql, OPEN-DECISIONS §108).
