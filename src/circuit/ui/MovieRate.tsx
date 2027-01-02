@@ -27,6 +27,7 @@ import { showToast } from '../toast'
 import { ratingsChanged } from '../../profile/profileReads'
 import { MV_ICONS, REC, REWATCH, SENTIMENT, scoreColor, useMoviesWithRatings } from './movieMeta'
 import { peekPersistedUserId } from '../../finance/auth'
+import { focusIsLoose } from '../../ui/dialogContract'
 import { personInk } from '../personInk'
 import './MovieRate.css'
 
@@ -137,8 +138,9 @@ export function MovieRate(props: RateProps) {
     const next = afterLoad(seed, unloaded, saved)
     if (next) setSeed(next)
   }, [seed, unloaded, saved])
+  const canSave = mayRateSave(seed, unloaded)
   /* a board that failed has its own notice, with its Retry */
-  const coming = unloaded && !failed
+  const coming = !canSave && !failed
   /* ⚠️ AND ONE THAT NEITHER COMES NOR FAILS GETS THE SAME, AFTER A WHILE. On a stalled line the reads
      answer nothing for minutes, and Cancel, which loses the score, was the only way out. */
   const [late, setLate] = useState(false)
@@ -151,7 +153,7 @@ export function MovieRate(props: RateProps) {
     <RateForm
       {...props}
       movie={live}
-      canSave={mayRateSave(seed, unloaded)}
+      canSave={canSave}
       coming={coming && !late}
       late={coming && late}
       again={seed.again}
@@ -220,11 +222,28 @@ function RateForm({
       tips: [...cameWith.tips, ...now.fields.tips],
       tags: [...cameWith.tags, ...now.fields.tags],
     })
-    setRefill(JSON.stringify(next) === JSON.stringify(now.fields) ? REFILLED : KEPT_YOURS)
+    setRefill(
+      !customTag.trim() && JSON.stringify(next) === JSON.stringify(now.fields)
+        ? REFILLED
+        : KEPT_YOURS,
+    )
   }
+  /* ⚠️ AND WHAT HAD THE FOCUS CAN HAVE GONE WITH THE OLD ONE: Clear, the ＋ of a vibe, or Retry. It went to
+     the page behind, and the next Tab began again at ✕. So it goes to the one button always here. */
+  const moreButton = useRef<HTMLButtonElement>(null)
+  const landed = useRef({ again, canSave })
+  useEffect(() => {
+    const was = landed.current
+    if (was.again === again && was.canSave === canSave) return
+    landed.current = { again, canSave }
+    if (focusIsLoose(document.activeElement, document.body, false))
+      moreButton.current?.focus({ preventScroll: true })
+  }, [again, canSave])
   const shot = useSeenPicture(picture)
   const bigPicture = useBigPicture()
   const [photo, setPhoto] = useState(NO_PHOTO)
+  /** the one it has, and not the control for another */
+  const showsPhoto = !!picture && photo.at === 'none'
   /** Save was pressed with a photo still on its way up */
   const [waiting, setWaiting] = useState(false)
 
@@ -370,6 +389,9 @@ function RateForm({
       onClose={onClose}
       footer={
         <div className="rate-foot">
+          {/* why Save is off, said where Save is: the room's own notice is behind this sheet, and at the
+              top of the part that scrolls it was out of sight of somebody writing a note */}
+          <BoardLoad what="the ratings" late={late} />
           {/* ⚠️ DOWN HERE, WHERE IT IS SEEN WHATEVER IS FOLDED OR SCROLLED AWAY */}
           <p className="rate-says" role="status">
             {coming
@@ -395,8 +417,6 @@ function RateForm({
         </div>
       }
     >
-      {/* why Save is off, said where Save is — the room's own notice is behind this sheet */}
-      <BoardLoad what="the ratings" late={late} />
       <RateScore score={score} onScore={(score) => put({ score })} />
 
       {/* live ranking context: where this score lands among this person's other movies */}
@@ -483,6 +503,7 @@ function RateForm({
           rating that has extras does not have to open by itself: the score still comes first, and
           nobody is left thinking their note has gone. */}
       <button
+        ref={moreButton}
         type="button"
         className="btn btn-ghost rate-more"
         aria-expanded={more}
@@ -625,9 +646,7 @@ function RateForm({
          */}
         {peekPersistedUserId() ? (
           <Part name="Photo">
-            {/* ⚠️ ONE CHOSEN HERE KEEPS ITS PLACE though there turns out to be one saved already: the
-                control it is in is where it lives, and taken out it forgets it */}
-            {picture && photo.at === 'none' ? (
+            {showsPhoto && (
               <div className="rate-photo">
                 {shot ? (
                   /* ⚠️ A BUTTON, NOT AN IMG WITH AN onClick. A 72px thumbnail that enlarges is a
@@ -653,9 +672,12 @@ function RateForm({
                   Remove
                 </button>
               </div>
-            ) : (
-              <AddPicture label="+ Add a photo" onKept={onKept} onProgress={onProgress} />
             )}
+            {/* ⚠️ HIDDEN BESIDE A SAVED ONE, AND NOT TAKEN OUT. One can turn out to be saved already while a
+                photo is being chosen, or taken, or is on its way, and it lives in here */}
+            <div hidden={showsPhoto}>
+              <AddPicture label="+ Add a photo" onKept={onKept} onProgress={onProgress} />
+            </div>
           </Part>
         ) : null}
       </div>

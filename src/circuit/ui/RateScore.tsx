@@ -1,4 +1,11 @@
-import { useId, useRef, type CSSProperties, type KeyboardEvent, type PointerEvent } from 'react'
+import {
+  useId,
+  useLayoutEffect,
+  useRef,
+  type CSSProperties,
+  type KeyboardEvent,
+  type PointerEvent,
+} from 'react'
 import { NO_SCORE, litTap, sayScore, scoreInk, scoreWord, tapScore, wholeScore } from './scoreWords'
 
 const TAPS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
@@ -25,7 +32,7 @@ const onHandle = (e: PointerEvent<HTMLInputElement>): boolean => {
  */
 export function RateScore({
   score,
-  onScore,
+  onScore: tell,
 }: {
   score: number | null
   onScore: (score: number | null) => void
@@ -35,6 +42,19 @@ export function RateScore({
   /** a press that began on the waiting handle, and has not left the slider since */
   const held = useRef(false)
   const letGo = () => void (held.current = false)
+  /* ⚠️ A NUMBER PUT IN UNDER THE CARET IS SELECTED, SO THE NEXT ONE TYPED REPLACES IT. The saved score can
+     arrive while somebody who has just emptied the box is about to type: 72 went on the end of an 80,
+     and that is 100. One they have typed themselves is left as it is. */
+  const box = useRef<HTMLInputElement | null>(null)
+  const given = useRef(score)
+  const onScore = (to: number | null) => {
+    given.current = to
+    tell(to)
+  }
+  useLayoutEffect(() => {
+    if (score !== given.current && document.activeElement === box.current) box.current?.select()
+    given.current = score
+  }, [score])
   const lit = litTap(score)
   const stop = lit ?? MIDDLE / 10
   const focusTap = (n: number) => (row.current?.children[n - 1] as HTMLElement | undefined)?.focus()
@@ -109,6 +129,7 @@ export function RateScore({
       />
       <div className="rate-said">
         <input
+          ref={box}
           type="number"
           className="rate-box"
           min={0}

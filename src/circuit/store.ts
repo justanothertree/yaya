@@ -247,6 +247,8 @@ export function createCircuitStore(): CircuitStore {
    */
   const held = ({ op, out }: { op: Op; out: boolean }) =>
     out && (op.coll === 'movies' || op.coll === 'ratings')
+  /** how long a refresh that is out holds up the next, as long as the adapter waits for a write */
+  const REFRESH_WAIT_MS = 15_000
   /** the refresh that is out, and the one to run after it — see refresh */
   let refreshing: Promise<void> | null = null
   let queued: Promise<void> | null = null
@@ -465,7 +467,7 @@ export function createCircuitStore(): CircuitStore {
      * dropped the very change it was made for: a circuit joined while the Circuit was refreshing
      * was not on the board (found 4 Dec 2026). Every caller in that window shares the one run
      * after, so a burst still costs two fetches, and each caller's promise settles once the board
-     * includes the moment it asked.
+     * includes the moment it asked, or fifteen seconds after that was asked for with no answer.
      *
      * ⚠️ THIS ORDERS refresh() AGAINST refresh() AND NOTHING ELSE. The room's first load, the
      * refresh behind a kept board and a friend's edit all fetch the board too, outside this queue —
@@ -483,14 +485,21 @@ export function createCircuitStore(): CircuitStore {
       }
       const a = adapter
       const reload = a.reload!
-      refreshing = (async () => {
+      const answer = (async () => {
         try {
           const next = await reload()
           if (adapter === a) adoptState(withRecent(next))
         } catch {
           /* the board on screen stays; the next change or reload brings the rest */
         }
-      })().finally(() => {
+      })()
+      /* ⚠️ NOT FOR EVER. On a line that had stalled, whatever was asked for next waited behind one that was
+         not coming: Retry sent nothing, and said so for ever. It may still land, and which of two boards
+         is the later is the adapter's to say */
+      let clock: ReturnType<typeof setTimeout>
+      const enough = new Promise<void>((done) => (clock = setTimeout(done, REFRESH_WAIT_MS)))
+      refreshing = Promise.race([answer, enough]).finally(() => {
+        clearTimeout(clock)
         refreshing = null
       })
       return refreshing

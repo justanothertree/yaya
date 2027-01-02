@@ -118,7 +118,7 @@ describe('a form, and a saved rating that turns out to have changed under it', (
   it('keeps each part that was filled in here, on its own, with the rest as it was saved', () => {
     for (const one of parts) {
       const mine = { ...NONE, [one]: ALL[one] }
-      const both = one === 'tips' || one === 'tags'
+      const both = one === 'tips' || one === 'tags' || one === 'icons'
       const kept = both ? [...(SINCE[one] as string[]), ...(ALL[one] as string[])] : ALL[one]
       expect(withSaved(NONE, mine, SINCE), one).toEqual({ ...SINCE, [one]: kept })
     }
@@ -139,6 +139,27 @@ describe('a form, and a saved rating that turns out to have changed under it', (
       'b',
       'theirs',
       'mine',
+    ])
+  })
+
+  /* one tap on a vibe here wiped the two that were put on with the phone */
+  it('and vibes too, each with how many of it there are', () => {
+    const vibes = (was: string[], now: string[], saved: string[]) =>
+      withSaved({ ...NONE, icons: was }, { ...NONE, icons: now }, { ...NONE, icons: saved }).icons
+    expect(vibes([], ['fire'], ['pop', 'pop'])).toEqual(['pop', 'pop', 'fire'])
+    expect(vibes(['fire'], ['fire', 'zzz'], ['pop', 'pop'])).toEqual(['pop', 'pop', 'zzz'])
+    /* taken off here, and another put on there: neither is undone */
+    expect(vibes(['fire', 'pop'], ['pop'], ['fire', 'pop', 'zzz'])).toEqual(['pop', 'zzz'])
+    /* stacked higher here, and lower */
+    expect(vibes(['pop'], ['pop', 'pop', 'pop'], ['pop', 'zzz'])).toEqual([
+      'pop',
+      'zzz',
+      'pop',
+      'pop',
+    ])
+    expect(vibes(['pop', 'pop', 'pop'], ['pop'], ['pop', 'pop', 'pop', 'zzz'])).toEqual([
+      'pop',
+      'zzz',
     ])
   })
 })

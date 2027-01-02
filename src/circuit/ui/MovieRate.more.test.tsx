@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { Profiler } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { CircuitState, Movie, MovieRating } from '../types'
 import { subscribeToast } from '../toast'
@@ -425,6 +426,7 @@ describe('a board that did not load', () => {
     fireEvent.click(screen.getByRole('radio', { name: '3 out of 10' }))
     await save()
     expect([write.save.mock.calls, write.del.mock.calls, closed.mock.calls]).toEqual([[], [], []])
+    expect(screen.getByRole('alert').closest('.rate-foot')).toBeTruthy()
     state = board([title(FULL)])
     ui.rerender(sheet(title()))
     expect(button().disabled).toBe(false)
@@ -523,6 +525,126 @@ describe('a board that is on its way', () => {
     expect(write.save).toHaveBeenCalledTimes(1)
   })
 
+  const box = () => screen.getByRole('spinbutton') as HTMLInputElement
+
+  /* ⚠️ EMPTIED TO TYPE ANOTHER, AND 80 WAS PUT IN UNDER THE CARET: 72 typed after it was 8072, which is
+     100, and Save wrote it (review, 2 Jan 2027) */
+  it('a score put in where you are about to type one is typed over, and not added to', () => {
+    const picked = vi.spyOn(HTMLInputElement.prototype, 'select')
+    for (const [was, typed] of [
+      [{ score: 64 }, ''],
+      [{ score: 64 }, null],
+      [undefined, null],
+    ] as const) {
+      picked.mockClear()
+      state = kept([title(was)])
+      const ui = open(was)
+      box().focus()
+      if (typed != null) fireEvent.change(box(), { target: { value: typed } })
+      picked.mockClear()
+      land(ui, { score: 80 })
+      expect(box().value).toBe('80')
+      expect(picked.mock.contexts).toEqual([box()])
+      cleanup()
+    }
+    picked.mockRestore()
+  })
+
+  it('and half a number that is there already is left under the caret', () => {
+    const picked = vi.spyOn(HTMLInputElement.prototype, 'select')
+    state = kept([title({ score: 64 })])
+    const ui = open({ score: 64 })
+    box().focus()
+    fireEvent.change(box(), { target: { value: '7' } })
+    land(ui, { score: 80 })
+    fireEvent.change(box(), { target: { value: '72' } })
+    expect(box().value).toBe('72')
+    /* nor one put in while the focus is somewhere else */
+    cleanup()
+    state = kept([title({ score: 64 })])
+    land(open({ score: 64 }), { score: 80 })
+    expect(picked).not.toHaveBeenCalled()
+    picked.mockRestore()
+  })
+
+  it('a vibe of yours goes with the ones from there', async () => {
+    state = kept([title({ score: 50 })])
+    const ui = open({ score: 50 })
+    unfold()
+    fireEvent.click(chip('Vibes', /Snooze/, false))
+    land(ui, { score: 50, icons: ['pop', 'pop'] })
+    expect(chip('Vibes', /Popcorn.*×2/, true)).toBeTruthy()
+    await save()
+    expect(write.save).toHaveBeenCalledWith(
+      expect.objectContaining({ icons: ['pop', 'pop', 'zzz'] }),
+    )
+  })
+
+  it('a tag half typed is still there, and is said to be', async () => {
+    state = kept([title({ score: 50 })])
+    const ui = open({ score: 50 })
+    unfold()
+    const own = screen.getByRole('textbox', { name: 'Your own tag' }) as HTMLInputElement
+    fireEvent.change(own, { target: { value: 'cosy' } })
+    land(ui, { score: 80 })
+    expect(own.value).toBe('cosy')
+    expect(says()).toBe('Your saved rating had changed. What you filled in here is kept.')
+    await save()
+    expect(write.save).toHaveBeenCalledWith(
+      expect.objectContaining({ score: 80, review: expect.objectContaining({ tags: ['cosy'] }) }),
+    )
+  })
+
+  it('every chip there was is still offered, with the ones it came with', () => {
+    state = kept([title({ score: 50, review: { tags: ['only here'] } })])
+    const ui = open({ score: 50, review: { tags: ['only here'] } })
+    unfold()
+    land(ui, FULL)
+    expect(chip('Tags', /^only here$/, false)).toBeTruthy()
+    expect(chip('Tags', /^left the lights on$/, true)).toBeTruthy()
+    /* one that is not offered any more, and that this rating has */
+    expect(chip(/Tip of the cap/, /Babes/, true)).toBeTruthy()
+  })
+
+  it('emptied after that, it is taken away, though there was none when it was opened', async () => {
+    state = kept([title()])
+    const ui = open()
+    land(ui, { score: 50 })
+    fireEvent.click(screen.getByRole('button', { name: 'Clear score' }))
+    expect(says()).toContain('Nothing is left, so Save takes this rating away.')
+    await save()
+    expect(write.del).toHaveBeenCalledWith(`dune::${ME}`)
+  })
+
+  /* the old form, with Save open over it, for as long as one press takes */
+  it('Save is never open over the form from before, and the line never speaks of it', () => {
+    state = kept([title({ score: 50 })])
+    const drawn: [boolean, string, string | null][] = []
+    const watched = (rating: MovieRating) => (
+      <Profiler id="sheet" onRender={() => drawn.push([button().disabled, box().value, says()])}>
+        {sheet(title(rating))}
+      </Profiler>
+    )
+    const ui = render(watched({ score: 50 }))
+    fireEvent.click(screen.getByRole('button', { name: 'Clear score' }))
+    drawn.length = 0
+    state = board([title({ score: 80 })])
+    ui.rerender(watched({ score: 80 }))
+    expect(drawn.at(-1)![0]).toBe(false)
+    for (const [shut, score, said] of drawn)
+      if (shut) expect(said).toBe('Getting the latest ratings…')
+      else expect([score, said]).toEqual(['80', 'Filled in again from what is saved.'])
+  })
+
+  /* the focus went to the page behind, and the next Tab started again at ✕ */
+  it('the focus stays in the dialog when what it was on goes', () => {
+    state = kept([title({ score: 50 })])
+    const ui = open({ score: 50 })
+    screen.getByRole('button', { name: 'Clear score' }).focus()
+    land(ui, { score: null, review: { note: 'no score' } })
+    expect(document.activeElement).toBe(more())
+  })
+
   /* a stalled line answers nothing for minutes, and Cancel, which loses the score, was the only way out */
   it('says so when it is a long time coming, with a way to ask again', async () => {
     vi.useFakeTimers()
@@ -536,9 +658,18 @@ describe('a board that is on its way', () => {
     expect(screen.getByRole('alert').textContent).toBe('Couldn’t load the ratings. Retry')
     expect(says()).not.toContain('Getting')
     expect(button().disabled).toBe(true)
+    /* ⚠️ BESIDE SAVE, which is what it is about. At the top of the part that scrolls, somebody writing a
+       note saw a grey Save with nothing said */
+    expect(screen.getByRole('alert').closest('.rate-foot')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
     expect(write.refresh).toHaveBeenCalledTimes(1)
+    /* that one came to nothing either, and it can be asked again */
+    await settle()
+    expect((screen.getByRole('button', { name: 'Retry' }) as HTMLButtonElement).disabled).toBe(
+      false,
+    )
     land(ui)
+    expect(vi.getTimerCount()).toBe(0)
     expect(screen.queryByRole('alert')).toBeNull()
     expect(button().disabled).toBe(false)
     expect((screen.getByRole('spinbutton') as HTMLInputElement).value).toBe('30')
@@ -546,6 +677,12 @@ describe('a board that is on its way', () => {
     state = kept([title()])
     ui.rerender(sheet(title()))
     expect([screen.queryByRole('alert'), says()]).toEqual([null, 'Getting the latest ratings…'])
+    await wait(14_000)
+    land(ui)
+    state = kept([title()])
+    ui.rerender(sheet(title()))
+    await wait(1_500)
+    expect(screen.queryByRole('alert')).toBeNull()
   })
 
   /* a write that failed fetches the board again, and what is drawn meanwhile is the kept one */
@@ -701,6 +838,43 @@ describe('a photo', () => {
       cleanup()
       write.picture.mockClear()
     }
+  })
+
+  /* the picker, or the phone's camera, is open for as long as it takes, and the photo chosen in it was
+     dropped without a word when a saved one turned up meanwhile */
+  it('chosen in a picker that was open when a saved one turned up is there all the same', async () => {
+    state = { ...board([title({ score: 50 })]), kept: true }
+    const ui = open({ score: 50 })
+    unfold()
+    const picker = document.querySelector('input[type=file]')!
+    state = board([title(FULL)])
+    ui.rerender(sheet(title(FULL)))
+    expect(screen.getByRole('button', { name: 'Remove' })).toBeTruthy()
+    expect(screen.queryByText('+ Add a photo')!.closest('[hidden]')).toBeTruthy()
+    expect(picker.isConnected).toBe(true)
+    await choose()
+    expect(says()).toContain('Your photo is not added yet.')
+    fireEvent.click(screen.getByRole('button', { name: 'Keep it' }))
+    await settle()
+    await answer({ id: 'pic-9' })
+    await save()
+    expect(write.picture.mock.calls).toEqual([['dune', 'pic-9']])
+  })
+
+  it('landing takes nothing from what was typed while it went up', async () => {
+    open({ score: 50 })
+    await send()
+    fireEvent.change(screen.getByRole('textbox', { name: 'Hot take' }), { target: { value: 'hm' } })
+    fireEvent.click(chip('Vibes', /Snooze/, false))
+    await answer({ id: 'pic-9' })
+    await save()
+    expect(write.save).toHaveBeenCalledWith(
+      expect.objectContaining({
+        score: 50,
+        icons: ['zzz'],
+        review: expect.objectContaining({ note: 'hm' }),
+      }),
+    )
   })
 
   it('holds Save until it has landed, and then saves the form as it is by then', async () => {

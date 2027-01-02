@@ -91,11 +91,12 @@ export function MovieStats({
 
     const rated3 = movieAgg.filter((x) => x.n >= 3)
     const favorite = [...rated3].sort((a, b) => (b.avg ?? 0) - (a.avg ?? 0))[0]
-    /* a most and a least are of two: one title was both, by the same number, which is what you see
-       when it is the only one of theirs you have rated yet */
-    const compared = rated3.length > 1 ? rated3 : []
-    const divisive = [...compared].sort((a, b) => b.spread - a.spread)[0]
-    const consensus = [...compared].sort((a, b) => a.spread - b.spread)[0]
+    /* a most and a least are of two that differ. One title was both, by the same number: the only one of
+       theirs you had rated yet, or the first of several with the same spread */
+    const bySpread = [...rated3].sort((a, b) => b.spread - a.spread)
+    const differ = bySpread.length > 0 && bySpread[0].spread > bySpread[bySpread.length - 1].spread
+    const divisive = differ ? bySpread[0] : undefined
+    const consensus = differ ? [...rated3].sort((a, b) => a.spread - b.spread)[0] : undefined
 
     // per-rater
     const raterAgg = raters.map((p) => {

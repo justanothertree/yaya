@@ -168,6 +168,40 @@ describe('the Circuit opening again', () => {
     expect(t.loads.filter((l) => l === 'reload')).toHaveLength(3)
   })
 
+  /* ⚠️ A LINE THAT STALLS ANSWERS NOTHING FOR MINUTES, and everything asked for after it waited behind it:
+     Retry sent nothing, and said "Retrying…" for ever (review, 2 Jan 2027) */
+  it('waits behind one that does not answer for fifteen seconds and no longer', async () => {
+    vi.useFakeTimers()
+    try {
+      const s = createCircuitStore()
+      const t = stand()
+      await s.init(t.a)
+      let late!: () => void
+      const reload = t.a.reload!
+      t.a.reload = () => new Promise((r) => (late = () => r(board([day(99)]))))
+      const stuck = vi.fn()
+      void s.refresh().then(stuck)
+      t.a.reload = reload
+      t.elsewhere([day(4)])
+      const next = vi.fn()
+      void s.refresh().then(next)
+      await vi.advanceTimersByTimeAsync(14_900)
+      expect([stuck, next].map((f) => f.mock.calls.length)).toEqual([0, 0])
+      await vi.advanceTimersByTimeAsync(200)
+      expect([stuck, next].map((f) => f.mock.calls.length)).toEqual([1, 1])
+      expect(s.getState().logs[0].entries[0].val).toBe(4)
+      /* it has not been given up on: which of two boards is the later is the adapter's to say */
+      late()
+      await vi.advanceTimersByTimeAsync(0)
+      expect(s.getState().logs[0].entries[0].val).toBe(99)
+      /* and one that is answered leaves no clock running */
+      await s.refresh()
+      expect(vi.getTimerCount()).toBe(0)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('leaves the board as it was when the fetch fails', async () => {
     const s = createCircuitStore()
     const t = stand()

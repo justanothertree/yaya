@@ -1031,6 +1031,16 @@ describe('the stats compare a person with the room only where there is one', () 
     await act(() => circuitStore.refresh())
     expect(facts()).toContain('Most divisiveHeat31 pt spread')
     expect(facts()).toContain('Strongest consensusUp0 pt spread')
+    /* nor two that are as far apart as each other, and it was the first of them that was both */
+    for (const [who, score] of [
+      [ME, 60],
+      ['acct-al', 91],
+      ['acct-cy', 75],
+    ] as const)
+      rated('m-up', who, score)
+    await act(() => circuitStore.refresh())
+    expect(facts()).toContain('Group favorite')
+    expect(facts()).not.toMatch(/Most divisive|Strongest consensus/)
   })
 
   /* Cy is in The Club and not in The Crew, and is no part of the room while you look at The Crew */

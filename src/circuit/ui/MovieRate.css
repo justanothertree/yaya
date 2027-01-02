@@ -281,6 +281,9 @@
     padding-inline: 0.5rem;
   }
 }
+.rate-foot .could-not-load {
+  margin: 0 0 0.5rem;
+}
 .rate-says {
   margin: 0;
   color: var(--muted);

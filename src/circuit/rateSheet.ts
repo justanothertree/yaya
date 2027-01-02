@@ -83,14 +83,21 @@ export function withSaved(was: RateFields, now: RateFields, saved: RateFields): 
     if (same(s, w)) return n
     return n == null || (n as { length?: number }).length === 0 ? s : n
   }
-  /* each of these is a list of separate answers */
-  const each = (w: string[], n: string[], s: string[]) => [
-    ...s.filter((x) => n.includes(x) || !w.includes(x)),
-    ...n.filter((x) => !s.includes(x) && !w.includes(x)),
-  ]
+  /* a list is as many parts as there are different things in it, and a part is how often it is there:
+     one tap on a vibe here is not about the ones that were put on with a phone */
+  const each = (w: string[], n: string[], s: string[]) => {
+    const times = (list: string[], x: string) => list.filter((y) => y === x).length || null
+    const left = new Map<string, number>()
+    for (const x of [...s, ...n]) left.set(x, part(times(w, x), times(n, x), times(s, x)) ?? 0)
+    return [...s, ...n].filter((x) => {
+      const more = left.get(x)!
+      left.set(x, more - 1)
+      return more > 0
+    })
+  }
   return {
     score: part(was.score, now.score, saved.score),
-    icons: part(was.icons, now.icons, saved.icons),
+    icons: each(was.icons, now.icons, saved.icons),
     sentiment: part(was.sentiment, now.sentiment, saved.sentiment),
     rewatch: part(was.rewatch, now.rewatch, saved.rewatch),
     rec: part(was.rec, now.rec, saved.rec),
