@@ -139,9 +139,11 @@
   background: var(--control-bg);
   color: var(--text);
 }
+/* ⚠️ A HEIGHT AND NOT A min-height: index.css gives every field one of 40px under a thumb, with more
+   weight than a class, so a 44 asked for here was drawn 40. It grows with the reader's own text. */
 .rate-box {
   width: 72px;
-  min-height: 44px;
+  height: max(44px, 2.2em);
   padding: 0.3rem;
   text-align: center;
   font-size: 1.25rem;
@@ -255,17 +257,25 @@
 
 /* ── the foot, which is there whatever is scrolled away ────────────────── */
 .rate-foot {
+  width: 100%;
+}
+.rate-do {
   display: flex;
   flex-wrap: wrap;
   justify-content: flex-end;
-  gap: 0 0.5rem;
-  width: 100%;
+  gap: 0.5rem;
 }
-.rate-foot .btn {
+.rate-do .btn {
   min-height: 44px;
 }
+/* ⚠️ ONE ROW OF THREE, EVEN AT 320. "Save without it" comes in beside Save as Save is pressed, and a
+   second row would put Cancel where Save was, under a finger that pressed twice. */
+@media (max-width: 359px) {
+  .rate-do .btn {
+    padding-inline: 0.5rem;
+  }
+}
 .rate-says {
-  flex: 1 0 100%;
   margin: 0;
   color: var(--muted);
   font-size: 0.85rem;

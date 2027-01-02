@@ -58,6 +58,7 @@ export const extrasIn = (f: RateFields): number =>
 
 /**
  * What pressing Save would do. The dialog says it beside Save, and Save does it, from this one answer.
+ * `had` is whether there was a rating when the form was opened, and not whether there is one now.
  *
  * ⚠️ A PHOTOGRAPH IS CONTENT, as it is in the count above. Without it, attaching a picture and nothing
  * else counted as empty, so Save deleted the row and the attachment with it. A photo of the place you

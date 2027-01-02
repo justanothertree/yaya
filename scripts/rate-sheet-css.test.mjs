@@ -65,8 +65,21 @@ describe('the rating dialog, under a thumb', () => {
 
   it('makes the slider, the box, the fold and Save a thumb tall', () => {
     expect(value('.rate-slide', 'height')).toBe('44px')
-    for (const box of ['.rate-box', '.rate-more', '.rate-foot .btn'])
+    expect(value('.rate-box', 'height')).toMatch(/^max\(44px, /)
+    for (const box of ['.rate-more', '.rate-do .btn'])
       expect(value(box, 'min-height'), box).toBe('44px')
+  })
+
+  /* ⚠️ THE SITE HAS A RULE FOR EVERY FIELD UNDER A THUMB, AND IT WINS: 40px, with more weight than a
+     class. The box asked for a min-height of 44, this file said it had one, and a phone drew 40. */
+  it('asks nothing of a field that the rule for every field would take back', () => {
+    const site = rulesOf(
+      readFileSync(join('src', 'index.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, ''),
+    ).filter((r) => r.when === TOUCH && r.selectors.some((s) => s.startsWith('input:not(')))
+    const taken = site.flatMap((r) => [...r.body.matchAll(/([a-z-]+)\s*:/g)].map((m) => m[1]))
+    expect(taken).toContain('min-height')
+    for (const field of ['.rate-box', '.rate-own input', '.rate-note'])
+      for (const property of taken) expect(value(field, property), field).toBeUndefined()
   })
 
   it('makes the chips bigger for a finger, tablets included', () => {

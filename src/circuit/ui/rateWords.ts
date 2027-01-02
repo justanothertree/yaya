@@ -42,7 +42,7 @@ const LISTEN: Verb = {
 const HAVE: Verb = {
   again: 'Have it again?',
   answers: ['Never again', 'Maybe once', 'A few times', 'Any time'],
-  recommend: 'Recommend having it?',
+  recommend: 'Recommend it?',
   note: 'a line or two on how it tastes…',
 }
 const GO: Verb = {
@@ -78,7 +78,7 @@ const TV: RateWords = {
 const OTHER: RateWords = {
   ...AGAIN,
   tips: false,
-  tags: ['worth it', 'overrated', 'underrated', 'fun', 'relaxing', 'easy', 'a lot', 'let down'],
+  tags: ['worth it', 'overrated', 'underrated', 'fun', 'relaxing', 'easy', 'hard work', 'let down'],
 }
 
 /* ⚠️ A MAP, NOT AN OBJECT: a category is whatever somebody typed, and `constructor` is a word */
@@ -191,8 +191,8 @@ export function wordsFor(kind?: string | null): RateWords {
 /**
  * The tips to draw: the three for something you watch, and any this rating already has.
  *
- * Babes is not offered any more (Evan, 1 Jan 2027). Two ratings have it, and they keep it until
- * somebody takes it off. The same goes for a film's tips once it is given another category.
+ * Babes is not offered any more: the redesign was asked to be PG. Two ratings have it, and they keep
+ * it until somebody takes it off. The same goes for a film's tips once it is given another category.
  */
 export function tipsFor(kind: string | null | undefined, saved: readonly string[]) {
   const asks = wordsFor(kind).tips

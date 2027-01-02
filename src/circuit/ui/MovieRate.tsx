@@ -150,6 +150,10 @@ function RateForm({
   onMore,
 }: RateProps & { canSave: boolean; more: boolean; onMore: () => void }) {
   const existing = movie.ratings[personId]
+  /* ⚠️ AND WHAT IT WAS OPENED ON, WHICH IS WHAT SAVE COMPARES WITH. The board under this goes on
+     changing: with this open on a laptop and the title rated on a phone, Save with nothing given took
+     the phone's rating away, and a photo added there came off. */
+  const [opened] = useState({ had: !!existing, picture: existing?.picture ?? null })
   const words = wordsFor(movie.kind)
   const rv = existing?.review ?? {}
   const [score, setScore] = useState<number | null>(existing?.score ?? null)
@@ -208,11 +212,13 @@ function RateForm({
       const i = prev.indexOf(id)
       return i < 0 ? prev : [...prev.slice(0, i), ...prev.slice(i + 1)]
     })
+  /* typed and not added counts as added: the button for it is in the fold, and Save is not */
+  const typedTag = customTag.trim().toLowerCase()
+  const withTyped = typedTag && !tags.includes(typedTag) ? [...tags, typedTag] : tags
   const addTag = () => {
-    const t = customTag.trim().toLowerCase()
-    if (!t) return
-    toggle(tags, setTags, t)
-    setTypedTags((prev) => [...prev, t])
+    if (!typedTag) return
+    setTags(withTyped)
+    setTypedTags((prev) => [...prev, typedTag])
     setCustomTag('')
   }
 
@@ -223,27 +229,37 @@ function RateForm({
     rewatch,
     rec,
     tips,
-    tags,
+    tags: withTyped,
     note,
     picture,
   }
   const extras = extrasIn(form)
   const tipChips = tipsFor(movie.kind, cameWith.tips)
+  const does = (hung: string | null) => whatSaveDoes({ ...form, picture: hung }, opened.had)
+  /* ⚠️ A PHOTO ON ITS WAY IS COUNTED, because Save waits for it. Worked out without it, the line read
+     "then this saves" and "Save takes this rating away" together */
+  const willDo = does(photo.at === 'sending' ? 'on its way' : picture)
+  /** the way past a photo that will not land, when there is anything to save without it */
+  const withoutPhoto = does(picture)
+  const canSkipPhoto = waiting && withoutPhoto !== 'removes' && withoutPhoto !== 'nothing'
 
+  const rowId = ratingId(movie.id, personId)
   /** `hung` is the photo to hang on it: the one in the form, or the one that has just landed */
   const write = (hung: string | null) => {
     if (!canSave) return
-    const does = whatSaveDoes({ ...form, picture: hung }, !!existing)
-    if (does === 'removes')
-      void circuitStore.deleteRating(ratingId(movie.id, personId)).then(ratingsChanged)
-    else if (does !== 'nothing') void keep(hung)
+    const now = does(hung)
+    if (now === 'removes') void circuitStore.deleteRating(rowId).then(ratingsChanged)
+    else if (now !== 'nothing') void keep(hung)
     onClose()
   }
   const keep = async (hung: string | null) => {
     /* ⚠️ OVER WHAT WAS THERE, so a part of a review this dialog does not ask about is not dropped
        because somebody opened it and pressed Save (CLAUDE.md §8) */
-    const review: MovieReview = { ...rv, sentiment, rewatch, rec, tips, tags, note: note.trim() }
-    const reviewed = extrasIn({ ...form, icons: [], picture: null }) > 0
+    const asked = { sentiment, rewatch, rec, tips, tags: withTyped, note: note.trim() }
+    const review: MovieReview = { ...rv, ...asked }
+    const reviewed =
+      extrasIn({ ...form, icons: [], picture: null }) > 0 ||
+      Object.keys(rv).some((k) => !(k in asked))
     /**
      * ⚠️ ONE ROW, NOT THE WHOLE FILM. This used to be
      *     saveMovie({ ...movie, ratings: { ...movie.ratings, [personId]: … } })
@@ -253,8 +269,8 @@ function RateForm({
      * Reviewing at the same time is the normal case here, so the write had to stop being able to
      * reach anybody else's work. The policies enforce the same thing server-side.
      */
-    await circuitStore.saveRating({
-      id: ratingId(movie.id, personId),
+    const landed = await circuitStore.saveRating({
+      id: rowId,
       movieId: movie.id,
       userId: personId,
       score,
@@ -263,13 +279,15 @@ function RateForm({
     })
     /* ⚠️ ONLY WHEN IT CHANGED. saveRating does not touch the column, so an unchanged
        attachment needs no round trip — and sending one on every Save would mean a rating
-       opened and closed rewrote a photograph it never looked at. */
-    if (hung !== (existing?.picture ?? null)) {
+       opened and closed rewrote a photograph it never looked at.
+       ⚠️ AND ONLY WHEN THE RATING LANDED. The page has one toast, and the store has just used it to say
+       why the score was lost: a second one about the photo was all that stayed on screen. */
+    const there = existing ? opened.picture : null /* a row made by this save has none */
+    if (landed && hung !== there) {
       const bad = await setRatingPicture(movie.id, hung).catch(() => ({ why: 'not sent' }))
-      /* the dialog has gone, so the page says it. A first rating that was refused has no row to
-         hang a photo on, and the store has just said why: this must not talk over that. */
-      if (bad && bad.why !== 'no such rating')
-        showToast(hung ? 'Your photo was not added' : 'Your photo was not taken off')
+      /* the dialog has gone, so the page says it */
+      if (bad) showToast(hung ? 'Your photo was not added' : 'Your photo was not taken off')
+      else circuitStore.pictureHung(rowId, hung)
     }
     /* once it is on the server, so a profile open beside this counts it — see profileReads */
     ratingsChanged()
@@ -315,16 +333,24 @@ function RateForm({
         <div className="rate-foot">
           {/* ⚠️ DOWN HERE, WHERE IT IS SEEN WHATEVER IS FOLDED OR SCROLLED AWAY */}
           <p className="rate-says" role="status">
-            {[photoSays(photo, waiting), SAVE_SAYS[whatSaveDoes(form, !!existing)]]
-              .filter(Boolean)
-              .join(' ')}
+            {[photoSays(photo, waiting), SAVE_SAYS[willDo]].filter(Boolean).join(' ')}
           </p>
-          <button className="btn btn-ghost" onClick={onClose}>
-            Cancel
-          </button>
-          <button className="btn" onClick={save} disabled={!canSave}>
-            Save
-          </button>
+          <div className="rate-do">
+            {/* ⚠️ A WAY PAST A PHOTO THAT WILL NOT LAND. An upload has no time limit, and both of the
+                photo's own buttons are off while it runs: Cancel, which loses the score, was the only
+                way out. Not a second press of Save, which is how somebody double-clicks. */}
+            {canSkipPhoto && (
+              <button className="btn btn-ghost" onClick={() => write(picture)} disabled={!canSave}>
+                Save without it
+              </button>
+            )}
+            <button className="btn btn-ghost" onClick={onClose}>
+              Cancel
+            </button>
+            <button className="btn" onClick={save} disabled={!canSave}>
+              Save
+            </button>
+          </div>
         </div>
       }
     >

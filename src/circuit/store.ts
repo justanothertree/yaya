@@ -55,8 +55,14 @@ export interface CircuitStore {
   deletePool(id: ID): Promise<void>
   saveVote(v: PoolVote): Promise<void>
   deleteVote(id: ID): Promise<void>
-  saveRating(r: Rating): Promise<void>
+  /**
+   * Whether it landed. When it did not, the store has said why and taken it back off the board, so
+   * there is nothing to hang a photo on and nothing more to say.
+   */
+  saveRating(r: Rating): Promise<boolean>
   deleteRating(id: ID): Promise<void>
+  /** circuit_rating_picture has taken this, so the board has it. ⚠️ It writes nothing: that call did. */
+  pictureHung(id: ID, picture: string | null): void
 }
 
 function upsert<T extends { id: ID }>(arr: T[], item: T): T[] {
@@ -88,7 +94,20 @@ const METHOD = {
   ratings: { save: 'saveRating', del: 'deleteRating' },
 } as const
 
+/**
+ * A rating as the board will have it once it is saved.
+ *
+ * ⚠️ A SAVE SAYS NOTHING ABOUT THE PHOTO, here or on the server: circuit_rating_picture is the only
+ * thing that writes it. Painted as it was sent, a save took the photo off the board; an undo, a redo
+ * and the replay below each put back the one there was when they were made.
+ */
+const withItsPhoto = (s: CircuitState, r: Rating): Rating => ({
+  ...r,
+  picture: s.ratings?.find((x) => x.id === r.id)?.picture,
+})
 function applyOpToState(s: CircuitState, op: Op): CircuitState {
+  if (op.kind === 'save' && op.coll === 'ratings')
+    op = { ...op, item: withItsPhoto(s, op.item as Rating) }
   /* ⚠️ `?? []`: pools and votes are optional on CircuitState so a board cached before they
      existed still deserialises, and a cached board is exactly what the first op lands on */
   const arr = (s[op.coll] ?? []) as Array<{ id: ID }>
@@ -307,15 +326,23 @@ export function createCircuitStore(): CircuitStore {
    * the board we are about to fetch would paint the edit back on — the precise illusion that
    * reload exists to dispel.
    */
-  const runOp = (op: Op, what: string, shown?: DayLog | null): Promise<void> => {
+  const runOp = (op: Op, what: string, shown?: DayLog | null): Promise<boolean> => {
     const key = opKey(op)
     recent.set(key, { op, at: Date.now() })
-    return persistOp(need(), op, shown).catch((err) => {
-      recent.delete(key)
-      persistFailed(what, err)
-    })
+    return persistOp(need(), op, shown).then(
+      () => true,
+      (err) => {
+        recent.delete(key)
+        persistFailed(what, err)
+        return false
+      },
+    )
   }
-  const dispatch = (op: Op, record: boolean, shown = dayShown(state, op)): Promise<void> => {
+  /** What most writes are: if it did not land that has been said, and nobody asks. */
+  const dispatch = (op: Op, record: boolean, shown?: DayLog | null): Promise<void> =>
+    sendOp(op, record, shown).then(() => undefined)
+  /** The same, answering whether it landed. */
+  const sendOp = (op: Op, record: boolean, shown = dayShown(state, op)): Promise<boolean> => {
     const inv = inverseOf(state, op)
     state = applyOpToState(state, op)
     if (record) {
@@ -342,7 +369,7 @@ export function createCircuitStore(): CircuitStore {
     onto.push(entry)
     refreshHist()
     emit()
-    return runOp(op, what, shown)
+    return runOp(op, what, shown).then(() => undefined)
   }
 
   return {
@@ -441,9 +468,16 @@ export function createCircuitStore(): CircuitStore {
        reverse in the place it was cast. */
     saveVote: (v) => dispatch({ kind: 'save', coll: 'votes', item: v }, false),
     deleteVote: (id) => dispatch({ kind: 'delete', coll: 'votes', id }, false),
+    pictureHung(id, picture) {
+      state = {
+        ...state,
+        ratings: state.ratings?.map((r) => (r.id === id ? { ...r, picture } : r)),
+      }
+      emit()
+    },
     /* ⚠️ recorded for undo, unlike a vote: a rating is written work — a note, tags, a score —
        and taking one back by accident should be recoverable the way any other edit is */
-    saveRating: (r) => dispatch({ kind: 'save', coll: 'ratings', item: r }, true),
+    saveRating: (r) => sendOp({ kind: 'save', coll: 'ratings', item: r }, true),
     deleteRating: (id) => dispatch({ kind: 'delete', coll: 'ratings', id }, true),
   }
 }

@@ -17,8 +17,15 @@ const title = (rating?: MovieRating): Movie => ({
   kind: 'movie',
   ratings: rating ? { [ME]: rating } : {},
 })
-const state: CircuitState = { people: [], logs: [], watchlist: [], movies: [], ratings: [] }
-const write = vi.hoisted(() => ({ save: vi.fn(async () => {}), del: vi.fn(async () => {}) }))
+let state: CircuitState
+const board = (movies: Movie[] = []): CircuitState => ({
+  people: [],
+  logs: [],
+  watchlist: [],
+  movies,
+  ratings: [],
+})
+const write = vi.hoisted(() => ({ save: vi.fn(async () => true), del: vi.fn(async () => {}) }))
 vi.mock('../store', () => ({
   useCircuit: () => state,
   circuitStore: { getState: () => state, saveRating: write.save, deleteRating: write.del },
@@ -33,6 +40,7 @@ vi.mock('../picture', () => ({ setRatingPicture: async () => null }))
 const { MovieRate } = await import('./MovieRate')
 
 beforeEach(() => {
+  state = board()
   write.save.mockClear()
   write.del.mockClear()
 })
@@ -125,6 +133,18 @@ describe('ten taps, a slider and a box', () => {
     expect(now()).toEqual(AT(83, 8, 'really good'))
   })
 
+  it('says the word with the box, and draws the line as long as the score', () => {
+    open({ score: 82 })
+    expect(document.getElementById(box().getAttribute('aria-describedby')!)!.textContent).toBe(
+      'really good',
+    )
+    const line = () =>
+      (document.querySelector('.rate-score') as HTMLElement).style.getPropertyValue('--rate-n')
+    expect(Number(line())).toBe(0.82)
+    tap(3)
+    expect(Number(line())).toBe(0.3)
+  })
+
   it('saves the number on screen', () => {
     open()
     tap(7)
@@ -169,6 +189,18 @@ describe('the row with a keyboard', () => {
     expect([on(), box().value]).toEqual(['6 out of 10', '60'])
   })
 
+  /* Alt and an arrow is the browser's Back */
+  it('leaves the arrows alone with a key held down that is not its own', () => {
+    open({ score: 82 })
+    taps()[7].focus()
+    for (const held of ['altKey', 'ctrlKey', 'metaKey'])
+      expect(
+        fireEvent.keyDown(document.activeElement!, { key: 'ArrowLeft', [held]: true }),
+        held,
+      ).toBe(true)
+    expect([on(), box().value]).toEqual(['8 out of 10', '82'])
+  })
+
   it('leaves every other key alone', () => {
     open()
     taps()[4].focus()
@@ -202,8 +234,55 @@ describe('no score', () => {
      browser says nothing: somebody who wanted 50 would press it and nothing would happen */
   it('takes a press on the waiting handle as the 50 it sits on', () => {
     open()
+    fireEvent.pointerDown(slider())
+    expect(now()).toEqual(NONE)
     fireEvent.pointerUp(slider())
     expect(now()).toEqual(AT(50, 5, 'okay'))
+  })
+
+  it('takes nothing else let go over the slider for one', () => {
+    open()
+    const nothing = (what: string) => expect(now(), what).toEqual(NONE)
+    /* words being selected, or a tap slid off to cancel it */
+    fireEvent.pointerUp(slider())
+    nothing('begun somewhere else')
+    fireEvent.pointerDown(slider(), { button: 2 })
+    fireEvent.pointerUp(slider(), { button: 2 })
+    nothing('a right-click')
+    /* a finger that went on to scroll the sheet */
+    fireEvent.pointerDown(slider())
+    fireEvent.pointerCancel(slider())
+    fireEvent.pointerUp(slider())
+    nothing('a scroll')
+    /* let go off the slider, and a later press brought over it */
+    fireEvent.pointerDown(slider())
+    fireEvent.pointerLeave(slider())
+    fireEvent.pointerUp(slider())
+    nothing('a press that left')
+  })
+
+  /* a browser that moves the handle to a press on the line has said so by then. One that does not
+     (WebKit on a phone) would have had the far right end of it mean 50 */
+  it('takes a press on the line, away from the handle, for none', () => {
+    open()
+    slider().getBoundingClientRect = () => ({ left: 100, width: 300 }) as DOMRect
+    fireEvent.pointerDown(slider(), { clientX: 390 })
+    fireEvent.pointerUp(slider(), { clientX: 390 })
+    expect(now()).toEqual(NONE)
+    fireEvent.pointerDown(slider(), { clientX: 244 })
+    fireEvent.pointerUp(slider(), { clientX: 244 })
+    expect(now()).toEqual(AT(50, 5, 'okay'))
+  })
+
+  it('and leaves a score that a press has just set', () => {
+    open()
+    fireEvent.pointerDown(slider())
+    fireEvent.change(slider(), { target: { value: '82' } })
+    fireEvent.pointerUp(slider())
+    expect(now()).toEqual(AT(82, 8, 'really good'))
+    fireEvent.pointerDown(slider())
+    fireEvent.pointerUp(slider())
+    expect(now()).toEqual(AT(82, 8, 'really good'))
   })
 
   it('is one button away, which then goes, and leaves the focus on the row', () => {
@@ -219,6 +298,43 @@ describe('no score', () => {
   it('offers no way to clear what is not there', () => {
     open()
     expect(screen.queryByRole('button', { name: 'Clear score' })).toBeNull()
+  })
+})
+
+describe('where it ranks', () => {
+  const other = (id: string, score: number): Movie => ({
+    id,
+    title: id,
+    ratings: { [ME]: { score }, ann: { score: 99 } },
+  })
+  const places = () =>
+    [...document.querySelectorAll('[role=dialog] span')]
+      .map((s) => s.textContent)
+      .join('|')
+      .match(/\d+\|[a-z]+(?: \(this\))?\|\d+/gi)
+
+  it('puts this one once among your own others, under any it ties with', () => {
+    state = board([
+      other('heat', 90),
+      { ...title({ score: 10 }) },
+      other('ronin', 70),
+      other('up', 40),
+    ])
+    open({ score: 10 })
+    tap(7)
+    expect(places()).toEqual(['1|heat|90', '2|ronin|70', '3|Dune (this)|70', '4|up|40'])
+    fireEvent.click(screen.getByRole('button', { name: 'Clear score' }))
+    expect(places()).toBeNull()
+  })
+})
+
+describe('signed out', () => {
+  /* the demo lets anybody rate, and a photo goes to an account's own gallery */
+  it('offers everything but a photo', () => {
+    open()
+    fireEvent.click(screen.getByRole('button', { name: /^Add more/ }))
+    expect(screen.getByRole('group', { name: 'Hot take' })).toBeTruthy()
+    expect(screen.queryByRole('group', { name: 'Photo' })).toBeNull()
   })
 })
 

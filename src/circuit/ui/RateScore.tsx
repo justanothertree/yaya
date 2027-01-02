@@ -1,9 +1,16 @@
-import { useId, useRef, type CSSProperties, type KeyboardEvent } from 'react'
+import { useId, useRef, type CSSProperties, type KeyboardEvent, type PointerEvent } from 'react'
 import { NO_SCORE, litTap, sayScore, scoreInk, scoreWord, tapScore, wholeScore } from './scoreWords'
 
 const TAPS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
 /** where the slider's handle and the row's Tab stop wait while there is no score */
 const MIDDLE = 50
+/** half of the 44px a finger covers: a press this near the handle's middle was meant for it */
+const REACH = 22
+/** on the waiting handle, with a finger, a pen or a mouse's main button */
+const onHandle = (e: PointerEvent<HTMLInputElement>): boolean => {
+  const line = e.currentTarget.getBoundingClientRect()
+  return e.button === 0 && Math.abs(e.clientX - (line.left + line.width / 2)) <= REACH
+}
 
 /**
  * The score: ten taps, a slider and a box for the exact number, and the number in words.
@@ -25,6 +32,9 @@ export function RateScore({
 }) {
   const wordsId = useId()
   const row = useRef<HTMLDivElement | null>(null)
+  /** a press that began on the waiting handle, and has not left the slider since */
+  const held = useRef(false)
+  const letGo = () => void (held.current = false)
   const lit = litTap(score)
   const stop = lit ?? MIDDLE / 10
   const focusTap = (n: number) => (row.current?.children[n - 1] as HTMLElement | undefined)?.focus()
@@ -85,8 +95,17 @@ export function RateScore({
         aria-valuetext={sayScore(score)}
         onChange={(e) => onScore(Number(e.target.value))}
         /* a press on the waiting handle moves nothing, so the browser reports no change. The pointer
-           and not a click: Chrome sends no click for a finger on a slider. */
-        onPointerUp={(e) => score == null && onScore(Number(e.currentTarget.value))}
+           and not a click: Chrome sends no click for a finger on a slider.
+           ⚠️ A WHOLE PRESS, AND ON THE HANDLE. Any pointer let go over the slider was taken for one: a
+           right-click, words selected and let go here, a tap on a number slid off to cancel it. Each
+           gave a 50 nobody chose, and Save wrote it. */
+        onPointerDown={(e) => void (held.current = onHandle(e))}
+        onPointerCancel={letGo}
+        onPointerLeave={letGo}
+        onPointerUp={(e) => {
+          if (held.current && score == null) onScore(Number(e.currentTarget.value))
+          letGo()
+        }}
       />
       <div className="rate-said">
         <input

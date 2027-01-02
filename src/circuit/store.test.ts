@@ -6,7 +6,7 @@ vi.mock('./toast', () => ({ showToast: (m: string) => void toasts.push(m) }))
 const { createCircuitStore } = await import('./store')
 const { BoardNotLoaded } = await import('./boardLoad')
 import type { CircuitAdapter } from './adapter'
-import type { CircuitState, DayLog } from './types'
+import type { CircuitState, DayLog, Rating } from './types'
 
 /**
  * `refresh()` — the Circuit opening again fetches the board again (OPEN-DECISIONS §20b). The adapter
@@ -222,5 +222,86 @@ describe('a board whose load failed', () => {
     toasts.length = 0
     await s.saveLog(day(20))
     expect(toasts).toEqual(['Not saved — the board didn’t load. Retry first.'])
+  })
+})
+
+/**
+ * A rating's save never sends its photo: circuit_rating_picture is the only thing that writes that
+ * column. So nothing the store does with a save may say what the photo is.
+ */
+describe('a rating and its photo', () => {
+  const RATED = { id: 'm1::zed', movieId: 'm1', userId: 'zed', score: 80, picture: 'pic-1' }
+  const row = (score: number): Rating => ({ id: 'm1::zed', movieId: 'm1', userId: 'zed', score })
+  const room = async (ratings: Rating[] = [RATED]) => {
+    const s = createCircuitStore()
+    const t = stand()
+    let server: CircuitState = { ...board([]), ratings }
+    let heard: (b: CircuitState) => void = () => undefined
+    t.a.load = async () => structuredClone(server)
+    t.a.subscribe = (f) => ((heard = f), () => undefined)
+    await s.init(t.a)
+    toasts.length = 0
+    const mine = () => s.getState().ratings?.find((r) => r.id === 'm1::zed')
+    return {
+      s,
+      a: t.a,
+      mine,
+      /** a board from the server, as another device's write brings one */
+      lands: (r: Rating[]) => heard((server = { ...board([]), ratings: r })),
+    }
+  }
+
+  it('says whether the save landed, having said why when it did not', async () => {
+    const { s, a } = await room()
+    expect(await s.saveRating(row(90))).toBe(true)
+    expect(toasts).toEqual([])
+    vi.spyOn(console, 'error').mockImplementationOnce(() => undefined)
+    a.saveRating = async () => {
+      throw new Error('Failed to fetch')
+    }
+    expect(await s.saveRating(row(20))).toBe(false)
+    expect(toasts).toEqual(['Not saved — check your connection'])
+  })
+
+  it('leaves the photo on the board when the score beside it is saved', async () => {
+    const { s, mine } = await room()
+    await s.saveRating(row(90))
+    expect(mine()).toMatchObject({ score: 90, picture: 'pic-1' })
+    await s.undo()
+    expect(mine()).toMatchObject({ score: 80, picture: 'pic-1' })
+  })
+
+  /* our last few seconds of saves are put back over every board that lands */
+  it('takes the photo of a board that lands just after the save', async () => {
+    const { s, mine, lands } = await room()
+    await s.saveRating(row(90))
+    lands([{ ...row(80), picture: 'pic-2' }])
+    expect(mine()).toMatchObject({ score: 90, picture: 'pic-2' })
+  })
+
+  it('shows one the server has just taken, and sends nothing', async () => {
+    const { s, a, mine } = await room()
+    const sent = vi.fn(async () => undefined)
+    a.saveRating = sent
+    s.pictureHung('m1::zed', 'pic-9')
+    expect(mine()).toMatchObject({ score: 80, picture: 'pic-9' })
+    s.pictureHung('m1::zed', null)
+    expect(mine()).toMatchObject({ score: 80, picture: null })
+    expect(sent).not.toHaveBeenCalled()
+    expect(s.getHistoryState().canUndo).toBe(false)
+    /* and an undo of the score keeps the photo there is now */
+    await s.saveRating(row(90))
+    s.pictureHung('m1::zed', 'pic-9')
+    await s.undo()
+    expect(mine()).toMatchObject({ score: 80, picture: 'pic-9' })
+  })
+
+  /* the row that comes back is a new one, and a save never says what hangs on it */
+  it('does not draw a photo on a rating that was cleared and brought back', async () => {
+    const { s, mine } = await room()
+    await s.deleteRating('m1::zed')
+    await s.undo()
+    expect(mine()).toMatchObject({ score: 80 })
+    expect(mine()?.picture ?? null).toBeNull()
   })
 })

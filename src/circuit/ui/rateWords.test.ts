@@ -33,7 +33,7 @@ describe('the words for a category', () => {
     expect(wordsFor('tv').recommend).toBe('Recommend watching it?')
     expect(wordsFor('game').recommend).toBe('Recommend playing it?')
     expect(wordsFor('music').recommend).toBe('Recommend listening to it?')
-    expect(wordsFor('beer').recommend).toBe('Recommend having it?')
+    expect(wordsFor('beer').recommend).toBe('Recommend it?')
     expect(wordsFor('restaurant').recommend).toBe('Recommend going?')
     expect(wordsFor('other').recommend).toBe('Recommend it?')
     const notes = KINDS.map((k) => wordsFor(k).note)

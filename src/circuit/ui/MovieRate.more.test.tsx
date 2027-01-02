@@ -44,13 +44,20 @@ const board = (movies: Movie[] = []): CircuitState => ({
 })
 let state = board()
 const write = vi.hoisted(() => ({
-  save: vi.fn(async () => {}),
+  /** whether it landed, as the store answers */
+  save: vi.fn(async () => true),
   del: vi.fn(async () => {}),
+  hung: vi.fn(),
   picture: vi.fn(async (): Promise<{ why: string } | null> => null),
 }))
 vi.mock('../store', () => ({
   useCircuit: () => state,
-  circuitStore: { getState: () => state, saveRating: write.save, deleteRating: write.del },
+  circuitStore: {
+    getState: () => state,
+    saveRating: write.save,
+    deleteRating: write.del,
+    pictureHung: write.hung,
+  },
 }))
 vi.mock('../../finance/auth', () => ({ peekPersistedUserId: () => ME }))
 vi.mock('../../pictures/seen', () => ({ useSeenPicture: () => null }))
@@ -77,7 +84,7 @@ let hush: () => void
 beforeEach(() => {
   state = board()
   toasts.length = 0
-  for (const f of [write.save, write.del, write.picture, closed]) f.mockClear()
+  for (const f of [write.save, write.del, write.picture, write.hung, closed]) f.mockClear()
   write.picture.mockImplementation(async () => null)
   hush = subscribeToast((m) => toasts.push(m))
   vi.stubGlobal(
@@ -184,6 +191,43 @@ describe('opened and saved with nothing touched', () => {
     same()
   })
 
+  /* the smallest version of the same thing: nothing else of a review is there to carry it */
+  it('and a part this dialog does not ask about, when that is all there is', async () => {
+    const review = { seenIn: 'IMAX' } as MovieRating['review']
+    open({ score: 50, review })
+    await save()
+    expect(write.save).toHaveBeenCalledWith(
+      expect.objectContaining({ review: expect.objectContaining({ seenIn: 'IMAX' }) }),
+    )
+    cleanup()
+    write.save.mockClear()
+    open({ score: 50, review: { ...review, tags: ['banger'] } })
+    unfold()
+    fireEvent.click(chip('Tags', /^banger$/, true))
+    await save()
+    expect(write.save).toHaveBeenCalledWith(
+      expect.objectContaining({ review: expect.objectContaining({ seenIn: 'IMAX', tags: [] }) }),
+    )
+  })
+
+  it('sends no review when there is nothing in one', async () => {
+    open({ score: 50 })
+    await save()
+    expect(write.save).toHaveBeenCalledWith(expect.objectContaining({ review: undefined }))
+  })
+
+  it('keeps a note without the spaces round it', async () => {
+    open({ score: 50 })
+    unfold()
+    fireEvent.change(screen.getByRole('textbox', { name: 'Hot take' }), {
+      target: { value: '  cold, and good \n' },
+    })
+    await save()
+    expect(write.save).toHaveBeenCalledWith(
+      expect.objectContaining({ review: expect.objectContaining({ note: 'cold, and good' }) }),
+    )
+  })
+
   it('keeps a change made before the fold was shut', async () => {
     open(FULL)
     unfold()
@@ -269,7 +313,7 @@ describe('the words and the tags for what it is', () => {
     open(undefined, 'beer')
     unfold()
     expect(screen.getByRole('group', { name: 'Have it again?' })).toBeTruthy()
-    expect(screen.getByRole('group', { name: 'Recommend having it?' })).toBeTruthy()
+    expect(screen.getByRole('group', { name: 'Recommend it?' })).toBeTruthy()
     expect(screen.queryByRole('group', { name: /Tip of the cap/ })).toBeNull()
     expect(screen.queryByText(/watch/i)).toBeNull()
     expect(group('Tags').getByRole('button', { name: 'hoppy', pressed: false })).toBeTruthy()
@@ -326,6 +370,118 @@ describe('the words and the tags for what it is', () => {
         review: expect.objectContaining({ tags: ['banger', 'great chips'] }),
       }),
     )
+  })
+})
+
+describe('a tag of your own', () => {
+  const type = (value: string) =>
+    fireEvent.change(screen.getByRole('textbox', { name: 'Your own tag' }), { target: { value } })
+  const tags = () =>
+    (write.save.mock.calls as unknown as [{ review?: { tags?: string[] } }][])[0][0].review?.tags
+
+  /* the button for it is inside the fold, and Save is not: typed and saved, it was dropped */
+  it('typed and not added is saved with the rest', async () => {
+    open({ score: 50, review: { tags: ['banger'] } })
+    unfold()
+    type('  Great Chips ')
+    await save()
+    expect(tags()).toEqual(['banger', 'great chips'])
+  })
+
+  it('is enough to save on its own, and says what will happen', async () => {
+    open()
+    unfold()
+    type('great chips')
+    expect(says()).toBe('It will save with no score.')
+    await save()
+    expect(tags()).toEqual(['great chips'])
+  })
+
+  it('that is on already stays on, added or saved', async () => {
+    open({ score: 50, review: { tags: ['banger'] } })
+    unfold()
+    type('Banger')
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }))
+    expect(chip('Tags', /^banger$/, true)).toBeTruthy()
+    type('banger')
+    await save()
+    expect(tags()).toEqual(['banger'])
+  })
+})
+
+describe('a board that did not load', () => {
+  const bad = (movies: Movie[]) => ({ ...board(movies), loadFailed: ['circuit_ratings' as const] })
+
+  /* the fault of 27 Nov 2026: a blank form, and Save wrote it over the review */
+  it('holds Save, and writes nothing, until the board has loaded', async () => {
+    state = bad([title()])
+    const ui = open()
+    const button = () => screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement
+    expect(button().disabled).toBe(true)
+    fireEvent.click(screen.getByRole('radio', { name: '3 out of 10' }))
+    await save()
+    expect([write.save.mock.calls, write.del.mock.calls, closed.mock.calls]).toEqual([[], [], []])
+    state = board([title(FULL)])
+    ui.rerender(sheet(title()))
+    expect(button().disabled).toBe(false)
+  })
+})
+
+/**
+ * ⚠️ WHAT THE DIALOG WAS OPENED ON IS WHAT SAVE COMPARES WITH. The board under it goes on changing:
+ * rated on a phone while this was open on a laptop, Save with nothing given took the phone's rating
+ * away, and a photo added there came off.
+ */
+describe('a rating that changed on another device while this was open', () => {
+  const meanwhile = (ui: ReturnType<typeof render>, rating?: MovieRating) => {
+    state = board([title(rating)])
+    ui.rerender(sheet(title(rating)))
+  }
+
+  it('is left alone by somebody who gave nothing', async () => {
+    state = board([title()])
+    const ui = open()
+    meanwhile(ui, FULL)
+    expect(says()).toBe('Nothing to save yet.')
+    await save()
+    expect([write.save.mock.calls, write.del.mock.calls]).toEqual([[], []])
+    expect(closed).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps a photo that was added there', async () => {
+    state = board([title({ score: 50 })])
+    const ui = open({ score: 50 })
+    meanwhile(ui, FULL)
+    await save()
+    expect(write.save).toHaveBeenCalledTimes(1)
+    expect(write.picture).not.toHaveBeenCalled()
+  })
+
+  it('and one taken off here comes off, whatever was there', async () => {
+    state = board([title(FULL)])
+    const ui = open(FULL)
+    unfold()
+    fireEvent.click(screen.getByRole('button', { name: 'Remove' }))
+    meanwhile(ui, { ...FULL, picture: null })
+    await save()
+    expect(write.picture).toHaveBeenCalledWith('dune', null)
+  })
+
+  it('saved again after it was taken away there, has its photo hung on it again', async () => {
+    state = board([title(FULL)])
+    const ui = open(FULL)
+    meanwhile(ui)
+    await save()
+    expect(write.save).toHaveBeenCalledWith(expect.objectContaining({ score: 82 }))
+    expect(write.picture.mock.calls).toEqual([['dune', 'pic-1']])
+  })
+
+  it('is taken away by somebody who cleared it, though it had gone by then', async () => {
+    state = board([title({ score: 50 })])
+    const ui = open({ score: 50 })
+    fireEvent.click(screen.getByRole('button', { name: 'Clear score' }))
+    meanwhile(ui)
+    expect(says()).toBe('Nothing is left, so Save takes this rating away.')
   })
 })
 
@@ -406,6 +562,96 @@ describe('a photo', () => {
     expect(closed).toHaveBeenCalledTimes(1)
   })
 
+  /* an upload has no time limit, and both of the photo's own buttons are off while it runs */
+  it('that will not land can be left behind, and the score is saved', async () => {
+    open({ score: 50 })
+    await send()
+    unfold()
+    const without = () => screen.queryByRole('button', { name: 'Save without it' })
+    expect(without()).toBeNull()
+    await save()
+    fireEvent.click(without()!)
+    await settle()
+    expect(write.save).toHaveBeenCalledTimes(1)
+    expect(write.save).toHaveBeenCalledWith(expect.objectContaining({ score: 50 }))
+    expect(closed).toHaveBeenCalledTimes(1)
+  })
+
+  it('that lands after the rating was saved without it writes nothing more', async () => {
+    const ui = open({ score: 50 })
+    await send()
+    await save()
+    fireEvent.click(screen.getByRole('button', { name: 'Save without it' }))
+    ui.unmount()
+    await answer({ id: 'pic-9' })
+    expect(write.save).toHaveBeenCalledTimes(1)
+    expect(write.picture).not.toHaveBeenCalled()
+  })
+
+  /* without it there would be nothing to save, and for a rating that is there, a delete */
+  it('that is all there is offers no Save without it', async () => {
+    for (const rating of [undefined, { score: 45 }]) {
+      open(rating)
+      if (rating) fireEvent.click(screen.getByRole('button', { name: 'Clear score' }))
+      await send()
+      await save()
+      expect(says()).toContain('Waiting for your photo, then this saves.')
+      expect(screen.queryByRole('button', { name: 'Save without it' })).toBeNull()
+      cleanup()
+    }
+  })
+
+  /* it said "then this saves" and "Save takes this rating away" in one breath, and it did the first */
+  it('on its way is counted in what Save is said to do', async () => {
+    for (const rating of [undefined, { score: 45 }]) {
+      open(rating)
+      if (rating) fireEvent.click(screen.getByRole('button', { name: 'Clear score' }))
+      await send()
+      expect(says()).toBe('Your photo is going up. It will save with no score.')
+      await save()
+      expect(says()).toBe('Waiting for your photo, then this saves. It will save with no score.')
+      await answer({ id: 'pic-9' })
+      expect(write.del).not.toHaveBeenCalled()
+      expect(write.save).toHaveBeenCalledWith(expect.objectContaining({ score: null }))
+      expect(write.picture).toHaveBeenCalledWith('dune', 'pic-9')
+      cleanup()
+    }
+  })
+
+  it('is not written over a board that stopped loading while it was waited for', async () => {
+    state = board([title({ score: 50 })])
+    const ui = open({ score: 50 })
+    await send()
+    await save()
+    state = { ...state, loadFailed: ['circuit_ratings'] }
+    ui.rerender(sheet(title({ score: 50 })))
+    await answer({ id: 'pic-9' })
+    expect(write.save).not.toHaveBeenCalled()
+    expect(closed).not.toHaveBeenCalled()
+  })
+
+  it('after one that failed is added when Save is pressed, and not before', async () => {
+    open({ score: 50 })
+    await send()
+    await save()
+    await answer({ why: 'that did not go up' })
+    await send()
+    expect(says()).toBe('Your photo is going up.')
+    await answer({ id: 'pic-9' })
+    expect(write.save).not.toHaveBeenCalled()
+    expect(closed).not.toHaveBeenCalled()
+  })
+
+  it('that failed is not spoken of once it has been put away', async () => {
+    open({ score: 50 })
+    await send()
+    await answer({ why: 'that did not go up' })
+    expect(says()).toContain('Your photo was not added')
+    fireEvent.click(group('Photo').getByRole('button', { name: 'Cancel' }))
+    await settle()
+    expect(says()).toBe('')
+  })
+
   it('that fails says so beside Save with the fold shut, and goes on saying it', async () => {
     open({ score: 50 })
     await send()
@@ -448,14 +694,34 @@ describe('a photo', () => {
     expect(toasts).toEqual(['Your photo was not added'])
   })
 
-  /* a first rating that was refused has no row to hang it on, and the refusal has been said */
-  it('does not talk over the reason a first rating was refused', async () => {
-    write.picture.mockImplementation(async () => ({ why: 'no such rating' }))
-    open()
-    fireEvent.click(screen.getByRole('radio', { name: '9 out of 10' }))
+  it('is not sent when the rating was refused, and says nothing over the reason', async () => {
+    write.save.mockImplementationOnce(async () => false)
+    open({ score: 50 })
     await send()
     await answer({ id: 'pic-9' })
     await save()
+    expect(write.picture).not.toHaveBeenCalled()
     expect(toasts).toEqual([])
+  })
+
+  it('taken off is sent as none, and the board is told once it has gone', async () => {
+    open(FULL)
+    unfold()
+    fireEvent.click(group('Photo').getByRole('button', { name: 'Remove' }))
+    expect(more().textContent).toContain('10 added')
+    await save()
+    expect(write.picture.mock.calls).toEqual([['dune', null]])
+    expect(write.hung.mock.calls).toEqual([[`dune::${ME}`, null]])
+    expect(toasts).toEqual([])
+  })
+
+  it('that would not come off is said in those words, and is still on the board', async () => {
+    write.picture.mockImplementation(async () => ({ why: 'no' }))
+    open(FULL)
+    unfold()
+    fireEvent.click(group('Photo').getByRole('button', { name: 'Remove' }))
+    await save()
+    expect(toasts).toEqual(['Your photo was not taken off'])
+    expect(write.hung).not.toHaveBeenCalled()
   })
 })
