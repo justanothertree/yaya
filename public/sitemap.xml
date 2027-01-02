@@ -4,8 +4,9 @@
   fragment is not a different URL to a search engine: the five entries this used to hold were the
   home page listed five times, two of them under names of rooms that no longer exist (#projects,
   #resume). /resume is a real path now (public/resume.html), but it only sends people on to this
-  address and names it as canonical, so it is not listed. No <changefreq> or <priority> either:
-  nothing reads them for a single URL.
+  address and names it as canonical, so it is not listed. Nor is /profile (public/profile.html),
+  which asks search engines to leave it out. No <changefreq> or <priority> either: nothing reads
+  them for a single URL.
 -->
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
   <url>

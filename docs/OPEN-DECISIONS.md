@@ -3337,7 +3337,7 @@ names no room is read as Home, and Home is where the résumé button and the pro
 Taking `#projects` straight to the showcase would mean scrolling there on the way in, which is the
 shell's to do: an alias in `src/nav/places.ts` can only name a room, and Home is already the room
 it opens. (1 Jan 2027: `/resume` is a real path now, which opens Home. See
-`docs/2027-01-01-resume-path.md`.)
+`docs/2027-01-01-resume-path.md`. `/profile` is one too, which opens a profile: §112.)
 
 **43z, Home in canvas mode.** Canvas is a switch in the menu on every page, and what it makes of
 Home is seven windows: Intro, About, Skills and one for each of the four projects. Two things in
@@ -7695,3 +7695,40 @@ Defaults taken, each easy to change:
 `#profile?u=evan` and `#profile?demo=1`. Production still answers 105 beside "movies rated" on
 both, which is today's every-kind count. **Not checked:** those cards after this draft, which
 needs the SQL applied — then a stranger should be shown 83 films.
+
+---
+
+## 112. Typing /profile opens a profile (1 Jan 2027)
+
+`evancook.dev/profile` was the 404 page, and `/profile?u=somebody` lost the name with it. Both open the
+profile room now, and `/profile?demo=1` opens the demo. The whole of it, and the checks for after a
+deploy, are in `docs/2027-01-01-profile-path.md`. **There is no SQL.**
+
+**What else it fixes.** A member at a plain `#profile` was told "No one to show", and gets their own
+page now. "Your profile" in What's here did nothing when somebody else's page was open. On the canvas,
+the Profile window lost its person when another room was pressed, and keeps them now. And your own page
+opened in the read view when the address asked for the editor (`edit=look`), and whenever you came back
+to it from somebody else's.
+
+**What a stranger can learn: nothing new.** A name nobody has, a page that is not published and a call
+that failed read the same. The file itself names nobody, whatever is typed after it.
+
+Defaults taken, each easy to change:
+
+- **112a. A signed-out visitor at a plain `/profile` is told "Profiles are for members" and offered
+  sign-in**, as at `#profile` today. The other choice is the demo page, which shows a stranger
+  something real. It is a small change in `src/sections/Profile.tsx`.
+- **112b. A signed-in member gets their own page**, in the editor if that is how theirs opens. The
+  other choice is always the page as others see it.
+- **112c. Only the name, the demo and the look editor are carried over from what was typed.** Anything
+  else is dropped, sign-in tokens included. The other choice is to pass on everything, which is a
+  shorter script and would have let a `/profile` link carry somebody else's sign-in.
+- **112d. The app's own links stay `#profile?u=`.** `/profile?u=somebody` is tidier to share, but it
+  tells the host the name, and any chat app that draws a card for it. A `#` link tells neither.
+- **112e. `/contact` is not added.** It is the only other address worth a file.
+
+**Checked** in Chrome at 1280 and 390 wide, on a local copy with made-up answers from the server, and
+opened by file name as `/profile.html`: each address lands in the right room with the name kept and no
+errors, and a signed-in member sees their own page, with "Loading profile…" while their handle is read and
+Retry if that failed. **Not checked:** `/profile` itself. That the host serves the file there shows only
+after a deploy.

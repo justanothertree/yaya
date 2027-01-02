@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
    browser (tsconfig.app.json has no node types), and `npm run typecheck` refuses node:fs here. */
 import html from '../../index.html?raw'
 import notFound from '../../public/404.html?raw'
+import profilePage from '../../public/profile.html?raw'
 import resumePage from '../../public/resume.html?raw'
 import ogImage from '../../public/og-image.png?inline'
 import robots from '../../public/robots.txt?raw'
@@ -11,6 +12,8 @@ import sitemap from '../../public/sitemap.xml?raw'
 import appSource from '../App.tsx?raw'
 import { site } from '../config/site'
 import siteCss from '../index.css?raw'
+import { SECTION_TITLES, sectionOf } from '../nav/places'
+import profileSource from '../sections/Profile.tsx?raw'
 import { AGAIN_AFTER, mayStartOver, START_OVER_KEY, type Mark } from '../startOver'
 import { HOME } from './homeContent'
 
@@ -774,7 +777,8 @@ describe('public/404.html: what a mistyped address gets', () => {
      (asked with curl that day: 404, titled "Page not found · GitHub Pages"). Nothing here can
      say the host picks the file up: that is its documented behaviour for a file of this name at
      the top of the site, and it shows only once deployed. What is held is that the file is fit
-     to be served that way. /resume is no longer one of those addresses: public/resume.html is. */
+     to be served that way. /resume and /profile are no longer among those addresses: each is a
+     file of its own (TYPED, below). */
   const page = notFound.replace(/<!--[\s\S]*?-->/g, '')
   const body = page.slice(page.indexOf('<body'))
 
@@ -873,16 +877,59 @@ describe('public/404.html: what a mistyped address gets', () => {
   })
 })
 
-describe('public/resume.html: the address somebody types for the résumé', () => {
-  /* ⚠️ GITHUB PAGES SERVES resume.html AT /resume, the same mapping that already answers
-     /singer-vibe from singer-vibe.html (asked of the live site, 1 Jan 2027: both 200). Until
-     this file, /resume was a 404. Nothing here can say the host does that for this file: it
-     shows only once deployed. What is held is that the file is fit to be that address. */
-  const page = resumePage.replace(/<!--[\s\S]*?-->/g, '')
+/**
+ * The addresses somebody types that are not rooms: a file each in public/, one row each here.
+ *
+ * ⚠️ GITHUB PAGES SERVES resume.html AT /resume, the same mapping that already answers
+ * /singer-vibe from singer-vibe.html (asked of the live site, 1 Jan 2027: both 200). Until these
+ * files, /resume and /profile were 404s. Nothing here can say the host does that for these files:
+ * it shows only once deployed. What is held is that each is fit to be that address.
+ */
+const TYPED = [
+  {
+    name: 'resume',
+    file: resumePage,
+    title: site.title,
+    h1: 'The résumé is the front page.',
+    link: ['Open the résumé', '/#home'],
+    /* it is the front page, so it says everything the front page says */
+    leavesOut: [] as string[],
+  },
+  {
+    name: 'profile',
+    file: profilePage,
+    /* the title App gives the room, so the tab does not change its mind on the way through */
+    title: `${SECTION_TITLES.profile} · ${site.name}`,
+    h1: 'Opening a profile.',
+    link: ['Go to the front page', '/'],
+    /* it would say the page being shared is the front page */
+    leavesOut: ['og:url'],
+  },
+]
+const uncommented = (file: string) => file.replace(/<!--[\s\S]*?-->/g, '')
+
+/** each page's scripts, as what is in the tag and what is in the script */
+const scriptsIn = (page: string) =>
+  [...page.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/g)].map((m) => ({
+    tag: m[1].trim(),
+    code: m[2],
+  }))
+
+/** where a page's own script sends somebody who came with this after the address. It is run, not
+    read: what counts is where they end up, and a match on its text would pass a script that threw */
+function sentTo(file: string, search: string): string[] {
+  const went: string[] = []
+  const stand = { search, replace: (to: string) => void went.push(to) }
+  for (const { code } of scriptsIn(uncommented(file))) new Function('location', code)(stand)
+  return went
+}
+
+describe.each(TYPED)('public/$name.html: an address somebody types', (typed) => {
+  const page = uncommented(typed.file)
   const body = page.slice(page.indexOf('<body'))
 
   it('is a whole page of its own, in English, that a phone can read', () => {
-    expect(/^<!doctype html>/i.test(resumePage)).toBe(true)
+    expect(/^<!doctype html>/i.test(typed.file)).toBe(true)
     expect(/<html\s+lang="en"/.test(page)).toBe(true)
     const m = tags('meta', page)
     expect(m.some((t) => t.charset?.toLowerCase() === 'utf-8')).toBe(true)
@@ -891,9 +938,8 @@ describe('public/resume.html: the address somebody types for the résumé', () =
     ])
   })
 
-  it('says the front door’s own words, so a paste of /resume unfurls as the site', () => {
-    const title = /<title>([^<]*)<\/title>/.exec(page)?.[1]
-    expect(title).toBe(site.title)
+  it('says the front door’s own words, so a paste of it unfurls as the site', () => {
+    expect(/<title>([^<]*)<\/title>/.exec(page)?.[1]).toBe(typed.title)
     const metas = tags('meta', page)
     const meta = (key: string) =>
       metas.filter((t) => t.name === key || t.property === key).map((t) => t.content)
@@ -903,18 +949,15 @@ describe('public/resume.html: the address somebody types for the résumé', () =
     expect(meta('twitter:title')).toEqual([site.title])
     expect(meta('twitter:description')).toEqual([site.description])
     expect(meta('og:image')).toEqual([`https://${site.domain}/og-image.png`])
-    expect(
-      tags('link', page)
-        .filter((l) => l.rel === 'canonical')
-        .map((l) => l.href),
-    ).toEqual([site.url])
   })
 
   it('carries every share tag index.html does, and wears the clothes 404.html does', () => {
     const share = (from: string) =>
       tags('meta', from).filter((t) => /^(og|twitter):/.test(t.property ?? t.name ?? ''))
     expect(share(page).length).toBeGreaterThan(10)
-    expect(share(page)).toEqual(share(html.replace(/<!--[\s\S]*?-->/g, '')))
+    expect(share(page)).toEqual(
+      share(uncommented(html)).filter((t) => !typed.leavesOut.includes(t.property)),
+    )
     const css = (from: string) =>
       (/<style>([\s\S]*?)<\/style>/.exec(from)?.[1] ?? '')
         .replace(/\/\*[\s\S]*?\*\//g, '')
@@ -924,31 +967,185 @@ describe('public/resume.html: the address somebody types for the résumé', () =
     expect(css(page).replaceAll('.go', '.lost')).toBe(css(notFound))
   })
 
-  it('sends the browser to /#home, which is the résumé, and not to a bare /', () => {
-    /* ⚠️ A BARE / IS FEED FOR A MEMBER. landingOf sends a visit with no hash to Feed when Feed
-       is offered; #home is the portfolio. Somebody who typed /resume asked for the résumé. */
-    const refresh = tags('meta', page).filter((t) => t['http-equiv'] === 'refresh')
-    expect(refresh.map((t) => t.content)).toEqual(['0; url=/#home'])
-    expect(page).toMatch(/location\.replace\(\s*'\/#home'\s*\)/)
-    const links = tags('a', body)
-    expect(links.map((a) => a.href)).toEqual(['/#home'])
+  it('can be read if it never moves on: a heading, and the one link to press', () => {
+    const h1 = [...body.matchAll(/<h1>([\s\S]*?)<\/h1>/g)].map((h) => text(h[1]))
+    expect(h1).toEqual([typed.h1])
+    expect(body.match(/<main>/g)?.length).toBe(1)
+    expect(text(body)).toContain(site.name)
     const names = [...body.matchAll(/<a\b[^>]*>([\s\S]*?)<\/a>/g)].map((a) => text(a[1]))
-    expect(names).toEqual(['Open the résumé'])
-    /* in-page addresses start at the top of the site, as 404.html's do. Canonical and og:url
-       are absolute on purpose: a scraper reads them detached from the page. */
-    const asked = [...page.matchAll(/\b(?:href|src)\s*=\s*"([^"]*)"/g)].map((a) => a[1])
+    expect([...names, ...tags('a', body).map((a) => a.href)]).toEqual(typed.link)
+  })
+
+  it('asks nobody but this site for anything', () => {
+    /* in-page addresses start at the top of the site, as 404.html's do, and with one slash: two
+       is another host. Canonical and og:url are absolute on purpose: a scraper reads them
+       detached from the page. */
+    const asked = [...page.matchAll(/\b(?:href|src|action)\s*=\s*"([^"]*)"/g)].map((a) => a[1])
     expect(asked.length).toBeGreaterThan(1)
     for (const address of asked) {
       if (address === site.url) continue
-      expect(address, address).toMatch(/^\//)
+      expect(address, address).toMatch(/^\/(?!\/)/)
+    }
+    expect(page).not.toMatch(/url\(/)
+    /* and its one script is its own, in the page: a counter here would be handed the address */
+    const scripts = scriptsIn(page)
+    expect(scripts.map((s) => s.tag)).toEqual([''])
+    /* ⚠️ AND THE SCRIPT IS READ TOO: it holds the whole typed address, name and all, and one line in
+       it could hand that on. No address but our own, and nothing to send one with. */
+    expect(scripts[0].code).toContain('location.replace(')
+    expect(scripts[0].code).not.toMatch(
+      /\/\/|\b(?:fetch|sendBeacon|XMLHttpRequest|WebSocket|EventSource|Image|import|document|navigator|window)\b/,
+    )
+  })
+})
+
+describe('the addresses somebody types, and where each one goes', () => {
+  it('is every page in public/ but the one for mistakes', () => {
+    /* so a third address cannot arrive without a row in the table above */
+    const files = Object.keys(
+      import.meta.glob('../../public/*.html', { query: '?raw', import: 'default', eager: true }),
+    ).map((path) => path.replace(/^.*\/|\.html$/g, ''))
+    expect(files.sort()).toEqual(['404', ...TYPED.map((t) => t.name)].sort())
+  })
+
+  it('/resume opens /#home, which is the résumé, and not a bare /', () => {
+    /* ⚠️ A BARE / IS FEED FOR A MEMBER. landingOf sends a visit with no hash to Feed when Feed
+       is offered; #home is the portfolio. Somebody who typed /resume asked for the résumé. */
+    const page = uncommented(resumePage)
+    const refresh = tags('meta', page).filter((t) => t['http-equiv'])
+    expect(refresh.map((t) => [t['http-equiv'], t.content])).toEqual([['refresh', '0; url=/#home']])
+    for (const search of ['', '?u=ada', '?fbclid=x']) {
+      expect(sentTo(resumePage, search), search).toEqual(['/#home'])
+    }
+    /* and it is the front page's second address, not a second listing of it */
+    expect(tags('link', page).filter((l) => l.rel === 'canonical')).toEqual([
+      { rel: 'canonical', href: site.url },
+    ])
+    expect(tags('meta', page).filter((t) => t.name === 'robots')).toEqual([])
+  })
+
+  it('/profile opens the profile room, with the person who was asked for', () => {
+    for (const [search, kept] of [
+      ['', {}],
+      ['?', {}],
+      ['?u=ada', { u: 'ada' }],
+      ['?demo=1', { demo: '1' }],
+      ['?u=ada&edit=look', { u: 'ada', edit: 'look' }],
+      /* what a chat app or a campaign puts on the end is not ours to carry */
+      ['?u=ada&fbclid=x&utm_source=y', { u: 'ada' }],
+      /* a name is carried whole, whatever is in it, and never becomes a second thing asked */
+      ['?u=a%26edit%3Dlook', { u: 'a&edit=look' }],
+      ['?u=a+b%20c', { u: 'a b c' }],
+      ['?u=a%3Fb%23c%25', { u: 'a?b#c%' }],
+      ['?u=%E2%9C%A8', { u: '✨' }],
+    ] as const) {
+      const [to, ...more] = sentTo(profilePage, search)
+      expect(more, search).toEqual([])
+      const hash = to.replace(/^\//, '')
+      expect(sectionOf(hash), search).toBe('profile')
+      /* read back the way Profile.tsx reads it */
+      const read = new URLSearchParams(hash.split('?')[1] ?? '')
+      expect(Object.fromEntries(read), search).toEqual(kept)
     }
   })
 
-  it('can be read if the redirect never runs: a heading, and the one link to press', () => {
-    const h1 = [...body.matchAll(/<h1>([\s\S]*?)<\/h1>/g)].map((h) => text(h[1]))
-    expect(h1).toEqual(['The résumé is the front page.'])
-    expect(body.match(/<main>/g)?.length).toBe(1)
-    expect(text(body)).toContain(site.name)
+  it('/profile carries over each thing the page reads from its address, and nothing else', () => {
+    /* ⚠️ THE NAMES ARE IN TWO FILES, so the page is asked what it reads. One it starts to read and
+       this does not carry would work as #profile?… and be lost from /profile?…, with no error. */
+    const names = [
+      ...profileSource.matchAll(/location\.hash\.split\('\?'\)\[1\] \?\? ''\)\.get\('(\w+)'\)/g),
+    ].map((m) => m[1])
+    expect(names.length).toBeGreaterThan(2)
+    expect(profileSource.match(/location\.hash\.split/g)?.length).toBe(names.length)
+    const [to] = sentTo(
+      profilePage,
+      '?' + [...names, 'next', 'access_token'].map((n) => n + '=1').join('&'),
+    )
+    expect([...new URLSearchParams(to.split('?')[1]).keys()].sort()).toEqual([...names].sort())
+  })
+
+  it('/profile cannot send anybody off the site, or carry a sign-in, whatever is on the end', () => {
+    for (const search of [
+      '?u=https://elsewhere.example',
+      '?u=//elsewhere.example',
+      '?u=%5C%5Celsewhere.example',
+      '?//elsewhere.example',
+      '?@elsewhere.example',
+      '?u=%0d%0a//elsewhere.example',
+      '?u=javascript:alert(1)',
+      '?next=https://elsewhere.example&url=//elsewhere.example',
+      /* supabase-js signs a tab in from tokens in the address, so none may arrive from here */
+      '?access_token=a&refresh_token=b&type=recovery',
+      '?u=ada&access_token=a&refresh_token=b&expires_in=3600&token_type=bearer',
+      '?u=ada%26access_token%3Da%26refresh_token%3Db',
+      '?code=a',
+    ]) {
+      const to = sentTo(profilePage, search)
+      expect(to.length, search).toBe(1)
+      const url = new URL(to[0], `${site.url}profile${search}`)
+      expect(url.origin + url.pathname, search).toBe(site.url)
+      /* ⚠️ THE NAME ONLY EVER GOES AFTER THE #, which a browser does not send. In a ?query on the
+         front page it would go to the host a second time. */
+      expect(url.search, search).toBe('')
+      const read = new URLSearchParams(url.hash.slice(1))
+      for (const token of ['access_token', 'refresh_token', 'code', 'type', 'error'])
+        expect(read.has(token), `${search} ${token}`).toBe(false)
+    }
+  })
+
+  it('/profile has only the script to carry a name, and says nothing about whose it is', () => {
+    const page = uncommented(profilePage)
+    const named = (name: string) => tags('meta', page).filter((t) => t.name === name)
+    /* a refresh cannot carry the name, and could go first: none, in a <noscript> or out of one */
+    expect(tags('meta', page).filter((t) => t['http-equiv'])).toEqual([])
+    /* ⚠️ WHERE THEY CAME FROM IS THIS ADDRESS, NAME AND ALL, and it is handed to the front page and
+       every script on it. Named above the script, because the script leaves as soon as it runs. It
+       does not hide the # address the visitor lands on, which any script there can read. */
+    expect(named('referrer').map((t) => t.content)).toEqual(['no-referrer'])
+    expect(page.indexOf('name="referrer"')).toBeLessThan(page.indexOf('<script'))
+    /* a member's page is not for a search, and noindex beside a canonical says two things */
+    expect(named('robots').map((t) => t.content)).toEqual(['noindex'])
+    expect(tags('link', page).filter((l) => l.rel === 'canonical')).toEqual([])
+    /* a crawler told to keep out never reads the noindex */
+    expect(robots).not.toMatch(/Disallow/i)
+  })
+
+  it('App tells the profile room who is reading, wherever it draws one that follows the address', () => {
+    /* no test renders App, so this is read: without it a plain /profile is "No one to show", or is
+       that while your handle is read and for good when it could not be */
+    const rooms = [...appSource.matchAll(/<Profile\b[^>]*\/>/g)]
+      .map((m) => m[0])
+      .filter((mount) => !mount.includes(' username='))
+    expect(rooms.length).toBe(2)
+    for (const mount of rooms) {
+      expect(mount).toContain(' myName={me.username}')
+      expect(mount).toContain(' myNameReading={meReading}')
+      expect(mount).toContain(
+        ' myNameFailed={meFailed ? { retry: retryMe, retrying: meRetrying } : undefined}',
+      )
+    }
+  })
+
+  it('and all three ways to your own page put your name in the address, then open the room', () => {
+    const doors = [...appSource.matchAll(/\bonProfile=\{([^}]*)\}/g)].map((m) => m[1])
+    expect(doors).toEqual(['goToMyPage', 'goToMyPage', 'goToMyPage ?? null'])
+    /* ⚠️ AND WHAT THEY SHARE IS RUN, not only named. A bare goTo('profile') changes nothing when
+       somebody else's page is the one open, and that was the bug. */
+    const [, what = ''] =
+      /const goToMyPage = myHandle\s*\? \(\) => \{([\s\S]*?)\n\s*\}\n\s*: undefined/.exec(
+        appSource,
+      ) ?? []
+    const went: string[] = []
+    const stand = {
+      location: {
+        set hash(to: string) {
+          went.push(to)
+        },
+      },
+    }
+    new Function('window', 'goTo', 'myHandle', what)(stand, (r: string) => went.push(r), 'a&b')
+    expect(went).toEqual(['#profile?u=a%26b', 'profile'])
+    expect(appSource).toContain('const myHandle = me.username\n')
   })
 })
 
@@ -956,7 +1153,8 @@ describe('public/: the files read instead of the page', () => {
   it('lists the one address the site has', () => {
     const locs = [...sitemap.matchAll(/<loc>([^<]*)<\/loc>/g)].map((m) => m[1])
     /* every room is a #fragment of one page — a sitemap of fragments is one page five times.
-       /resume is a path, but it only sends people on to this one and names it as canonical. */
+       /resume is a path, but it only sends people on to this one and names it as canonical.
+       /profile asks not to be listed at all. */
     expect(locs).toEqual([site.url])
   })
 

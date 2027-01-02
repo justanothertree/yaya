@@ -21,8 +21,8 @@ sitemap.
 
 ## What was left
 
-`/profile` is not a matching redirect. A shared page is `#profile?u=…`, and `#profile` with no name
-asks a signed-out visitor to sign in, so `/profile` is not a page anybody was sent.
+`/profile` was left out here, because nobody had been sent it. It has a file of its own now, asked for
+later the same day: `docs/2027-01-01-profile-path.md`.
 
 `/contact` would be the same one-file redirect onto `#contact`, which is a public room. It was
 not added: the address people type and paste for this finding is `/resume`.

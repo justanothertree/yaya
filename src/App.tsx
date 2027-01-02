@@ -846,7 +846,27 @@ export default function App() {
   }, [])
 
   /* who the cog menu greets, and the handle every "your page" link is built from — see useMe */
-  const { me, failed: meFailed, retry: retryMe, renamed: meRenamed } = useMe(isFinanceAuthed)
+  const {
+    me,
+    reading: meReading,
+    failed: meFailed,
+    retrying: meRetrying,
+    retry: retryMe,
+    renamed: meRenamed,
+  } = useMe(isFinanceAuthed)
+  /**
+   * To your own page, from the ⚙ menu, the phone's sheet and What's here.
+   *
+   * ⚠️ THE NAME GOES IN THE ADDRESS FIRST. What's here only said `goTo('profile')`, and with a
+   * profile already open that changes nothing — so on Bo's page "Your profile" did nothing.
+   */
+  const myHandle = me.username
+  const goToMyPage = myHandle
+    ? () => {
+        window.location.hash = '#profile?u=' + encodeURIComponent(myHandle)
+        goTo('profile')
+      }
+    : undefined
   // ANY mounted canvas (home's or the Circuit's own) announces itself; the global zoom
   // is suspended while one is up — CSS zoom fights the fixed full-screen surface and
   // used to push a "full screen" window past the viewport (scroll to see it all).
@@ -1768,7 +1788,14 @@ export default function App() {
            see dev/previewMember.ts, and the note on Circuit's own authed prop */
         return <Chronicle authed={isFinanceAuthed || previewMember} />
       case 'profile':
-        return <Profile authed={isFinanceAuthed} />
+        return (
+          <Profile
+            authed={isFinanceAuthed}
+            myName={me.username}
+            myNameReading={meReading}
+            myNameFailed={meFailed ? { retry: retryMe, retrying: meRetrying } : undefined}
+          />
+        )
       default:
         return null
     }
@@ -2145,14 +2172,7 @@ export default function App() {
               onReportBug={() => setBugOpen(true)}
               elsewhere={menuFor(viewer)}
               onGo={goTo}
-              onProfile={
-                me.username
-                  ? () => {
-                      window.location.hash = '#profile?u=' + encodeURIComponent(me.username!)
-                      goTo('profile')
-                    }
-                  : undefined
-              }
+              onProfile={goToMyPage}
               profileFailed={meFailed ? { retry: retryMe } : undefined}
               onSignIn={() => goTo('signin')}
               onSignOut={() => {
@@ -2593,7 +2613,12 @@ export default function App() {
                   </div>
                 }
               >
-                <Profile authed={isFinanceAuthed} />
+                <Profile
+                  authed={isFinanceAuthed}
+                  myName={me.username}
+                  myNameReading={meReading}
+                  myNameFailed={meFailed ? { retry: retryMe, retrying: meRetrying } : undefined}
+                />
               </Suspense>
             </section>
           )}
@@ -2831,14 +2856,7 @@ export default function App() {
           unreadChats={notifications.unreadChats}
           friendRequests={notifications.friendRequests}
           profileFailed={meFailed ? { retry: retryMe } : undefined}
-          onProfile={
-            me.username
-              ? () => {
-                  window.location.hash = '#profile?u=' + encodeURIComponent(me.username!)
-                  goTo('profile')
-                }
-              : undefined
-          }
+          onProfile={goToMyPage}
         />
       )}
 
@@ -2850,7 +2868,7 @@ export default function App() {
             onClose={() => setHelpOpen(false)}
             onGo={(sec) => goTo(sec)}
             onAppearance={() => setAppearanceOpen(true)}
-            onProfile={me.username ? () => goTo('profile') : null}
+            onProfile={goToMyPage ?? null}
             onReportBug={() => {
               /* closed first, so the focus is back where it was before this opened: the row that
                  was pressed is gone by the time the box wants to give the focus back */

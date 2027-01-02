@@ -89,6 +89,58 @@ describe('useMe', () => {
     expect(h.result.current.failed).toBe(false)
   })
 
+  /* a plain #profile is your own page, so the page asks whether to wait for your handle, to say it
+     could not be read, or to say there is none: three answers, and `username` is null for each */
+  it('says whether your handle is still being read, was not read, or is not there', async () => {
+    const says = (h: { result: { current: ReturnType<typeof useMe> } }) => ({
+      reading: h.result.current.reading,
+      failed: h.result.current.failed,
+      username: h.result.current.me.username,
+    })
+    let release!: (a: Answer) => void
+    answers = [new Promise<Answer>((r) => (release = r)), refused, ok([ADA])]
+    const h = renderHook(({ authed }) => useMe(authed), { initialProps: { authed: true } })
+    /* from the first render, before anything has been asked */
+    expect(says(h)).toEqual({ reading: true, failed: false, username: null })
+    await settle()
+    expect(asked).toBe(1)
+    expect(says(h)).toEqual({ reading: true, failed: false, username: null })
+    release(refused)
+    await settle()
+    expect(says(h)).toEqual({ reading: false, failed: true, username: null })
+    expect(h.result.current.retrying).toBe(false)
+    /* the failure stays said while it is asked again, and is said again if that fails too */
+    act(() => h.result.current.retry())
+    expect(says(h)).toEqual({ reading: false, failed: true, username: null })
+    expect(h.result.current.retrying).toBe(true)
+    await settle()
+    expect(says(h)).toEqual({ reading: false, failed: true, username: null })
+    expect(h.result.current.retrying).toBe(false)
+    act(() => h.result.current.retry())
+    expect(h.result.current.retrying).toBe(true)
+    await settle()
+    expect(h.result.current.retrying).toBe(false)
+    expect(asked).toBe(3)
+    expect(says(h)).toEqual({ reading: false, failed: false, username: 'ada1' })
+    /* signed out there is nothing to wait for, and signing in starts again */
+    answers = [ok([])]
+    h.rerender({ authed: false })
+    expect(says(h)).toEqual({ reading: false, failed: false, username: null })
+    h.rerender({ authed: true })
+    expect(says(h)).toEqual({ reading: true, failed: false, username: null })
+    /* ⚠️ an account with no profile is an answer: waited on, its page would load for ever */
+    await settle()
+    expect(asked).toBe(4)
+    expect(says(h)).toEqual({ reading: false, failed: false, username: null })
+  })
+
+  it('a profile with no handle on it is an answer as well', async () => {
+    answers = [ok([{ username: null, first_name: 'Ada', last_name: null }])]
+    const h = renderHook(() => useMe(true))
+    await settle()
+    expect(h.result.current).toMatchObject({ reading: false, me: { name: 'Ada', username: null } })
+  })
+
   it('a rename is taken at once: a re-read that fails still leaves the new handle', async () => {
     answers = [ok([ADA]), refused]
     const h = renderHook(() => useMe(true))
@@ -171,6 +223,7 @@ describe('useMe, when the session becomes somebody else', () => {
     expect(asked).toBe(2)
     expect(h.result.current.me.username).not.toBe('ada1')
     expect(h.result.current.me.name).not.toBe('Ada L')
+    expect(h.result.current.reading).toBe(true)
 
     release(ok([BOB]))
     await settle()

@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <!-- members' pages are not for a search engine, and /profile?u=somebody is this same file -->
+    <meta name="robots" content="noindex" />
+    <!-- ⚠️ ABOVE THE SCRIPT, WHICH LEAVES AT ONCE. Any script on the front page, its page counter
+         included, can read where a visitor came from: without this, that is this address with the
+         name in it. It does not hide the # address they land on. -->
+    <meta name="referrer" content="no-referrer" />
+    <!--
+      ⚠️ /profile IS THE ADDRESS SOMEBODY TYPES, as /resume is (public/resume.html), and it differs
+      from that file on purpose.
+
+      The name is carried over: /profile?u=somebody opens #profile?u=somebody. Only a script can
+      do that, so there is no meta refresh: one could go first and lose the name.
+
+      No canonical and no og:url. Either would say the page being shared is the front page.
+
+      The card names nobody. The host sends this same file whatever follows the ?, so it cannot
+      show whether a name exists. The app answers that, and it gives a stranger one answer for a
+      name nobody has and for a page that is not published.
+
+      src/site/landing.meta.test.ts holds this file and resume.html together.
+    -->
+    <title>Profile · Evan Cook</title>
+    <meta
+      name="description"
+      content="Tools and toys I build for my friends and family: a workout league, film ratings, a paint studio, a synth, minions you draw, and a lab of toys. Most of it works without an account."
+    />
+    <meta property="og:site_name" content="Evan Cook" />
+    <meta
+      property="og:title"
+      content="Evan Cook — tools and toys my friends and family use every day"
+    />
+    <meta
+      property="og:description"
+      content="Tools and toys I build for my friends and family: a workout league, film ratings, a paint studio, a synth, minions you draw, and a lab of toys. Most of it works without an account."
+    />
+    <meta property="og:type" content="website" />
+    <meta property="og:image" content="https://evancook.dev/og-image.png" />
+    <meta property="og:image:type" content="image/png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="Evan Cook — IT, systems and web development" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta
+      name="twitter:title"
+      content="Evan Cook — tools and toys my friends and family use every day"
+    />
+    <meta
+      name="twitter:description"
+      content="Tools and toys I build for my friends and family: a workout league, film ratings, a paint studio, a synth, minions you draw, and a lab of toys. Most of it works without an account."
+    />
+    <meta name="twitter:image" content="https://evancook.dev/og-image.png" />
+    <meta name="twitter:image:alt" content="Evan Cook — IT, systems and web development" />
+    <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+    <script>
+      /* The start is fixed, so this can only open our own front page. Only the three names
+         Profile.tsx reads go over, each written out again: anything else in the address, sign-in
+         tokens included, stays behind. */
+      var asked = new URLSearchParams(location.search)
+      var kept = new URLSearchParams()
+      ;['u', 'demo', 'edit'].forEach(function (name) {
+        if (asked.has(name)) kept.set(name, asked.get(name))
+      })
+      var query = kept.toString()
+      location.replace('/#profile' + (query ? '?' + query : ''))
+    </script>
+    <!-- colours match public/404.html, as resume.html's do -->
+    <style>
+      html {
+        color-scheme: dark light;
+      }
+      body {
+        margin: 0;
+        color: #eeeef8;
+        background: #08080f;
+      }
+      .go {
+        max-width: 40rem;
+        margin: 0 auto;
+        padding: 2.5rem 1.25rem;
+        font:
+          1rem/1.6 system-ui,
+          -apple-system,
+          'Segoe UI',
+          sans-serif;
+      }
+      .go h1 {
+        font-size: 2rem;
+        line-height: 1.1;
+        margin: 0.4rem 0 0.8rem;
+      }
+      .go a {
+        display: inline-block;
+        padding: 0.6rem 0;
+        color: #4ade80;
+        font-weight: 700;
+      }
+      .go-name {
+        margin: 0;
+        font-weight: 700;
+        letter-spacing: 0.16em;
+        text-transform: uppercase;
+        font-size: 0.75rem;
+        color: #a3a3c2;
+      }
+      @media (prefers-color-scheme: light) {
+        body {
+          color: #0f172a;
+          background: #ffffff;
+        }
+        .go a {
+          color: #15803d;
+        }
+        .go-name {
+          color: #475569;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="go">
+      <header>
+        <p class="go-name">Evan Cook</p>
+      </header>
+      <main>
+        <h1>Opening a profile.</h1>
+        <p>This needs JavaScript. If nothing happens, turn it on and reload this page.</p>
+        <p><a href="/">Go to the front page</a></p>
+      </main>
+    </div>
+  </body>
+</html>
