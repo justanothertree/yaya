@@ -23762,7 +23762,7 @@ button.chron-runnote-n {
   line-height: 1.6;
 }
 /* the input has the focus, and is a pixel nobody can see */
-.pics-pick:has(:focus-visible) {
+.pics-pick:has(input:focus-visible) {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
