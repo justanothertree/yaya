@@ -30,6 +30,10 @@ const server = {
   names: {} as Record<string, string>,
   /** whether you run the site */
   admin: false,
+  pools: [] as Row[],
+  watchlist: [] as Row[],
+  /** a table whose writes are all refused */
+  refuse: '',
   /** while set, a read is not answered until this lets go; and then it can be answered with nothing */
   slow: null as Promise<void> | null,
   down: false,
@@ -57,6 +61,8 @@ const rowsOf: Record<string, () => Row[]> = {
   circuit_people: () => server.people,
   circuit_person_groups: () => server.personGroups,
   circuit_groups: () => server.mine,
+  pools: () => server.pools,
+  circuit_watchlist: () => server.watchlist,
   circuit_movies: () => [...server.movies.values()].filter((m) => visible(m) || server.admin),
   circuit_ratings: () =>
     [...server.ratings.values()].filter((r) => {
@@ -66,6 +72,7 @@ const rowsOf: Record<string, () => Row[]> = {
 }
 function put(verb: 'insert' | 'upsert', table: string, row: Row) {
   wrote.push(`${verb} ${table}`)
+  if (server.refuse === table) return refused(table)
   if (table === 'circuit_movies') {
     titlesSent.push(row)
     const was = server.movies.get(String(row.id))
@@ -162,7 +169,11 @@ vi.mock('../finance/client', () => ({
   subscribeLogged: () => undefined,
 }))
 vi.mock('../circuit/connect', () => ({ connectCircuit: async () => undefined }))
-vi.mock('../pictures/seen', () => ({ useSeenPicture: () => null }))
+/** every photo whose address was asked for */
+const photosAsked: string[] = []
+vi.mock('../pictures/seen', () => ({
+  useSeenPicture: (id?: string | null) => (id && photosAsked.push(id), null),
+}))
 vi.mock('../pictures/useBigPicture', () => ({
   useBigPicture: () => ({ open: () => {}, viewer: null }),
 }))
@@ -206,10 +217,13 @@ beforeEach(() => {
     members: {},
     names: {},
     admin: false,
+    pools: [],
+    watchlist: [],
+    refuse: '',
     slow: null,
     down: false,
   })
-  for (const list of [wrote, called, titlesSent]) list.length = 0
+  for (const list of [wrote, called, titlesSent, photosAsked]) list.length = 0
   told.mockClear()
   stop = onRatingsChanged(told)
   vi.spyOn(console, 'error').mockImplementation(() => undefined)
@@ -236,6 +250,10 @@ const give = async (score: string, sheetName: string) => {
   press('Save', sheet)
   await settle()
 }
+const look = (title: string) => {
+  press(`${title} — see all ratings`)
+  return screen.getByRole('dialog', { name: new RegExp(title) })
+}
 const pane = () => document.querySelector('.cz-pane')!.textContent!
 const columns = () => screen.getAllByRole('columnheader').map((h) => h.textContent)
 const theTitle = () => [...server.movies.values()][0]
@@ -256,7 +274,7 @@ describe('a member in no circuit', () => {
   it('rates it from the board, under their own account, and an open profile is told', async () => {
     await open()
     await add('Fargo')
-    press('Rate Fargo as Zed')
+    press('Rate Fargo')
     await give('82', 'Zed · Fargo')
     expect(theRatings()).toEqual([[theTitle().id, ME, 82]])
     expect(told).toHaveBeenCalledTimes(1)
@@ -304,7 +322,7 @@ describe('a member in no circuit', () => {
     expect(theRatings()).toEqual([])
     expect(dialog.textContent).toContain('0 of 1 rated')
     expect(dialog.textContent).toContain('Not rated yet')
-    expect(screen.getByRole('button', { name: 'Rate Fargo as Zed' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Rate Fargo' })).toBeTruthy()
     /* who made it is the server's to say, and is never sent back to it */
     expect(titlesSent.map((t) => 'created_by' in t)).toEqual([false, false])
     nothingRefused()
@@ -313,7 +331,7 @@ describe('a member in no circuit', () => {
   it('finds all of it there on the next visit, still in no circuit', async () => {
     await open()
     await add('Fargo')
-    press('Rate Fargo as Zed')
+    press('Rate Fargo')
     await give('82', 'Zed · Fargo')
     await open()
     expect(screen.getByRole('button', { name: 'Rate Fargo as Zed, 82 now' })).toBeTruthy()
@@ -329,7 +347,7 @@ describe('a member in no circuit', () => {
   it('is in the stats, and has numbers of their own', async () => {
     await open()
     await add('Fargo')
-    press('Rate Fargo as Zed')
+    press('Rate Fargo')
     await give('82', 'Zed · Fargo')
     press('📊 Stats')
     expect(document.querySelector('.cz-pane')!.textContent).toContain('Average scoreZed82.0 · 1')
@@ -343,7 +361,7 @@ describe('a member in no circuit', () => {
   it('and nothing else is made for them: no circuit, no board, no chat room', async () => {
     await open()
     await add('Fargo')
-    press('Rate Fargo as Zed')
+    press('Rate Fargo')
     await give('82', 'Zed · Fargo')
     expect(wrote).toEqual(['insert circuit_movies', 'upsert circuit_ratings'])
     expect([...new Set(called)]).toEqual(['circuit_session_sums'])
@@ -425,13 +443,34 @@ function crew() {
   })
 }
 
+/** a rating already on the server when you arrive */
+const rated = (movie: string, user: string, score: number) =>
+  server.ratings.set(key(movie, user), {
+    movie_id: movie,
+    user_id: user,
+    score,
+    icons: ['fire'],
+    review: { sentiment: 2 },
+    picture: null,
+  })
+const inCrew = (id: string, title: string) =>
+  server.movies.set(id, {
+    id,
+    title,
+    kind: 'movie',
+    date: '2026-12-02',
+    rt: '71%',
+    group_id: 'g-crew',
+    created_by: 'acct-al',
+  })
+
 describe('a member with a place on a board already', () => {
   beforeEach(crew)
 
   it('goes by the name on it, once, and first', async () => {
     await open()
     expect(columns()).toEqual(['#', 'Movie', 'Zeddy📊', 'Al📊', 'Avg', 'RT%'])
-    press('Rate Heat as Zeddy')
+    press('Rate Heat')
     await give('60', 'Zeddy · Heat')
     expect(theRatings()).toEqual([
       ['m-heat', 'acct-al', 91],
@@ -462,26 +501,6 @@ describe('a member with a place on a board already', () => {
  */
 describe('people you share no circuit with', () => {
   const STRANGERS = /Pat|Mo\b/
-  /** a rating already on the server when you arrive */
-  const rated = (movie: string, user: string, score: number) =>
-    server.ratings.set(key(movie, user), {
-      movie_id: movie,
-      user_id: user,
-      score,
-      icons: ['fire'],
-      review: { sentiment: 2 },
-      picture: null,
-    })
-  const inCrew = (id: string, title: string) =>
-    server.movies.set(id, {
-      id,
-      title,
-      kind: 'movie',
-      date: '2026-12-02',
-      rt: '71%',
-      group_id: 'g-crew',
-      created_by: 'acct-al',
-    })
   /* a link between a person and a circuit reaches only that circuit's members, so a stranger's row
      arrives with no circuit on it, whatever they are in */
   const strangers = () =>
@@ -493,10 +512,6 @@ describe('people you share no circuit with', () => {
     within(dialog)
       .getAllByTitle(/rating stats/)
       .map((b) => b.textContent)
-  const openTitle = (title: string) => {
-    press(`${title} — see all ratings`)
-    return screen.getByRole('dialog', { name: new RegExp(title) })
-  }
 
   it('are nowhere for a title in no circuit: not listed, counted, in a column or in the stats', async () => {
     strangers()
@@ -504,7 +519,7 @@ describe('people you share no circuit with', () => {
     await add('Fargo')
     expect(circuitStore.getState().people.map((p) => p.name)).toEqual(['Pat', 'Mo'])
     expect(columns()).toEqual(['#', 'Movie', 'Zed📊', 'Avg', 'RT%'])
-    const dialog = openTitle('Fargo')
+    const dialog = look('Fargo')
     expect(dialog.textContent).toContain('0 of 1 rated')
     press('Rate', dialog)
     await give('82', 'Zed · Fargo')
@@ -526,7 +541,7 @@ describe('people you share no circuit with', () => {
     expect(columns()).toEqual(['#', 'Movie', 'Zeddy📊', 'Al📊', 'Avg', 'RT%'])
     press('📊 Stats')
     expect(pane()).not.toMatch(STRANGERS)
-    expect(pane().split('Average score')[1]).toBe('Al91.0 · 1Zeddy0.0 · 0')
+    expect(pane().split('Average score')[1]).toBe('Zeddy0.0 · 0AlHidden · 1')
   })
 
   it('a circuit’s title lists its people and you, rated or not', async () => {
@@ -535,7 +550,7 @@ describe('people you share no circuit with', () => {
     server.personGroups.push({ person_id: 'p-cy', group_id: 'g-crew' })
     strangers()
     await open()
-    const dialog = openTitle('Heat')
+    const dialog = look('Heat')
     expect(dialog.textContent).toContain('1 of 3 rated')
     expect(cards(dialog)).toEqual(['Zeddy', 'Al', 'Cy'])
   })
@@ -549,13 +564,17 @@ describe('people you share no circuit with', () => {
     expect(columns()).toEqual(['#', 'Movie', 'Zeddy📊', 'Al📊', 'A member📊', 'Avg', 'RT%'])
     /* nobody rates as them, as with anybody else's column */
     expect(screen.queryByRole('button', { name: /as A member/ })).toBeNull()
-    const dialog = openTitle('Heat')
+    const dialog = look('Heat')
     expect(dialog.textContent).toContain('2 of 3 rated')
-    /* (91 + 40) / 2, which is what the board says too */
-    expect(dialog.textContent).toContain('65.5')
     expect(cards(dialog)).toEqual(['Zeddy', 'Al', 'A member'])
+    press('Rate it', dialog)
+    await give('40', 'Zeddy · Heat')
+    /* (91 + 40 + 40) / 3, which is what the board says too */
+    expect(dialog.textContent).toContain('57.0')
+    press('Close', dialog)
+    expect(rowOf('Heat')).toContain('4091405783%')
     press('📊 Stats')
-    expect(pane().split('Average score')[1]).toBe('Al91.0 · 1A member40.0 · 1Zeddy0.0 · 0')
+    expect(pane().split('Average score')[1]).toBe('Al91.0 · 1Zeddy40.0 · 1A member40.0 · 1')
   })
 
   /* a public board's owner who did rate it is somebody you know the name of */
@@ -565,7 +584,7 @@ describe('people you share no circuit with', () => {
     rated('m-heat', 'acct-mo', 55)
     await open()
     expect(columns()).toEqual(['#', 'Movie', 'Zeddy📊', 'Al📊', 'Mo📊', 'Avg', 'RT%'])
-    expect(cards(openTitle('Heat'))).toEqual(['Zeddy', 'Al', 'Mo'])
+    expect(cards(look('Heat'))).toEqual(['Zeddy', 'Al', 'Mo'])
   })
 
   /* the site's admin is sent every title, whoever it is for, and was offered a Rate button under each
@@ -593,8 +612,8 @@ describe('people you share no circuit with', () => {
     expect(circuitStore.getState().movies.map((m) => m.title)).toContain('Private thing')
     const titles = () =>
       screen.getAllByRole('button', { name: /see all ratings/ }).map((b) => b.textContent)
-    expect(titles()).toEqual(['🎬Heat', '🍔Their soup', '🍔My soup'])
-    expect(pane()).toContain('3 rated')
+    expect(titles()).toEqual(['🍔Their soup', '🎬Heat', '🍔My soup'])
+    expect(pane()).toContain('3 titles')
     expect(pane()).not.toMatch(/Private thing|Left behind/)
   })
 
@@ -617,7 +636,7 @@ describe('people you share no circuit with', () => {
     fireEvent.click(screen.getByTitle("Al's rating stats"))
     expect(closest()).toContain('Closest to Zed (avg')
     press('Close', screen.getByRole('dialog', { name: 'Al' }))
-    press('Al — rating stats', openTitle('Heat'))
+    press('Al — rating stats', look('Heat'))
     expect(closest()).toContain('Closest to Zed (avg')
   })
 
@@ -653,10 +672,6 @@ describe('where a new title goes, and moving it later', () => {
   const goes = () => screen.getByRole('combobox', { name: 'Where it goes' }) as HTMLSelectElement
   const groupOf = (title: string) =>
     [...server.movies.values()].find((m) => m.title === title)?.group_id
-  const look = (title: string) => {
-    press(`${title} — see all ratings`)
-    return screen.getByRole('dialog', { name: new RegExp(title) })
-  }
 
   it('from a board with titles on it, is the circuit in view, and says so first', async () => {
     crew()
@@ -768,7 +783,7 @@ describe('where a new title goes, and moving it later', () => {
   it('and a later load that fails leaves a half-given rating as it was', async () => {
     crew()
     await open()
-    press('Rate Heat as Zeddy')
+    press('Rate Heat')
     const score = () => screen.getByRole('spinbutton') as HTMLInputElement
     fireEvent.change(score(), { target: { value: '64' } })
     server.down = true
@@ -818,7 +833,7 @@ describe('where a new title goes, and moving it later', () => {
     fireEvent.change(screen.getByPlaceholderText('Movie title'), { target: { value: 'Fargo' } })
     press('Add')
     await settle()
-    press('Rate Fargo as Zeddy')
+    press('Rate Fargo')
     await give('82', 'Zeddy · Fargo')
     expect(groupOf('Fargo')).toBeNull()
     wrote.length = 0
@@ -885,7 +900,7 @@ describe('the stats compare a person with the room only where there is one', () 
     crew()
     await open()
     await add('Fargo')
-    press('Rate Fargo as Zeddy')
+    press('Rate Fargo')
     await give('82', 'Zeddy · Fargo')
     press('📊 Stats')
     expect(facts()).not.toContain('vs room')
@@ -894,7 +909,7 @@ describe('the stats compare a person with the room only where there is one', () 
   it('two who have, are', async () => {
     crew()
     await open()
-    press('Rate Heat as Zeddy')
+    press('Rate Heat')
     await give('60', 'Zeddy · Heat')
     press('📊 Stats')
     expect(facts()).toContain('Most generousAl+31.0 vs room')
@@ -916,6 +931,7 @@ describe('the stats compare a person with the room only where there is one', () 
     const gave = (movie: string, user: string, score: number) =>
       server.ratings.set(key(movie, user), { movie_id: movie, user_id: user, score })
     gave('m-heat', ME, 60)
+    gave('m-club', ME, 70)
     gave('m-club', 'acct-al', 50)
     gave('m-club', 'acct-cy', 90)
     await open()
@@ -926,12 +942,12 @@ describe('the stats compare a person with the room only where there is one', () 
       press('Close', al)
       return said
     }
-    /* 31 over you on Heat and 40 under Cy on Ronin; then Heat alone */
-    expect(versus()).toBe('-4.5')
+    /* 31 over you on Heat, and 30 under you and Cy on Ronin. Then without Cy, 20 under you */
+    expect(versus()).toBe('+0.5')
     fireEvent.change(screen.getByRole('combobox', { name: 'Which circuit to show' }), {
       target: { value: 'g-crew' },
     })
-    expect(versus()).toBe('+31.0')
+    expect(versus()).toBe('+5.5')
   })
 
   it('and nobody has rated the most when nobody has rated anything', async () => {
@@ -940,6 +956,432 @@ describe('the stats compare a person with the room only where there is one', () 
     press('📊 Stats')
     expect(facts()).not.toContain('Most prolific')
   })
+})
+
+/** how a screen reads, with React's made-up ids taken out */
+const html = (el: Element = document.documentElement) =>
+  el.outerHTML.replace(/[:«_]r_?[0-9a-z]+[:»_]/g, 'id')
+const rowOf = (title: string) =>
+  screen.getByRole('button', { name: `Remove ${title}` }).closest('tr')!.textContent
+
+describe('“Rate it”', () => {
+  beforeEach(crew)
+  const buttons = () => screen.queryAllByText('Rate it')
+
+  it('is a filled button in your own column, for what you have not rated, and nowhere else', async () => {
+    inCrew('m-two', 'Ronin')
+    await open()
+    expect(buttons().map((b) => b.getAttribute('aria-label'))).toEqual(['Rate Heat', 'Rate Ronin'])
+    const rate = screen.getByRole('button', { name: 'Rate Heat' })
+    expect([rate.tagName, [...rate.classList].includes('btn')]).toEqual(['BUTTON', true])
+    expect(rate.classList.contains('btn-ghost')).toBe(false)
+    /* the cell is the target, as it was round the "–" */
+    fireEvent.click(rate.closest('td')!)
+    press('Cancel')
+    rate.focus()
+    fireEvent.click(rate)
+    await give('60', 'Zeddy · Heat')
+    /* and then it is the score, to press again. The same button, so the focus has somewhere to be */
+    const now = screen.getByRole('button', { name: 'Rate Heat as Zeddy, 60 now' })
+    expect([now.textContent, now.classList.contains('btn')]).toEqual(['60', false])
+    expect(document.activeElement).toBe(now)
+    expect(buttons()).toHaveLength(1)
+  })
+
+  it('comes first in a title’s own dialog, and says how many have', async () => {
+    inCrew('m-two', 'Ronin')
+    inCrew('m-three', 'Sicario')
+    for (const who of ['acct-al', 'acct-gone']) rated('m-three', who, 37)
+    await open()
+    await add('Fargo')
+    const says = (title: string) => {
+      const dialog = look(title)
+      const said = [...dialog.querySelectorAll('.cz-rate-first > *')].map((e) => e.textContent)
+      const after = dialog.querySelector('.cz-rate-first')?.nextElementSibling?.textContent
+      press('Close', dialog)
+      return [...said, after]
+    }
+    const first = 'RATINGS'
+    expect(says('Ronin')).toEqual(['Rate it', 'Nobody has rated it yet.', first])
+    const shows = ' Scores show once you’ve rated it.'
+    expect(says('Heat')).toEqual(['Rate it', '1 person has rated it.' + shows, first])
+    expect(says('Sicario')).toEqual(['Rate it', '2 people have rated it.' + shows, first])
+  })
+
+  it('goes once you have, and leaves the focus on your own rating', async () => {
+    await open()
+    const dialog = look('Heat')
+    const rate = within(dialog).getByRole('button', { name: 'Rate it' })
+    rate.focus()
+    fireEvent.click(rate)
+    fireEvent.keyDown(screen.getByRole('spinbutton'), { key: 'Escape' })
+    expect(document.activeElement).toBe(rate)
+    fireEvent.click(rate)
+    await give('60', 'Zeddy · Heat')
+    expect(dialog.querySelector('.cz-rate-first')).toBeNull()
+    expect(document.activeElement).toBe(within(dialog).getByRole('button', { name: 'Edit' }))
+  })
+
+  it('leaves it there too when you rated it on your phone with the sheet open here', async () => {
+    await open()
+    const dialog = look('Heat')
+    const rate = within(dialog).getByRole('button', { name: 'Rate it' })
+    rate.focus()
+    fireEvent.click(rate)
+    rated('m-heat', ME, 60)
+    await act(() => circuitStore.refresh())
+    const sheet = screen.getByRole('dialog', { name: 'Zeddy · Heat' })
+    expect(sheet.contains(document.activeElement)).toBe(true)
+    press('Cancel', sheet)
+    expect(document.activeElement).toBe(within(dialog).getByRole('button', { name: 'Edit' }))
+  })
+
+  it('goes from under the focus when you rate it on your phone, or somebody deletes it', async () => {
+    inCrew('m-two', 'Ronin')
+    for (const [elsewhere, then] of [
+      [() => rated('m-heat', ME, 60), 'Edit'],
+      [() => void server.movies.delete('m-heat'), 'Rate'],
+    ] as const) {
+      await open()
+      const dialog = look('Heat')
+      within(dialog).getByRole('button', { name: 'Rate it' }).focus()
+      elsewhere()
+      await act(() => circuitStore.refresh())
+      expect(within(dialog).queryByRole('button', { name: 'Rate it' })).toBeNull()
+      expect(document.activeElement).toBe(within(dialog).getByRole('button', { name: then }))
+      server.ratings.delete(key('m-heat', ME))
+    }
+  })
+})
+
+/**
+ * What other people gave a title waits until you have given it a score (Evan, 1 Jan 2027).
+ *
+ * ⚠️ ASKED OF THE WHOLE PAGE, TWICE. A number gets out by more ways than a number: a colour, a bar, the
+ * order of a list, a name read aloud. So the same room is read with two sets of scores that share no
+ * order, one with everything a rating can hold and one with the score alone, and every screen has to be
+ * the same to the letter. Whatever shows through, some way nobody thought of, makes them differ.
+ */
+describe('other people’s scores, before you have given yours', () => {
+  const TITLES = ['Alien', 'Brazil', 'Casino', 'Dune']
+  const OTHERS = ['acct-al', 'acct-cy', 'acct-di']
+  /* by title, and then by person */
+  const ONE = [
+    [37, 37, 73],
+    [91, 91, 73],
+    [73, 91, 37],
+    [37, 73, 91],
+  ]
+  const TWO = [
+    [91, 91, 73],
+    [37, 73, 37],
+    [91, 37, 37],
+    [73, 37, 73],
+  ]
+  const room = (scores: number[][], everything = true) => {
+    crew()
+    for (const [id, name, owner] of [
+      ['p-cy', 'Cy', 'acct-cy'],
+      ['p-di', 'Di', 'acct-di'],
+    ]) {
+      server.people.push(person(id, name, owner))
+      server.personGroups.push({ person_id: id, group_id: 'g-crew' })
+    }
+    server.movies.clear()
+    server.ratings.clear()
+    /* not in the order of their names, so that a list which is has been put in it */
+    for (const title of ['Casino', 'Dune', 'Alien', 'Brazil']) inCrew(title, title)
+    TITLES.forEach((title, t) => {
+      OTHERS.forEach((who, w) => {
+        rated(title, who, scores[t][w])
+        const row = server.ratings.get(key(title, who))!
+        const photo = `photo-${title}-${who}`
+        const review = { sentiment: w, rewatch: 3, rec: 'n', tips: ['plot'], tags: ['slow'] }
+        Object.assign(
+          row,
+          everything
+            ? { icons: ['boom'], review: { ...review, note: 'the ending' }, picture: photo }
+            : { icons: null, review: null, picture: null },
+        )
+      })
+    })
+    /* one pool with something in it and one with enough to fill the list of everything */
+    server.pools = ['p-1', 'p-2'].map((id) => ({
+      id,
+      name: id,
+      audience: 'just_me',
+      owner_user_id: ME,
+    }))
+    server.watchlist = Array.from({ length: 13 }, (_, i) => ({
+      id: 'w' + i,
+      title: `Option ${'abcdefghijklm'[i]}`,
+      kind: 'movie',
+      pool_id: i ? 'p-2' : 'p-1',
+    }))
+  }
+  /** every screen of the room, as it is in the page, and each way of sorting both ways round */
+  const everyScreen = () => {
+    const seen = new Map<string, string>()
+    const keep = (name: string) => seen.set(name, html())
+    keep('the board')
+    for (const sort of ['Avg', 'A–Z', 'RT%', 'Date', 'Zeddy', 'Al', 'Cy', 'Di'])
+      for (const way of ['one way', 'the other']) {
+        press(new RegExp(`^${sort}( [↑↓])?$`))
+        keep(`by ${sort}, ${way}`)
+      }
+    press(/Columns/)
+    keep('the columns')
+    for (const title of TITLES) {
+      const dialog = look(title)
+      keep(title)
+      press('Close', dialog)
+      press(`Remove ${title}`)
+      keep(`removing ${title}`)
+      press('Keep it')
+    }
+    for (const who of ['Zeddy', 'Al', 'Cy', 'Di']) {
+      fireEvent.click(screen.getByTitle(`${who}'s rating stats`))
+      keep(`${who}’s numbers`)
+      press('Close')
+    }
+    press('📊 Stats')
+    keep('the stats')
+    press('🎲 Pool')
+    press(/^All 16$/)
+    keep('the pool')
+    press('📝 Reviews')
+    return seen
+  }
+  /** the first thing in one page that is not in the other */
+  const differs = (a = '', b = '') => {
+    const [x, y] = [a, b].map((s) => s.split('><'))
+    const i = x.findIndex((tag, n) => tag !== y[n])
+    return i < 0 && x.length === y.length ? null : [x[i], y[i]]
+  }
+  /* a number on its own, the colours scores are drawn in, and the words the full ones hold */
+  const LEAKS = [
+    /(?<![\d.])(37|73|91)(?!\d)/,
+    /hsl\(\d+ 60% 42%\)/,
+    /the ending|#slow|💥|📖|photo-|Never again|Forever/,
+  ]
+
+  it('are on no screen, by any way out, and each title shows its own once you have rated it', async () => {
+    room(ONE)
+    await open()
+    const one = everyScreen()
+    expect(photosAsked).toEqual([])
+    room(TWO, false)
+    await open()
+    const two = everyScreen()
+    expect(one.size).toBe(32)
+    for (const [name, page] of one) {
+      expect([name, differs(page, two.get(name))]).toEqual([name, null])
+      expect([name, ...LEAKS.map((l) => page.match(l)?.[0])]).toEqual([
+        name,
+        ...LEAKS.map(() => undefined),
+      ])
+    }
+
+    /* and the same question when one of them has been rated: of that one, and of the rest */
+    const afterOne = async (scores: number[][], everything: boolean) => {
+      room(scores, everything)
+      await open()
+      press('Rate Casino')
+      await give('50', 'Zeddy · Casino')
+      return TITLES.map((title) => {
+        const dialog = look(title)
+        const said = html(dialog)
+        press('Close', dialog)
+        return said
+      })
+    }
+    const a = await afterOne(ONE, true)
+    const photos = [...new Set(photosAsked)]
+    expect(rowOf('Casino')).toContain('507391376')
+    expect(rowOf('Dune')).toContain('Rate itRatedRatedRatedHidden')
+    const b = await afterOne(TWO, false)
+    expect(TITLES.map((_, i) => differs(a[i], b[i]) === null)).toEqual([true, true, false, true])
+    for (const leak of LEAKS) expect(a[2]).toMatch(leak)
+    expect(photos).toEqual(OTHERS.map((who) => `photo-Casino-${who}`))
+  })
+
+  it('are in an order that says nothing: by title, under everything you have rated', async () => {
+    room(ONE)
+    await open()
+    press('Rate Dune')
+    await give('5', 'Zeddy · Dune')
+    const order = () =>
+      screen.getAllByRole('button', { name: /see all ratings$/ }).map((b) => b.textContent)
+    for (const sort of ['Avg', 'Zeddy', 'Al'])
+      for (const way of ['one way', 'the other']) {
+        press(new RegExp(`^${sort}( [↑↓])?$`))
+        expect([sort, way, order()]).toEqual([sort, way, ['Dune', 'Alien', 'Brazil', 'Casino']])
+      }
+  })
+
+  it('are still counted, wherever ratings are', async () => {
+    room(ONE)
+    await open()
+    expect(columns()).toEqual(['#', 'Movie', 'Zeddy📊', 'Al📊', 'Cy📊', 'Di📊', 'Avg', 'RT%'])
+    const dialog = look('Dune')
+    expect(dialog.textContent).toContain('3 of 4 rated')
+    expect(dialog.textContent!.split('RATINGS')[1]).toBe(
+      '·ZeddyRateNot rated yet·AlRated·CyRated·DiRated',
+    )
+    press('Close', dialog)
+    press('Remove Dune')
+    expect(screen.getByRole('dialog').textContent).toContain('This also deletes 3 ratings')
+    press('Keep it')
+    press('📊 Stats')
+    expect(pane()).toContain('Most prolificAl4 rated')
+  })
+
+  it('keep a title you added where it is, when somebody has rated it', async () => {
+    room(ONE)
+    Object.assign(server.movies.get('Dune')!, { group_id: null, created_by: ME })
+    await open()
+    expect(look('Dune').textContent).not.toContain('Move to circuit')
+  })
+
+  it('show in the same dialog as soon as you save, and go again when you clear your score', async () => {
+    room(ONE)
+    await open()
+    const dialog = look('Casino')
+    press('Rate it', dialog)
+    const sheet = screen.getByRole('dialog', { name: 'Zeddy · Casino' })
+    fireEvent.change(within(sheet).getByRole('spinbutton'), { target: { value: '50' } })
+    press('Save', sheet)
+    /* nothing awaited: the server has not been heard from */
+    for (const leak of LEAKS) expect(html(dialog)).toMatch(leak)
+    expect(dialog.textContent).toMatch(/^Casino62\.8/)
+    expect(dialog.textContent).toContain('4 of 4 rated')
+    await settle()
+    press('Edit', dialog)
+    await give('', 'Zeddy · Casino')
+    for (const leak of LEAKS) expect(html(dialog)).not.toMatch(leak)
+    expect(dialog.textContent).toContain('3 of 4 rated')
+    expect(within(dialog).getByRole('button', { name: 'Rate it' })).toBeTruthy()
+    nothingRefused()
+  })
+
+  it('go back when your score was not saved', async () => {
+    room(ONE)
+    await open()
+    const dialog = look('Casino')
+    server.refuse = 'circuit_ratings'
+    press('Rate it', dialog)
+    await give('50', 'Zeddy · Casino')
+    expect(screen.getByText(/Not saved/)).toBeTruthy()
+    for (const leak of LEAKS) expect(html(dialog)).not.toMatch(leak)
+  })
+
+  it('wait for a score: not for a note of yours, a title you added, or running the site', async () => {
+    room(ONE)
+    server.admin = true
+    server.movies.get('Casino')!.created_by = ME
+    rated('Casino', ME, 1)
+    Object.assign(server.ratings.get(key('Casino', ME))!, { score: null, review: { note: 'mine' } })
+    await open()
+    expect(rowOf('Casino')).toContain('Rate itRatedRatedRatedHidden')
+    const dialog = look('Casino')
+    expect(dialog.textContent).toContain('"mine"')
+    for (const leak of LEAKS) expect(html(dialog)).not.toMatch(leak)
+  })
+
+  /* what is drawn has them taken out, and an edit starts from what is drawn */
+  it('are never written back without them', async () => {
+    room(ONE)
+    const was = structuredClone([...server.ratings])
+    const cached = () => localStorage.getItem('circuit_cloud_cache_v1')!
+    const whole = () => {
+      expect(cached()).toContain('the ending')
+      for (const board of [cached(), JSON.stringify(circuitStore.getState())])
+        expect(board).not.toContain('scoreHidden')
+    }
+    await open()
+    fireEvent.change(within(look('Casino')).getByRole('combobox'), { target: { value: 'game' } })
+    await settle()
+    whole()
+    await act(() => circuitStore.undo())
+    await settle()
+    await act(() => circuitStore.deleteMovie('Casino'))
+    await act(() => circuitStore.undo())
+    await settle()
+    expect(titlesSent).toHaveLength(3)
+    for (const row of titlesSent) expect(row).not.toHaveProperty('ratings')
+    expect([...server.ratings]).toEqual(was)
+    await act(() => circuitStore.refresh())
+    whole()
+    nothingRefused()
+  })
+
+  const WAIT = 'Scores show once you’ve rated a title.'
+  const SOME = 'Scores here are only from titles you’ve rated.'
+  const SAME = 'Scores show once you’ve rated the same titles.'
+  const numbersOf = (who: string) => {
+    fireEvent.click(screen.getByTitle(`${who}'s rating stats`))
+    const said = screen.getByRole('dialog', { name: who }).textContent!
+    press('Close')
+    return said
+  }
+  const stats = () => {
+    press('📊 Stats')
+    const said = pane().split('📊 Stats')[1]
+    press('📋 Board')
+    return said
+  }
+
+  it('are said to be missing wherever numbers are, and only while some are', async () => {
+    room(ONE)
+    await open()
+    expect(pane().split(WAIT)).toHaveLength(2)
+    expect(numbersOf('Al')).toBe(`Al✕4Rated${SAME}`)
+    expect(stats()).toBe(
+      `${WAIT}Most prolificAl4 ratedAverage scoreZeddy0.0 · 0AlHidden · 4CyHidden · 4DiHidden · 4`,
+    )
+    press('Rate Casino')
+    await give('50', 'Zeddy · Casino')
+    expect(pane()).toContain(WAIT)
+    expect(numbersOf('Al')).toContain('4Rated73.0Avg73Highest73Lowest')
+    expect(numbersOf('Al')).toContain(SOME)
+    /* yours are all there */
+    expect(numbersOf('Zeddy')).not.toMatch(/Scores (show|here)/)
+    expect(stats()).toContain(SOME)
+    expect(stats()).toContain('Group favoriteCasino62.8 avg')
+    expect(stats()).toContain('Average scoreCy91.0 · 4Al73.0 · 4Zeddy50.0 · 1Di37.0 · 4')
+    for (const title of ['Alien', 'Brazil', 'Dune']) {
+      press(`Rate ${title}`)
+      await give('50', `Zeddy · ${title}`)
+    }
+    const all = pane() + numbersOf('Al') + stats()
+    expect(all).not.toMatch(/Scores (show|here)|Hidden|Rate it/)
+  })
+
+  it('and not over a board, or a category, where there are none', async () => {
+    room(ONE)
+    server.movies.set('m-pho', {
+      ...server.movies.get('Dune'),
+      id: 'm-pho',
+      title: 'Pho',
+      kind: 'food',
+    })
+    await open()
+    expect(pane()).toContain(WAIT)
+    press('🍔 Food 1')
+    expect(pane()).not.toContain(WAIT)
+    expect(rowOf('Pho')).toContain('Rate it––––')
+  })
+})
+
+it('a saved “again” is said in the words of the category', async () => {
+  crew()
+  server.movies.get('m-heat')!.kind = 'game'
+  rated('m-heat', ME, 80)
+  server.ratings.get(key('m-heat', ME))!.review = { rewatch: 3 }
+  await open()
+  const dialog = look('Heat')
+  expect(within(dialog).getByTitle('Always playing it').textContent).toBe('♾️')
+  expect(within(dialog).queryByTitle('Forever')).toBeNull()
 })
 
 /* ⚠️ App draws the room in two places, its own tab and a window on the canvas, and no test renders

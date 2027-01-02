@@ -15,6 +15,7 @@ import { MovieStats } from './MovieStats'
 import { BoardLoad } from './BoardLoad'
 import { canRateAs, scoreColor, useMoviesWithRatings, useYou, wentTo } from './movieMeta'
 import { ratersOver } from './raters'
+import { gaveScore, holdsBack } from './asSeen'
 import { kindEmoji, kindOf, kindsPresent } from '../reviewKinds'
 import { personInk } from '../personInk'
 import { showToast } from '../toast'
@@ -117,7 +118,7 @@ export function Movies({
     const present = new Set<string>()
     inGroup.forEach((m) =>
       Object.entries(m.ratings).forEach(([id, r]) => {
-        if (r?.score != null) present.add(id)
+        if (gaveScore(r)) present.add(id)
       }),
     )
     /**
@@ -169,16 +170,18 @@ export function Movies({
     }
   }
 
+  const signedIn = !!you
   const rows = useMemo(() => {
     const list = movies.map((m) => ({ m, avg: avgOf(m) }))
     type Row = (typeof list)[0]
-    // sort by a per-row number; unrated always sinks to the bottom regardless of direction
+    /* sort by a per-row number; unrated always sinks to the bottom regardless of direction. ⚠️ AND SO DO
+       THE ONES WHOSE SCORES YOU ARE NOT SHOWN YET, by title: any order they came in could be an answer */
     const byScore =
-      (get: (m: Movie) => number | null) =>
+      (get: (r: Row) => number | null) =>
       (a: Row, b: Row): number => {
-        const av = get(a.m),
-          bv = get(b.m)
-        if (av == null && bv == null) return 0
+        const av = get(a),
+          bv = get(b)
+        if (av == null && bv == null) return signedIn ? a.m.title.localeCompare(b.m.title) : 0
         if (av == null) return 1
         if (bv == null) return -1
         return (av - bv) * dir
@@ -186,14 +189,15 @@ export function Movies({
     let cmp: (a: Row, b: Row) => number
     if (sort.startsWith('p:')) {
       const pid = sort.slice(2)
-      cmp = byScore((m) => m.ratings[pid]?.score ?? null)
+      cmp = byScore((r) => r.m.ratings[pid]?.score ?? null)
     } else if (sort === 'alpha') cmp = (a, b) => a.m.title.localeCompare(b.m.title) * dir
     else if (sort === 'rt')
       cmp = (a, b) => ((parseInt(a.m.rt || '') || 0) - (parseInt(b.m.rt || '') || 0)) * dir
     else if (sort === 'date') cmp = (a, b) => (a.m.date || '').localeCompare(b.m.date || '') * dir
+    else if (signedIn) cmp = byScore((r) => r.avg)
     else cmp = (a, b) => ((a.avg ?? -1) - (b.avg ?? -1)) * dir
     return [...list].sort(cmp)
-  }, [movies, sort, dir])
+  }, [movies, sort, dir, signedIn])
 
   const arrow = (k: string) => (sort === k ? (dir > 0 ? ' ↑' : ' ↓') : '')
   const chip = (v: number | null) => (
@@ -214,6 +218,8 @@ export function Movies({
       {v == null ? '–' : Math.round(v)}
     </span>
   )
+  /** in place of a score there is and you are not shown yet: see asSeen */
+  const waits = (word: string) => <span className="muted cz-hidden-score">{word}</span>
 
   /* ⚠️ ONE, KEYED, FOR BOTH BOARDS BELOW. A title coming in turns the empty one into the other, and the
      dialog open over it was taken down with it, and put up again with nothing typed in it */
@@ -258,7 +264,10 @@ export function Movies({
       <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
         <h3 style={{ margin: 0 }}>Reviews</h3>
         <span className="muted" style={{ fontSize: '0.85rem' }}>
-          {movies.length} rated
+          {/* signed in it stood over titles that each say "Rate it" */}
+          {you
+            ? `${movies.length} title${movies.length === 1 ? '' : 's'}`
+            : `${movies.length} rated`}
         </span>
         <button className="btn" ref={addButton} onClick={() => setAdding(true)}>
           ＋ Add
@@ -388,6 +397,10 @@ export function Movies({
             </button>
           ))}
         </span>
+      )}
+
+      {view === 'board' && movies.some(holdsBack) && (
+        <p className="muted cz-scores-wait">Scores show once you’ve rated a title.</p>
       )}
 
       {view === 'board' && (
@@ -521,6 +534,8 @@ export function Movies({
                   {raters.map((p) => {
                     const r = m.ratings[p.id]
                     const mine = canRateAs(p.id)
+                    /* signed out, where anybody's can be given, it is a "–" to press as it always was */
+                    const unrated = signedIn && mine && r?.score == null
                     // Vibes/reactions live in the detail modal (click the title), so the list
                     // stays a tight grid of score chips — no per-row emoji band bloating height.
                     /**
@@ -534,10 +549,16 @@ export function Movies({
                      * centred by its margins rather than a width: `.cz-board-name` is forced to
                      * `width: auto` on a phone, for the Circuit board's sake. Its name says the
                      * score too, because a label replaces the number drawn inside it.
+                     *
+                     * ⚠️ AND UNTIL YOU HAVE RATED IT, IT SAYS SO. It was a "–", which is also what a
+                     * score nobody gave looks like in everybody else's column, and nobody new to it
+                     * took it for a button. It is the same button after, as the chip: the dialog
+                     * gives the focus back to what opened it.
                      */
                     return (
                       <td
                         key={p.id}
+                        className={unrated ? 'cz-rate-cell' : undefined}
                         onClick={mine ? () => setRate({ movie: m, person: p }) : undefined}
                         title={mine ? `Rate as ${p.name}` : `${p.name}'s rating`}
                         style={{
@@ -549,20 +570,28 @@ export function Movies({
                         {mine ? (
                           <button
                             type="button"
-                            className="cz-board-name"
+                            className={unrated ? 'btn cz-rate-it' : 'cz-board-name'}
                             aria-label={
-                              `Rate ${m.title} as ${p.name}` +
-                              (r?.score != null ? `, ${Math.round(r.score)} now` : '')
+                              unrated
+                                ? `Rate ${m.title}`
+                                : `Rate ${m.title} as ${p.name}` +
+                                  (r?.score != null ? `, ${Math.round(r.score)} now` : '')
                             }
-                            style={{
-                              display: 'block',
-                              margin: '0 auto',
-                              padding: '4px 8px',
-                              cursor: 'pointer',
-                            }}
+                            style={
+                              unrated
+                                ? undefined
+                                : {
+                                    display: 'block',
+                                    margin: '0 auto',
+                                    padding: '4px 8px',
+                                    cursor: 'pointer',
+                                  }
+                            }
                           >
-                            {chip(r?.score ?? null)}
+                            {unrated ? 'Rate it' : chip(r?.score ?? null)}
                           </button>
+                        ) : r?.scoreHidden ? (
+                          waits('Rated')
                         ) : (
                           chip(r?.score ?? null)
                         )}
@@ -570,7 +599,9 @@ export function Movies({
                     )
                   })}
                   <td style={{ padding: '6px 8px', textAlign: 'center' }}>
-                    {chip(avg == null ? null : Math.round(avg * 10) / 10)}
+                    {avg == null && holdsBack(m)
+                      ? waits('Hidden')
+                      : chip(avg == null ? null : Math.round(avg * 10) / 10)}
                   </td>
                   {showRt && (
                     <td
@@ -639,9 +670,7 @@ export function Movies({
         >
           <p style={{ margin: 0 }}>
             {(() => {
-              const n = Object.values(confirmDel.ratings ?? {}).filter(
-                (r) => r && r.score != null,
-              ).length
+              const n = Object.values(confirmDel.ratings ?? {}).filter(gaveScore).length
               return n > 0
                 ? `This also deletes ${n} rating${n === 1 ? '' : 's'} from the group. It can't be undone here.`
                 : 'Nobody has rated this yet, so nothing else is lost.'

@@ -4,6 +4,7 @@ import { useCircuit } from '../store'
 import { moviesInGroup } from '../groupFilter'
 import { scoreColor, useMoviesWithRatings, useYou } from './movieMeta'
 import { ratersOver } from './raters'
+import { gaveScore, holdsBack } from './asSeen'
 import type { Person } from '../types'
 import { personInk } from '../personInk'
 
@@ -111,7 +112,9 @@ export function MovieStats({
       })
       return {
         p,
-        n: scores.length,
+        /* how many, which is no secret: an average and a count are two different questions */
+        n: movies.filter((m) => gaveScore(m.ratings[p.id])).length,
+        shown: scores.length > 0,
         avg: scores.length ? mean(scores) : 0,
         generosity: gc ? gsum / gc : 0,
         compared: gc > 0,
@@ -162,6 +165,7 @@ export function MovieStats({
       twins,
       foes,
       maxAvg,
+      any: movieAgg.length > 0,
     }
   }, [movies, raters, you])
 
@@ -169,6 +173,14 @@ export function MovieStats({
 
   return (
     <div>
+      {movies.some(holdsBack) && (
+        <p className="muted cz-scores-wait">
+          {stats.any
+            ? 'Scores here are only from titles you’ve rated.'
+            : 'Scores show once you’ve rated a title.'}
+        </p>
+      )}
+
       {/* fact cards */}
       <div
         style={{
@@ -285,7 +297,8 @@ export function MovieStats({
               <span
                 style={{ width: '4.5rem', textAlign: 'right', fontSize: '0.8rem', fontWeight: 700 }}
               >
-                {r.avg.toFixed(1)}
+                {/* ⚠️ not 0.0, which is what nobody having given them one looks like */}
+                {r.n > 0 && !r.shown ? 'Hidden' : r.avg.toFixed(1)}
                 <span className="muted" style={{ fontWeight: 400 }}>
                   {' '}
                   · {r.n}

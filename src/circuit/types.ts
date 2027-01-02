@@ -116,6 +116,9 @@ export interface MovieRating {
   review?: MovieReview | null
   /** a member_pictures id — see Rating.picture, and useMoviesWithRatings, which carries it over */
   picture?: string | null
+  /** They gave it a score, and it is not shown to you until you have given yours: see asSeen. ⚠️ For
+   *  reading. It is put on where the board is drawn, and no row or save has it. */
+  scoreHidden?: true
 }
 
 /**
@@ -158,8 +161,8 @@ export interface Movie {
    * Everyone's ratings of this film, keyed by ACCOUNT.
    *
    * ⚠️ ASSEMBLED FOR READING, NEVER WRITTEN BACK. The rows live in `CircuitState.ratings`; this
-   * map is folded together where the board renders (see Movies.tsx) so the five screens that
-   * do `movie.ratings[rater.id]` carry on working untouched. Writing it back is what used to
+   * map is folded together for the screens that do `movie.ratings[rater.id]`, without the scores you
+   * are not shown yet (see useMoviesWithRatings). Writing it back is what used to
    * erase other people's reviews, so `movieToRow` no longer sends the column at all.
    */
   ratings: Record<ID, MovieRating>

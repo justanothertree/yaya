@@ -1,6 +1,6 @@
 // Group detail modal — all ratings for one movie, aggregated gut reactions + tag cloud.
 // A rating's photograph is drawn here too: see RatingPhoto at the foot of this file.
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useCircuit } from '../store'
 import { Modal } from './Modal'
 import {
@@ -15,6 +15,8 @@ import {
   useYou,
 } from './movieMeta'
 import { ratersOf } from './raters'
+import { gaveScore, holdsBack } from './asSeen'
+import { wordsFor } from './rateWords'
 import { useSeenPicture } from '../../pictures/seen'
 import { useBigPicture } from '../../pictures/useBigPicture'
 import { MovieRate } from './MovieRate'
@@ -23,6 +25,7 @@ import { MoviePersonProfile } from './MoviePersonProfile'
 import { personInk } from '../personInk'
 import { kindOf, kindsPresent } from '../reviewKinds'
 import { circuitStore } from '../store'
+import { focusIsLoose } from '../../ui/dialogContract'
 import type { Movie, Person } from '../types'
 
 export function MovieDetail({
@@ -68,8 +71,25 @@ export function MovieDetail({
     const ratings = movies.find((m) => m.id === movie.id)?.ratings ?? {}
     void circuitStore.saveMovie({ ...movie, ratings, kind })
   }
+  const gave = raters.filter((p) => gaveScore(movie.ratings[p.id])).length
   const scores = raters.map((p) => movie.ratings[p.id]?.score).filter((s): s is number => s != null)
   const avg = scores.length ? scores.reduce((a, b) => a + b, 0) / scores.length : null
+
+  /* yours to give, so `gave` is how many other people have. One that has gone is nobody's to rate */
+  const me =
+    you && live && movie.ratings[you.id]?.score == null && raters.find((p) => p.id === you.id)
+  const toRate = !!me
+  const ownRate = useRef<HTMLButtonElement>(null)
+  const wasToRate = useRef(toRate)
+  /* ⚠️ THE BUTTON AT THE TOP GOES WHEN YOU HAVE RATED IT, AND THE FOCUS WITH IT, to the page behind the
+     dialog. Your own card's button is where it can be changed, so it goes there. Not while the rating is
+     being given: the focus is in that one until it shuts */
+  useEffect(() => {
+    if (editing) return
+    if (wasToRate.current && !toRate && focusIsLoose(document.activeElement, document.body, false))
+      ownRate.current?.focus()
+    wasToRate.current = toRate
+  }, [toRate, editing])
 
   // Sentiment distribution across all raters
   const sentDist = [0, 0, 0, 0, 0]
@@ -141,7 +161,7 @@ export function MovieDetail({
             </span>
           )}
           <span className="muted" style={{ fontSize: '0.78rem' }}>
-            {scores.length} of {raters.length} rated
+            {gave} of {raters.length} rated
           </span>
           {/**
            * ⚠️ THE CATEGORY WAS WRITE-ONCE, and that is why the board looked like it was only
@@ -180,6 +200,22 @@ export function MovieDetail({
             </label>
           )}
         </div>
+
+        {me && (
+          <div className="cz-rate-first">
+            <button type="button" className="btn" onClick={() => setEditing(me)}>
+              Rate it
+            </button>
+            <p className="muted">
+              {gave === 0
+                ? 'Nobody has rated it yet.'
+                : gave === 1
+                  ? '1 person has rated it.'
+                  : `${gave} people have rated it.`}
+              {holdsBack(movie) && ' Scores show once you’ve rated it.'}
+            </p>
+          </div>
+        )}
 
         {/* told when it is not on the board: the copy this opened with outlives a title that has gone */}
         {you && <MoveTitle movie={movie} gone={!live} me={you.id} />}
@@ -306,6 +342,9 @@ export function MovieDetail({
             const sentItem = rv?.sentiment != null ? SENTIMENT[rv.sentiment] : null
             const rewItem = rv?.rewatch != null ? REWATCH.find((x) => x.v === rv.rewatch) : null
             const recItem = rv?.rec ? REC.find((x) => x.v === rv.rec) : null
+            /* somebody with a note or a photo and no score has not rated it, and while that is not
+               shown to you either there is nothing else to say of them */
+            const unrated = !r || (!!me && p.id !== me.id && !gaveScore(r))
             // stack repeated reactions multiplicatively: 🔥🔥🔥 → 🔥×3 (counted here, sized in JSX)
             const vibeCounts = new Map<string, number>()
             for (const id of r?.icons ?? []) {
@@ -376,7 +415,9 @@ export function MovieDetail({
                           </span>
                         ))}
                         {recItem && <span title={recItem.l}>{recItem.e}</span>}
-                        {rewItem && <span title={rewItem.l}>{rewItem.e}</span>}
+                        {rewItem && (
+                          <span title={wordsFor(movie.kind).answers[rewItem.v]}>{rewItem.e}</span>
+                        )}
                       </span>
                     )}
                   </span>
@@ -412,6 +453,7 @@ export function MovieDetail({
                          somebody taps to write a review. A min-height cannot reflow anything —
                          the row is already taller than this — so it costs the look nothing. */
                       <button
+                        ref={you ? ownRate : undefined}
                         className="btn"
                         style={{ fontSize: '0.7rem', padding: '2px 8px', minHeight: 24 }}
                         onClick={() => setEditing(p)}
@@ -469,9 +511,9 @@ export function MovieDetail({
                  * asked for the URL.
                  */}
                 <RatingPhoto id={r?.picture} who={p.name} onPhoto={bigPicture.open} />
-                {!r && (
+                {(unrated || r?.scoreHidden) && (
                   <span className="muted" style={{ fontSize: '0.8rem' }}>
-                    Not rated yet
+                    {unrated ? 'Not rated yet' : 'Rated'}
                   </span>
                 )}
               </div>

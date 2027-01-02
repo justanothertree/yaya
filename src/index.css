@@ -5366,6 +5366,50 @@ select {
   }
 }
 
+/* "Rate it": your own cell on a title you have not rated (Movies.tsx), and the top of its dialog
+   (MovieDetail.tsx). ⚠️ ON THE BOARD THE WHOLE CELL IS PRESSED, so it is the cell that is as tall as a
+   thumb needs and the button in it is a button's size. Only these cells: a row you have rated is as
+   tall as it was. In px, because rem is fluid here and bottoms out at 13.6. */
+.cz-rate-it {
+  display: block;
+  margin: 0 auto;
+  min-height: 28px;
+  padding: 2px 10px;
+  font-size: 0.8rem;
+  white-space: nowrap;
+}
+.cz-rate-first {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.85rem;
+  margin: 0 0 1rem;
+}
+.cz-rate-first .btn {
+  min-height: 48px;
+  padding: 0.5rem 1.6rem;
+  font-size: 1.05rem;
+}
+.cz-rate-first p {
+  flex: 1 1 12rem;
+  margin: 0;
+  font-size: 0.85rem;
+  line-height: 1.45;
+}
+/* in place of a score you are not shown until you have given yours, and the line that says so */
+.cz-hidden-score {
+  font-size: 0.76rem;
+}
+.cz-scores-wait {
+  margin: 0.6rem 0;
+  font-size: 0.85rem;
+}
+@media (max-width: 640px), (pointer: coarse) {
+  .cz-rate-cell {
+    height: 44px;
+  }
+}
+
 /* ── a Snake challenge inside a chat message ────────────────────────────────
    The invite is a normal message with a room link in it, rendered as a card so the reader gets
    a button instead of a URL. Kept inside the bubble so it still reads as something a person

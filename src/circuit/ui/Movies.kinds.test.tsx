@@ -62,7 +62,8 @@ describe('TV shows on the board', () => {
     ])
     expect(filters()).toEqual(['All 3', '📺 TV shows 2', '⭐ T.V. 1'])
     fireEvent.click(screen.getByRole('button', { name: '📺 TV shows 2' }))
-    expect(titles()).toEqual(['📺Severance', '📺Andor'])
+    /* by title, as what you have not rated is */
+    expect(titles()).toEqual(['📺Andor', '📺Severance'])
     fireEvent.click(screen.getByRole('button', { name: '⭐ T.V. 1' }))
     expect(titles()).toEqual(['⭐The Wire'])
   })

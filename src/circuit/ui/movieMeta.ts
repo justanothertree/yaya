@@ -3,6 +3,7 @@ import { useMemo } from 'react'
 import { circuitStore, useCircuit } from '../store'
 import { peekPersistedUserId } from '../../finance/auth'
 import type { Movie } from '../types'
+import { asSeen } from './asSeen'
 import { isForYou, type You } from './raters'
 
 /**
@@ -26,6 +27,10 @@ import { isForYou, type You } from './raters'
  *
  * ⚠️ AND SIGNED IN, ONLY THE ONES FOR YOU (`isForYou`), here because every screen that lists titles or
  * counts them goes through here.
+ *
+ * ⚠️ WITH OTHER PEOPLE'S SCORES LEFT OUT OF A TITLE YOU HAVE NOT RATED (`asSeen`), for the same reason: a
+ * screen that has never heard of the rule keeps it. So these are to draw and to count, and never to save
+ * from. A save starts from the store's own row, as the change of category in MovieDetail does.
  */
 export function useMoviesWithRatings(): Movie[] {
   const state = useCircuit()
@@ -44,7 +49,7 @@ export function useMoviesWithRatings(): Movie[] {
       const mine = byMovie.get(m.id)
       return mine ? { ...m, ratings: { ...m.ratings, ...mine } } : m
     })
-    return me ? merged.filter((m) => isForYou(m, me)) : merged
+    return me ? merged.filter((m) => isForYou(m, me)).map((m) => asSeen(m, me)) : merged
   }, [state.movies, state.ratings, me])
 }
 

@@ -5,6 +5,7 @@ import { useCircuit } from '../store'
 import { Modal } from './Modal'
 import { scoreColor, useMoviesWithRatings, useYou } from './movieMeta'
 import { ratersOver } from './raters'
+import { gaveScore } from './asSeen'
 import { personInk } from '../personInk'
 
 const mean = (a: number[]) => (a.length ? a.reduce((x, y) => x + y, 0) / a.length : 0)
@@ -73,10 +74,13 @@ export function MoviePersonProfile({
       .map((m) => ({ title: m.title, score: m.ratings[personId]?.score }))
       .filter((r): r is { title: string; score: number } => r.score != null)
     const scores = rated.map((r) => r.score)
-    const n = scores.length
-    const avg = n ? mean(scores) : null
-    const hi = n ? Math.max(...scores) : null
-    const lo = n ? Math.min(...scores) : null
+    /* ⚠️ HOW MANY THEY HAVE RATED, AND THEN THE NUMBERS OF THE ONES YOU ARE SHOWN. Counted from those, as
+       one number did for both, somebody with a hundred ratings had "No ratings yet" */
+    const n = movies.filter((m) => gaveScore(m.ratings[personId])).length
+    const shown = scores.length
+    const avg = shown ? mean(scores) : null
+    const hi = shown ? Math.max(...scores) : null
+    const lo = shown ? Math.min(...scores) : null
 
     // generosity: how much above/below the rest of the room on shared movies
     let gsum = 0,
@@ -118,10 +122,10 @@ export function MoviePersonProfile({
       .sort((a, b) => a.avgDiff - b.avgDiff)
 
     const top = [...rated].sort((a, b) => b.score - a.score).slice(0, 8)
-    return { n, avg, hi, lo, generosity, buckets, matches, top }
+    return { n, shown, avg, hi, lo, generosity, buckets, matches, top }
   }, [movies, personId, peers])
 
-  const { n, avg, hi, lo, generosity, buckets, matches, top } = stats
+  const { n, shown, avg, hi, lo, generosity, buckets, matches, top } = stats
   const twin = matches[0]
   const opp = matches.length > 1 ? matches[matches.length - 1] : null
   const bmax = Math.max(1, ...buckets)
@@ -132,6 +136,13 @@ export function MoviePersonProfile({
     <Modal title={<span style={{ color: personInk(color) }}>{personName}</span>} onClose={onClose}>
       {n === 0 ? (
         <p className="muted">No ratings yet.</p>
+      ) : shown === 0 ? (
+        <>
+          <div style={{ display: 'flex' }}>
+            <Tile label="Rated" value={String(n)} color={personInk(color)} />
+          </div>
+          <p className="muted cz-scores-wait">Scores show once you’ve rated the same titles.</p>
+        </>
       ) : (
         <>
           <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap' }}>
@@ -147,6 +158,9 @@ export function MoviePersonProfile({
               />
             )}
           </div>
+          {shown < n && (
+            <p className="muted cz-scores-wait">Scores here are only from titles you’ve rated.</p>
+          )}
 
           {/* histogram */}
           <div
