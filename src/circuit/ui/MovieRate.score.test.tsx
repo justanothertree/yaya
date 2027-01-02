@@ -308,6 +308,14 @@ it('the box says what it is out of, to whoever can see it: its name says it to t
   expect([of.textContent, of.getAttribute('aria-hidden')]).toEqual(['/ 100', 'true'])
 })
 
+/* ⚠️ the box, "/ 100", "really good" and a longer button are two lines on a phone, where "good" is one: the
+   rest of the sheet went down and up again under a finger on the slider */
+it('clearing it is one short word beside them, and its name says what', () => {
+  open()
+  tap(8)
+  expect(screen.getByRole('button', { name: 'Clear score' }).textContent).toBe('Clear')
+})
+
 describe('where it ranks', () => {
   const other = (id: string, score: number): Movie => ({
     id,

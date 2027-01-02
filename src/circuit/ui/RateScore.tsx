@@ -133,13 +133,16 @@ export function RateScore({
           <button
             type="button"
             className="btn btn-ghost rate-clear"
+            /* ⚠️ one short word on it: with two, "really good" put it on a second line on a phone, and
+               the sheet moved under the finger on the slider */
+            aria-label="Clear score"
             onClick={() => {
               onScore(null)
               /* this button is about to go, and would take the focus with it */
               focusTap(MIDDLE / 10)
             }}
           >
-            Clear score
+            Clear
           </button>
         )}
       </div>
