@@ -7700,28 +7700,81 @@ needs the SQL applied — then a stranger should be shown 83 films.
 
 ## 113. Ratings for new members (1 Jan 2027)
 
-On `feat/ratings-for-new-members`. A member in no circuit can add a title and rate it. That title is
-in no circuit either, and is meant for them alone.
+On `feat/ratings-for-new-members`. A member in no circuit can add a title and rate it. Nothing is made for
+them: no circuit, no fitness board, no chat room. The title is in no circuit, and the site shows it to
+them alone ("Just me").
 
-### 113a. The database sends an admin the titles members keep to themselves: your call
+**Who a title lists.** In a circuit: that circuit's people, you, and anybody else who rated it. In no
+circuit: you, and anybody who rated it. "X of Y rated", the columns and the stats use the same list, so a
+stranger whose board is public is in none of them. Nobody's visibility changed.
 
-The rule on who may read a title (`circuit_movies_select`) ends with "or is an admin". So your
-account is sent every title, including one a member keeps in no circuit. The rule on ratings has no
-such ending: you are sent the title's name and not what they said about it, and the server refuses
-you a rating of it. Your board listed it all the same, with a Rate button that failed.
+**Feed is confirmed, not widened.** What decides whether anybody else sees a new member's rating:
 
-**Default taken:** Ratings does not list a title in no circuit that somebody else added, unless you
-have rated it. Nothing leaves your board today, because there is no such title yet (read 1 Jan 2027).
-This is only what the page draws. The name still reaches your browser.
+- **An age, or being opted in.** Until you record an adult, or a member is opted in, Feed shows them to
+  nobody but themselves. A minor stays out until they are opted in. No screen sets the opt-in yet.
+- **Their own Activity setting, which starts at "Only me".** So recording an adult shows no rating to
+  anybody by itself. The member has to share their Activity too.
+- **Where the title is.** A title in a circuit shows its ratings to that circuit. A "Just me" title shows
+  them to whoever added it. Somebody who has rated a title keeps seeing it after they leave.
 
-Since 30 Oct the site's rule has been "Only me means no one else, owner included". To make the
-database hold it here too, "or is an admin" has to come out of that one rule. That needs your yes,
-and **nothing has been drafted or applied.** Until then "only you can see it" is true of the site's
-pages and not of the database. So a page telling a member that a title is private should say it is
-in no circuit, and not that nobody else could ever see it.
+So a friend who is not in the circuit does not see its ratings, in Feed or on the member's page. Being
+the admin does not change that. It stays so unless you decide otherwise.
 
-Two more that come from the same ending, read in the rules and not tried:
+The notice in Admin now says: "Until you set one, nobody else sees their posts in Feed, ratings included.
+New accounts start this way on purpose." After you record an adult it no longer says their posts are in
+Feed now, because for a new account that was not so.
 
-- **A title in a circuit you are not in** is sent to you and is on your board, with a Rate button the
-  server refuses. Left as it is, because hiding those could take titles off the board you use today.
-- **A pool somebody keeps to themselves** is sent to you by the same ending in `pools_select`.
+**The draft: a title moves once.** The app is getting "Move to circuit" for a "Just me" title. The
+database is looser than the app. Today it lets whoever added a title put it, with its ratings, into a
+circuit they are not in. It lets anybody in two circuits carry one circuit's titles into the other. And a
+page loaded before a move puts the title back with its next edit.
+
+The draft adds one rule to one function: a title goes out of "Just me", when the person who added it asks,
+into a circuit they are in. Anything else keeps the circuit it has. It touches no row and nobody's access.
+It is `docs/2027-01-01-a-title-moves-once.DRAFT.sql`, with its way back beside it. It refuses to run if
+production's function is not the one it was written from, and refuses a second run. **The app works
+without it, and it waits for your yes.**
+
+Defaults taken, each easy to change:
+
+- **113a. Friends outside a circuit do not see its ratings.** The other choice would show one circuit's
+  ratings to people who were never in it.
+- **113b. A new account's Activity still starts at "Only me"**, and the age rules are as they were. The
+  other choice is to start it at Friends, which would show ratings and workouts as soon as an age is
+  recorded.
+- **113c. The SQL stays a draft** until you say yes. Until then only the app holds the rule.
+- **113d. A move that is not allowed is put back without a word, and the rest of that edit is saved.** The
+  other choice is to refuse it with an error, which would lose edits from pages loaded before the change:
+  they send the old circuit every time.
+- **113e. Never between circuits, and never back to "Just me".** A second move would show one circuit's
+  ratings to another.
+- **113f. You have no extra say over a move as the admin**, because moving a title shows people's ratings
+  to other people. The SQL editor still moves anything.
+- **113g. A title that does not say who added it cannot be moved by anybody signed in.** That is 178 of
+  the 195, all from before the database kept it. None of them is in "Just me".
+- **113h. Your board leaves out the "Just me" titles of other people.** The rule on who may read a title
+  ends with "or is an admin", so your account is sent every title, with its name and without its rating.
+  The board listed them, with a Rate button the server refuses. Now it lists one only if you added it or
+  rated it. **This is only what the page draws: the name still reaches your browser.** Since 30 Oct the
+  site's rule has been "Only me means no one else, owner included". To hold it here, "or is an admin" has
+  to come out of that one rule, which needs your yes. **Nothing has been drafted or applied.** Until then
+  the site says such a title is in no circuit, and does not promise that nobody could ever see it.
+- **113i. Somebody who rated a title and whose name you cannot see is listed as "A member"**, in grey. Their
+  score was in the average before, with nobody beside it.
+
+**Seen on the way, and not changed:**
+
+- **Feed never tells a member that nobody else sees their posts yet**, for want of an age or because
+  Activity is at "Only me". Worth a line on that page, if you want one.
+- **You can add a new title straight into any circuit**, by the same kind of rule. A title in a circuit you
+  are not in is on your board too, with a Rate button the server refuses. Left alone, because hiding those
+  could take titles off the board you use today.
+- **A pool somebody keeps to themselves** is sent to you by the same ending.
+- **Deleting an account leaves its titles naming an account that is gone.** The database means to empty
+  that, and the function above puts it back. Nobody gains anything by it, but restoring a backup could
+  stop on it. It wants a draft of its own.
+
+**Checked here:** both tests, the draft, its way back and sixteen wrong versions of it, and ten faults
+planted in the functions Feed uses, each of which the tests caught. That was a stand-in for the database on
+one machine. The notice fits at phone width, with invented names. **Not checked here:** the same steps on
+Supabase's own database, which db guards runs once this is pushed, and the notice in the real Admin.

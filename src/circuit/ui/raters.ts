@@ -111,8 +111,8 @@ function withYou(others: Person[], people: Person[], you: You): Person[] {
  * rated one.
  *
  * ⚠️ NOT EVERYBODY YOU CAN SEE. That was the list, and it is who has a fitness board open to you: all
- * members' boards, and the ones open to anybody. So a title in no circuit, which only you can see,
- * was offered to people you have nothing to do with, "0 of 9 rated", and the stats averaged them in.
+ * members' boards, and the ones open to anybody. So a title in no circuit was offered to people you
+ * have nothing to do with, "0 of 9 rated", and the stats averaged them in.
  *
  * ⚠️ AND A RATING IS LISTED WITH NO NAME TO PUT TO IT. Its person row can be out of your sight, or
  * never have been made. Dropped, as it was, its score still counted in the board's average, beside

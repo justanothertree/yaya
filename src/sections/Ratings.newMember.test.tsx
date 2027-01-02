@@ -397,7 +397,7 @@ describe('a member with a place on a board already', () => {
 /**
  * ⚠️ EVERYBODY WHOSE FITNESS BOARD YOU CAN SEE WAS SOMEBODY WHO RATES. A board can be open to all
  * members or to anybody, so its person row is on your device, and with no circuit to go by every one
- * of them was listed: under a title only you can see, and through the stats of the whole board.
+ * of them was listed: under a title in no circuit, and through the stats of the whole board.
  */
 describe('people you share no circuit with', () => {
   const STRANGERS = /Pat|Mo\b/
