@@ -317,3 +317,63 @@ order by c.relname;
 On 2026-10-16 that returns three rows: `invites` (authenticated only, recorded as deliberate in
 `docs/2026-09-15-public-activity-and-unused-grants.sql`), and `profile_rooms` and
 `profile_room_invites`, both of which still hold `anon` TRUNCATE. Named rather than changed.
+
+## The same two questions, with MAINTAIN in the answer
+
+`information_schema.role_table_grants`, which the counts above go through, lists seven privileges
+and leaves out MAINTAIN, the eighth, which Postgres 17 added. A table that holds only that reads as
+zero grants there. `aclexplode` reads the grants themselves. Both of these are read-only.
+
+**The defaults stored for a new table, sequence or function**, whoever creates it. Look first for a
+`(database-wide)` row: a revoke in one schema cannot take that back.
+
+⚠️ **No function row does not mean a new function starts closed.** Postgres gives PUBLIC, and so
+`anon`, EXECUTE on every new function in every schema. That is built in, not stored in this table, so
+it is not in the answer. Only `(database-wide)` function rows that leave PUBLIC out take it away. Ask
+the function itself, with the `has_function_privilege` queries above. They ask about `public`, so
+change the schema for `finance`.
+
+```sql
+select pg_get_userbyid(d.defaclrole) as created_by,
+       coalesce(n.nspname, '(database-wide)') as schema,
+       d.defaclobjtype as kind,   -- r tables and views, S sequences, f functions
+                                  -- (PUBLIC's EXECUTE on every new function is not a row here)
+       case when x.grantee = 0 then 'PUBLIC' else pg_get_userbyid(x.grantee)::text end as who,
+       string_agg(x.privilege_type, ',' order by x.privilege_type) as privileges
+from pg_default_acl d
+left join pg_namespace n on n.oid = d.defaclnamespace
+cross join lateral aclexplode(d.defaclacl) x
+where d.defaclnamespace = 0 or n.nspname in ('public','finance')
+group by 1, 2, 3, 4
+order by 2, 1, 3, 4;
+```
+
+On 2027-01-01 a table `postgres` creates in `public` starts with SELECT, INSERT, UPDATE, DELETE and
+MAINTAIN for both `anon` and `authenticated`, and a sequence with all three of its privileges for
+both. So the `arwdDxtm` above is the older answer for `postgres`: TRUNCATE, TRIGGER and REFERENCES
+came out on 27 Oct 2026.
+
+**What is still granted on a table no policy opens.** RLS on, zero policies, and a client role
+holding something anyway. It takes in `finance`, which the query above this section does not.
+
+```sql
+select n.nspname as schema, c.relname,
+       case when x.grantee = 0 then 'PUBLIC' else pg_get_userbyid(x.grantee)::text end as who,
+       string_agg(x.privilege_type, ',' order by x.privilege_type) as privileges
+from pg_class c
+join pg_namespace n on n.oid = c.relnamespace
+cross join lateral aclexplode(c.relacl) x
+where n.nspname in ('public','finance') and c.relkind in ('r','p') and c.relrowsecurity
+  and not exists (select 1 from pg_policy p where p.polrelid = c.oid)
+  and (x.grantee = 0 or pg_get_userbyid(x.grantee) in ('anon','authenticated'))
+group by 1, 2, 3
+order by 1, 2, 3;
+```
+
+On 2027-01-01 that is six tables: `invites`, `profile_rooms` and `profile_room_invites` in `public`,
+and `cost_basis_overrides`, `price_history` and `symbol_designations` in `finance`. Named rather
+than changed.
+
+**Before the database:** `scripts/new-tables-name-their-grants.test.mjs` reads the files. It fails
+`npm run test` on a migration or a draft that creates a table or view in either schema and never
+revokes the default, or leaves a table's row security off (OPEN-DECISIONS §111).

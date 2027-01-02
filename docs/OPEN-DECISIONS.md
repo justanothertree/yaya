@@ -7695,3 +7695,63 @@ Defaults taken, each easy to change:
 `#profile?u=evan` and `#profile?demo=1`. Production still answers 105 beside "movies rated" on
 both, which is today's every-kind count. **Not checked:** those cards after this draft, which
 needs the SQL applied — then a stranger should be shown 83 films.
+
+---
+
+## 111. A file that creates a table has to say who may use it: a check in the test run (1 Jan 2027)
+
+**What was missing.** A table or view created in `public` starts out granted to visitors and members:
+read, write and delete. In `finance`, members may read and write. Nobody writes that down, so each
+migration has to take it away, and a file that forgets looks just like one that meant it. All 26
+tables in the migration files remembered. CI's SQL tests read the grants on some of them, each by
+name. Nothing asked about a new one.
+
+**What this does.** `scripts/new-tables-name-their-grants.test.mjs` runs with `npm run test`, so
+before each push and in CI, and needs no database. It reads every migration, and the SQL in `docs/`
+from 15 Sep 2026 on. When a file creates a table or view in `public` or `finance`, the same file must
+then `revoke all` on it from `anon` and `authenticated`, and if it is a table, turn row security on
+and leave it on. A line before the create does not count: it was about the table being replaced. A
+`grant` beside that is then a choice somebody wrote. The rule is `scripts/table-grants.mjs`. The site
+and the database do not change.
+
+**How it fits with pull request #651 (§109).** Either can land first, and neither needs the other.
+That one changes what a new table starts with, and waits for your yes to its SQL. This one reads what
+a file says, and there is nothing to apply. With both in, the revoke is still asked for: Supabase's
+own role keeps its own default, and undoing §109 would bring the old one back. §109d says CI would
+still catch a forgotten revoke, because it replays migrations under the old open defaults. That is
+true only of the tables its SQL tests name. This is what asks about the rest.
+
+**What it found.** Every migration passes, and so does the one draft still waiting that creates a
+table. Four files from 2 to 5 Sep 2026 do not, and rightly. The 4 Nov dump still shows what they
+left: `anon` may read and write `circuit_ratings`, `pools`, `pool_people` and `pool_votes` as far as
+grants go, and only row security keeps visitors out. Nothing is open. Closing those is a separate
+draft.
+
+Defaults taken, each easy to change:
+
+- **111a. `docs/` is asked from 15 Sep 2026**, the day the pattern was written down. The four files
+  above ran before it, and editing them now would change nothing. A file with no date in its path is
+  not asked, so every `.DRAFT.sql` must carry one, and one dated before that day is refused.
+- **111b. `public` need not be in the revoke, and `anon` must be, in `finance` too.** Postgres gives
+  `public` nothing on a new table. The message suggests the line with it, as the migrations write it.
+  `anon` gets nothing by default in `finance` either, but it is asked for on purpose: one line is
+  then right in both schemas, and stays right if that default ever widens.
+- **111c. New sequences are not asked about.** They start open to both roles too, and a counter column
+  makes one. §109b leaves them alone as well.
+- **111d. A `revoke all` and no grant passes**, and means nobody. The other choice is to ask for a
+  sentence saying so.
+- **111e. Every view is asked, `create or replace` included.** A view that was already there keeps its
+  grants when it is replaced, but the file cannot show that it was there, and a new one starts open.
+  So a file that replaces a view writes the revoke and its grants again. No migration has made a
+  view yet.
+
+**What it cannot see.** A table made by `execute '…'`, by `select … into`, or moved in from another
+schema. Nor a revoke made by `execute`, or row security turned on by it: a file that does it that way
+is refused until it has the plain line as well. `docs/rpc-inventory.md` asks the database itself: its
+Rule 4 finds a table with row security off, and two new queries say what a new table starts with, and
+which tables with row security on and no policy at all still hold a grant. The four tables above are
+not in that last answer, because they have policies, only none for visitors. None of the three lists
+a view.
+
+The two new queries were run on production exactly as written there, on 1 Jan 2027. They only read,
+and the answers are beside them.
