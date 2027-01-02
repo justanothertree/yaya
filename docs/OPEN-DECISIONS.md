@@ -7866,14 +7866,16 @@ Put right after the reviews of the whole branch:
   with it. ✕ still removes it, and says what goes. The other choice is to ask the same question on Undo.
 - **113an. Save in the rating dialog waits until the board has been fetched**, with "Getting the latest
   ratings…". It opens on the copy this device kept, and Save wrote that over a newer rating of yours from
-  your phone. If yours had changed, the dialog fills in again. The other choice is to ask which to keep.
+  your phone. If yours had changed, the dialog takes the new one and keeps each part you have filled in
+  since you opened it, and says so. After 15 seconds of waiting it offers Retry. The other choice is to
+  ask which to keep.
 - **113ao. With every circuit in view, "Just me" is beside the date of a title you kept to yourself.** The
   other choice is the circuit's name beside every title, which is a line more on a phone.
 - **113ap. In a circuit you are not in, a title you are sent as the admin says its ratings cannot be seen
   from here**, and has no "Rate it", which the database refuses. ✕ is still there, since you may remove
   it. The other choice is to leave such titles off your board.
 - **113aq. "Most prolific" needs two people who have rated something**, and the list of averages has only
-  people who have given a score.
+  people who have given a score. "Most divisive" and "Strongest consensus" need two titles to tell apart.
 
 **Left for later:** a "want to watch" or "watching" state, and looking up posters. The pool already is
 "want to watch". "Watching" needs a new column in the database, and posters need an outside service and a
@@ -7890,6 +7892,9 @@ key.
 - **Somebody who has left a circuit still has ✕ on a title they rated there.** The database refuses it, and
   the app now says why instead of taking it off the screen. It cannot tell them from you, who may.
 - **A pool somebody keeps to themselves** is sent to you by the same ending.
+- **The copy of the board a device keeps can outlast signing out**, if neither Ratings nor the Circuit was
+  opened on that visit. It is never shown to the next person now, and it goes when they open either one.
+  Until then it is still stored on the device.
 - **Deleting an account leaves its titles naming an account that is gone.** The database means to empty
   that, and the function above puts it back. Nobody gains anything by it, but restoring a backup could
   stop on it. It wants a draft of its own.

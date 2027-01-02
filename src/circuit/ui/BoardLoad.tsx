@@ -16,14 +16,17 @@ import { CouldNotLoad } from '../../ui/CouldNotLoad'
  */
 export function BoardLoad({
   what = 'the board',
+  late = false,
   children,
 }: {
   what?: string
+  /** it has neither come nor failed, for longer than this surface will wait */
+  late?: boolean
   children?: ReactNode
 }) {
   const state = useCircuit()
   const [retrying, setRetrying] = useState(false)
-  if (!state.loadFailed?.length) return <>{children}</>
+  if (!state.loadFailed?.length && !late) return <>{children}</>
   const notice = (
     <CouldNotLoad
       what={what}

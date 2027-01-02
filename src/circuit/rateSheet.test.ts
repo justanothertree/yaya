@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest'
-import { afterLoad, extrasIn, mayRateSave, whatSaveDoes, type RateFields } from './rateSheet'
+import {
+  afterLoad,
+  extrasIn,
+  fieldsOf,
+  mayRateSave,
+  whatSaveDoes,
+  withSaved,
+  type RateFields,
+} from './rateSheet'
 
 /**
  * The rating sheet over a board that did not load.
@@ -78,6 +86,74 @@ const ONE_EACH: [string, Partial<RateFields>][] = [
   ['a note', { note: 'x' }],
   ['a photo', { picture: 'pic-1' }],
 ]
+
+describe('a form, and a saved rating that turns out to have changed under it', () => {
+  /* what another device saved meanwhile: every part of it something else */
+  const SINCE: RateFields = {
+    score: 64,
+    icons: ['zzz'],
+    sentiment: 3,
+    rewatch: 2,
+    rec: 'y',
+    tips: ['fx'],
+    tags: ['slow'],
+    note: 'on second thoughts',
+    picture: 'pic-2',
+  }
+  const parts = Object.keys(ALL) as (keyof RateFields)[]
+
+  it('takes all of it when nothing was touched here', () => {
+    expect(withSaved(ALL, ALL, SINCE)).toEqual(SINCE)
+    expect(withSaved(NONE, NONE, SINCE)).toEqual(SINCE)
+    expect(withSaved(ALL, ALL, NONE)).toEqual(NONE)
+  })
+
+  it('and takes none of it where it had not changed', () => {
+    expect(withSaved(ALL, SINCE, ALL)).toEqual(SINCE)
+    expect(withSaved(ALL, NONE, ALL)).toEqual(NONE)
+    expect(withSaved(NONE, ALL, NONE)).toEqual(ALL)
+  })
+
+  /* the score given here over the one from before, with the note written on the phone */
+  it('keeps each part that was filled in here, on its own, with the rest as it was saved', () => {
+    for (const one of parts) {
+      const mine = { ...NONE, [one]: ALL[one] }
+      const both = one === 'tips' || one === 'tags'
+      const kept = both ? [...(SINCE[one] as string[]), ...(ALL[one] as string[])] : ALL[one]
+      expect(withSaved(NONE, mine, SINCE), one).toEqual({ ...SINCE, [one]: kept })
+    }
+  })
+
+  /* ⚠️ what was taken off here was the old one, and nobody here has seen the new */
+  it('takes nothing off that this form never showed', () => {
+    for (const one of parts) {
+      const cleared = { ...ALL, [one]: NONE[one] }
+      expect(withSaved(ALL, cleared, SINCE)[one], one).toEqual(SINCE[one])
+    }
+  })
+
+  it('takes tags and tips one at a time', () => {
+    const was = { ...NONE, tags: ['a', 'b'] }
+    const now = { ...NONE, tags: ['b', 'mine'] }
+    expect(withSaved(was, now, { ...NONE, tags: ['a', 'b', 'theirs'] }).tags).toEqual([
+      'b',
+      'theirs',
+      'mine',
+    ])
+  })
+})
+
+describe('the fields of a rating', () => {
+  it('are every part of it', () => {
+    const { score, icons, picture, ...review } = ALL
+    expect(fieldsOf({ score, icons, picture, review })).toEqual(ALL)
+  })
+
+  it('and are all empty for one that is not there, or has nothing in it', () => {
+    expect(fieldsOf(undefined)).toEqual(NONE)
+    expect(fieldsOf({ score: null, review: null })).toEqual(NONE)
+  })
+})
 
 describe('how many extras a rating has', () => {
   it('counts each thing once, and a stacked vibe is one thing', () => {

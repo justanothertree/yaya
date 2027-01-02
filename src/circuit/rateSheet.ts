@@ -1,3 +1,5 @@
+import type { MovieRating } from './types'
+
 /**
  * When the rating sheet may save, and when its form has to be filled again.
  *
@@ -14,8 +16,8 @@
  *
  * So the form remembers what it was filled from, and cannot save until a board has loaded. If the rating
  * is the same there, the form is as good as if it had been filled from that, and keeps what was typed.
- * If not it is filled again. One filled from a loaded board is never refilled, so nothing the person
- * typed is replaced.
+ * If not it is filled again, all but what the person has given in it meanwhile: see `withSaved`. One
+ * filled from a loaded board is never refilled.
  */
 export type RateSeed = {
   /** the form's fields came from a board that had loaded, or that says the same of this rating */
@@ -52,6 +54,51 @@ export type RateFields = {
   tags: string[]
   note: string
   picture: string | null
+}
+
+/** A rating as the form holds it. */
+export const fieldsOf = (r: MovieRating | undefined): RateFields => ({
+  score: r?.score ?? null,
+  icons: r?.icons ?? [],
+  sentiment: r?.review?.sentiment ?? null,
+  rewatch: r?.review?.rewatch ?? null,
+  rec: r?.review?.rec ?? null,
+  tips: r?.review?.tips ?? [],
+  tags: r?.review?.tags ?? [],
+  note: r?.review?.note ?? '',
+  picture: r?.picture ?? null,
+})
+
+/**
+ * The form once `saved` has turned out to be there, under one filled from `was` that now reads `now`.
+ *
+ * Each part as it was saved, unless this form gave it something else. ⚠️ TAKEN OFF IS NOT SOMETHING
+ * ELSE, WHERE WHAT WAS SAVED HAD CHANGED. What was taken off was the old one, and nobody at this form has
+ * seen the new: a note written on a phone is not wiped by clearing the one from last week.
+ */
+export function withSaved(was: RateFields, now: RateFields, saved: RateFields): RateFields {
+  const part = <T>(w: T, n: T, s: T): T => {
+    const same = (a: T, b: T) => JSON.stringify(a) === JSON.stringify(b)
+    if (same(n, w)) return s
+    if (same(s, w)) return n
+    return n == null || (n as { length?: number }).length === 0 ? s : n
+  }
+  /* each of these is a list of separate answers */
+  const each = (w: string[], n: string[], s: string[]) => [
+    ...s.filter((x) => n.includes(x) || !w.includes(x)),
+    ...n.filter((x) => !s.includes(x) && !w.includes(x)),
+  ]
+  return {
+    score: part(was.score, now.score, saved.score),
+    icons: part(was.icons, now.icons, saved.icons),
+    sentiment: part(was.sentiment, now.sentiment, saved.sentiment),
+    rewatch: part(was.rewatch, now.rewatch, saved.rewatch),
+    rec: part(was.rec, now.rec, saved.rec),
+    tips: each(was.tips, now.tips, saved.tips),
+    tags: each(was.tags, now.tags, saved.tags),
+    note: part(was.note, now.note, saved.note),
+    picture: part(was.picture, now.picture, saved.picture),
+  }
 }
 
 /**

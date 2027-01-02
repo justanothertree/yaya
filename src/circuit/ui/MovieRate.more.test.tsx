@@ -49,6 +49,7 @@ const write = vi.hoisted(() => ({
   save: vi.fn(async () => true),
   del: vi.fn(async () => {}),
   hung: vi.fn(),
+  refresh: vi.fn(async () => {}),
   picture: vi.fn(async (): Promise<{ why: string } | null> => null),
 }))
 vi.mock('../store', () => ({
@@ -58,6 +59,7 @@ vi.mock('../store', () => ({
     saveRating: write.save,
     deleteRating: write.del,
     pictureHung: write.hung,
+    refresh: write.refresh,
   },
 }))
 vi.mock('../../finance/auth', () => ({ peekPersistedUserId: () => ME }))
@@ -85,7 +87,8 @@ let hush: () => void
 beforeEach(() => {
   state = board()
   toasts.length = 0
-  for (const f of [write.save, write.del, write.picture, write.hung, closed]) f.mockClear()
+  for (const f of [write.save, write.del, write.picture, write.hung, write.refresh, closed])
+    f.mockClear()
   write.picture.mockImplementation(async () => null)
   hush = subscribeToast((m) => toasts.push(m))
   vi.stubGlobal(
@@ -432,6 +435,10 @@ describe('a board that did not load', () => {
 describe('a board that is on its way', () => {
   const kept = (movies: Movie[]): CircuitState => ({ ...board(movies), kept: true })
   const button = () => screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement
+  const land = (ui: ReturnType<typeof render>, rating?: MovieRating) => {
+    state = board([title(rating)])
+    ui.rerender(sheet(title(rating)))
+  }
 
   it('holds Save and says what for, and then keeps what was typed', async () => {
     state = kept([title(FULL)])
@@ -449,21 +456,96 @@ describe('a board that is on its way', () => {
     expect(write.picture).not.toHaveBeenCalled()
   })
 
-  it('and is filled in from it when it says something else, whatever was typed', async () => {
+  it('and is filled in from it when it says something else, and nothing was touched', async () => {
     for (const was of [undefined, { score: 50 }]) {
       state = kept([title(was)])
       const ui = open(was)
-      fireEvent.click(screen.getByRole('radio', { name: '3 out of 10' }))
-      state = board([title(FULL)])
-      ui.rerender(sheet(title(FULL)))
-      expect(says()).toBe('Filled in again from what is saved.')
+      land(ui, FULL)
+      expect([button().disabled, says()]).toEqual([false, 'Filled in again from what is saved.'])
       await save()
       expect(write.save).toHaveBeenCalledWith(
         expect.objectContaining({ score: 82, icons: FULL.icons, review: FULL.review }),
       )
+      expect(write.picture).not.toHaveBeenCalled()
       cleanup()
       write.save.mockClear()
     }
+  })
+
+  it('and keeps the parts you had filled in, over the rest of it', async () => {
+    for (const was of [undefined, { score: 50 }]) {
+      state = kept([title(was)])
+      const ui = open(was)
+      fireEvent.click(screen.getByRole('radio', { name: '3 out of 10' }))
+      land(ui, FULL)
+      expect(says()).toBe('Your saved rating had changed. What you filled in here is kept.')
+      expect(more().textContent).toContain('Add more · 11 added')
+      await save()
+      expect(write.save).toHaveBeenCalledWith(
+        expect.objectContaining({ score: 30, icons: FULL.icons, review: FULL.review }),
+      )
+      expect(write.picture).not.toHaveBeenCalled()
+      cleanup()
+      write.save.mockClear()
+    }
+  })
+
+  /* ⚠️ THE WHOLE DIALOG WAS BUILT AGAIN. The focus went to ✕ in the middle of a word, and the next
+     space pressed it: no dialog, no note, and nothing said (review, 2 Jan 2027) */
+  it('with the words being typed, the focus and the dialog left as they are', async () => {
+    const before = document.body.appendChild(document.createElement('button'))
+    before.focus()
+    state = kept([title({ score: 50 })])
+    const ui = open({ score: 50 })
+    unfold()
+    const take = screen.getByRole('textbox', { name: 'Hot take' }) as HTMLTextAreaElement
+    take.focus()
+    fireEvent.change(take, { target: { value: 'great film b' } })
+    land(ui, FULL)
+    expect(take.isConnected).toBe(true)
+    expect(document.activeElement).toBe(take)
+    expect(take.value).toBe('great film b')
+    /* and the tags it was saved with are there to be taken off */
+    expect(chip('Tags', /^left the lights on$/, true)).toBeTruthy()
+    fireEvent.keyDown(take, { key: 'Escape' })
+    expect(closed).toHaveBeenCalledTimes(1)
+    ui.unmount()
+    expect(document.activeElement).toBe(before)
+    before.remove()
+  })
+
+  it('and a photo taken off there is not put back by a Save here', async () => {
+    state = kept([title(FULL)])
+    const ui = open(FULL)
+    land(ui, { ...FULL, picture: null })
+    await save()
+    expect(write.picture).not.toHaveBeenCalled()
+    expect(write.save).toHaveBeenCalledTimes(1)
+  })
+
+  /* a stalled line answers nothing for minutes, and Cancel, which loses the score, was the only way out */
+  it('says so when it is a long time coming, with a way to ask again', async () => {
+    vi.useFakeTimers()
+    state = kept([title()])
+    const ui = open()
+    fireEvent.click(screen.getByRole('radio', { name: '3 out of 10' }))
+    const wait = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)))
+    await wait(14_000)
+    expect(screen.queryByRole('alert')).toBeNull()
+    await wait(1_500)
+    expect(screen.getByRole('alert').textContent).toBe('Couldn’t load the ratings. Retry')
+    expect(says()).not.toContain('Getting')
+    expect(button().disabled).toBe(true)
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    expect(write.refresh).toHaveBeenCalledTimes(1)
+    land(ui)
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(button().disabled).toBe(false)
+    expect((screen.getByRole('spinbutton') as HTMLInputElement).value).toBe('30')
+    /* and the next one has its own while to come */
+    state = kept([title()])
+    ui.rerender(sheet(title()))
+    expect([screen.queryByRole('alert'), says()]).toEqual([null, 'Getting the latest ratings…'])
   })
 
   /* a write that failed fetches the board again, and what is drawn meanwhile is the kept one */
@@ -598,6 +680,27 @@ describe('a photo', () => {
     expect(more().textContent).toContain('1 added')
     await save()
     expect(write.picture).toHaveBeenCalledWith('dune', 'pic-9')
+  })
+
+  /* ⚠️ the control it is in goes when there is a photo to show, and would have taken it along */
+  it('on its way, or chosen, is not lost to the photo that turns out to be saved already', async () => {
+    for (const go of [choose, send]) {
+      state = { ...board([title({ score: 50 })]), kept: true }
+      const ui = open({ score: 50 })
+      await go()
+      state = board([title(FULL)])
+      ui.rerender(sheet(title(FULL)))
+      expect(says()).toContain(
+        go === send ? 'Your photo is going up.' : 'Your photo is not added yet.',
+      )
+      expect(screen.getByRole('button', { name: 'Keep it' })).toBeTruthy()
+      if (go === send) await answer({ id: 'pic-9' })
+      /* chosen and never kept: the one that was saved stays */
+      await save()
+      expect(write.picture.mock.calls).toEqual(go === send ? [['dune', 'pic-9']] : [])
+      cleanup()
+      write.picture.mockClear()
+    }
   })
 
   it('holds Save until it has landed, and then saves the form as it is by then', async () => {

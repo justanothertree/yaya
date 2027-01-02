@@ -57,15 +57,20 @@ const TABLES = [
 // Last cloud snapshot, cached locally so a returning member's board paints instantly on
 // mount instead of sitting empty (or flashing the demo) while the network load runs.
 // The fresh board follows moments later through the same channel realtime updates use.
+//
+// ⚠️ IT SAYS WHOSE IT IS, AND IS NOBODY ELSE'S. Signing out wipes it only on a page where the Circuit or
+// Ratings has been opened, which is where the listener is (connect.ts). On any other it stayed, and the
+// next person to sign in here was shown this one's circuit until their own had loaded.
 const CLOUD_CACHE_KEY = 'circuit_cloud_cache_v1'
 function readCloudCache(key: string): CircuitState | null {
   try {
     const raw = localStorage.getItem(key)
     if (!raw) return null
-    const s = JSON.parse(raw) as CircuitState
+    const { of, ...s } = JSON.parse(raw) as CircuitState & { of?: string | null }
     // a corrupt/outdated snapshot must never crash the board — validate the shape
     // the renderers rely on, else discard and load fresh
     const ok =
+      of === peekPersistedUserId() &&
       Array.isArray(s.people) &&
       Array.isArray(s.logs) &&
       Array.isArray(s.movies) &&
@@ -82,7 +87,7 @@ function readCloudCache(key: string): CircuitState | null {
 }
 function writeCloudCache(key: string, s: CircuitState) {
   try {
-    localStorage.setItem(key, JSON.stringify(s))
+    localStorage.setItem(key, JSON.stringify({ ...s, of: peekPersistedUserId() }))
   } catch {
     /* quota — the cache is an optimization, never required */
   }

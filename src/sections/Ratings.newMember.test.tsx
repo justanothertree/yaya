@@ -1011,6 +1011,28 @@ describe('the stats compare a person with the room only where there is one', () 
     expect(facts()).toContain('Harshest criticZeddy-31.0 vs room')
   })
 
+  /* the one title you have rated that three people have was the most divisive and the strongest
+     consensus, by the same number */
+  it('and a most and a least of one title are not told apart', async () => {
+    crew()
+    server.people.push(person('p-cy', 'Cy', 'acct-cy'))
+    server.personGroups.push({ person_id: 'p-cy', group_id: 'g-crew' })
+    for (const [who, score] of [
+      [ME, 60],
+      ['acct-cy', 75],
+    ] as const)
+      rated('m-heat', who, score)
+    await open()
+    press('📊 Stats')
+    expect(facts()).toContain('Group favoriteHeat')
+    expect(facts()).not.toMatch(/Most divisive|Strongest consensus/)
+    server.movies.set('m-up', { ...server.movies.get('m-heat'), id: 'm-up', title: 'Up' })
+    for (const who of [ME, 'acct-al', 'acct-cy']) rated('m-up', who, 80)
+    await act(() => circuitStore.refresh())
+    expect(facts()).toContain('Most divisiveHeat31 pt spread')
+    expect(facts()).toContain('Strongest consensusUp0 pt spread')
+  })
+
   /* Cy is in The Club and not in The Crew, and is no part of the room while you look at The Crew */
   it('and the room is the circuit you are looking at', async () => {
     crew()
@@ -1692,7 +1714,6 @@ describe('the board this device kept, with the real one still coming', () => {
     await open()
     const land = await back()
     press('Rate it: Heat')
-    fireEvent.change(score(), { target: { value: '70' } })
     rated('m-heat', ME, 80)
     Object.assign(server.ratings.get(key('m-heat', ME))!, phone)
     await land()
@@ -1700,6 +1721,22 @@ describe('the board this device kept, with the real one still coming', () => {
     expect(says()).toContain('Filled in again from what is saved.')
     await give('90', 'Zeddy · Heat')
     expect(server.ratings.get(key('m-heat', ME))).toMatchObject({ ...phone, score: 90 })
+  })
+
+  it('with what you had typed kept, and the rest from that one', async () => {
+    await open()
+    const land = await back()
+    press('Rate it: Heat')
+    fireEvent.change(score(), { target: { value: '70' } })
+    rated('m-heat', ME, 80)
+    Object.assign(server.ratings.get(key('m-heat', ME))!, phone)
+    await land()
+    expect([save().disabled, score().value]).toEqual([false, '70'])
+    expect(says()).toContain('What you filled in here is kept.')
+    press('Save')
+    await settle()
+    expect(server.ratings.get(key('m-heat', ME))).toMatchObject({ ...phone, score: 70 })
+    nothingRefused()
   })
 
   it('nor is a rating taken away for looking empty on a board from before it', async () => {
@@ -1913,6 +1950,63 @@ describe('somebody else signing in on the same page', () => {
       expect(pane()).not.toContain('Heat')
       expect(localStorage.getItem(KEPT)).toBeNull()
     }
+  })
+
+  /* ⚠️ SIGNED OUT ON A VISIT THAT NEVER OPENED THIS ROOM, NOTHING WIPES WHAT WAS KEPT: that is done by
+     a listener which only opening the room puts there. The next person was shown this one's circuit
+     until their own had loaded, and for as long as it would not (review, 2 Jan 2027) */
+  it('nor is a board left on this device by somebody else, however they signed out', async () => {
+    await open()
+    expect(localStorage.getItem(KEPT)).toContain('Heat')
+    const was = localStorage.getItem(KEPT)!
+    for (const next of ['acct-other', null]) {
+      /* a page of its own, with nothing in it from the one before */
+      cleanup()
+      await circuitStore.init(createLocalAdapter(emptyCircuitState()))
+      localStorage.setItem(KEPT, was)
+      signedInAs(next)
+      server.slow = new Promise(() => undefined)
+      void circuitStore.init(createSupabaseAdapter())
+      await act(async () => void render(<Ratings authed myName="Other" />))
+      await settle()
+      expect(pane()).not.toContain('Heat')
+      /* and it does not stay there for the one after */
+      expect(localStorage.getItem(KEPT)).toBeNull()
+    }
+  })
+
+  it('nor while theirs will not load, nor one kept by a page from before it said whose it was', async () => {
+    await open()
+    const { of, ...old } = JSON.parse(localStorage.getItem(KEPT)!)
+    expect(of).toBe(ME)
+    for (const [id, kept] of [
+      ['acct-other', { of, ...old }],
+      [ME, old],
+    ]) {
+      cleanup()
+      await circuitStore.init(createLocalAdapter(emptyCircuitState()))
+      signedInAs(id)
+      localStorage.setItem(KEPT, JSON.stringify(kept))
+      server.down = true
+      await circuitStore.init(createSupabaseAdapter())
+      render(<Ratings authed myName="Other" />)
+      await settle()
+      expect(document.body.textContent).toContain('Couldn’t load the ratings')
+      expect(document.body.textContent).not.toContain('Heat')
+    }
+  })
+
+  it('and your own is still there the moment you come back', async () => {
+    await open()
+    cleanup()
+    await circuitStore.init(createLocalAdapter(emptyCircuitState()))
+    server.slow = new Promise(() => undefined)
+    await circuitStore.init(createSupabaseAdapter())
+    render(<Ratings authed myName="Zed" />)
+    await settle()
+    expect(pane()).toContain('Heat')
+    /* whose it is, is for the one who reads the copy: it is no part of a board */
+    expect(circuitStore.getState()).not.toHaveProperty('of')
   })
 
   /* its first load is out when somebody signs out: it came back over the next board */

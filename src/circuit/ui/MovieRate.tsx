@@ -9,8 +9,10 @@ import { BoardLoad } from './BoardLoad'
 import {
   afterLoad,
   extrasIn,
+  fieldsOf,
   mayRateSave,
   whatSaveDoes,
+  withSaved,
   type RateFields,
   type RateSeed,
   type SaveDoes,
@@ -86,6 +88,9 @@ const SAVE_SAYS: Record<SaveDoes, string> = {
   nothing: 'Nothing to save yet.',
 }
 const REFILLED = 'Filled in again from what is saved.'
+const KEPT_YOURS = 'Your saved rating had changed. What you filled in here is kept.'
+/** how long the latest ratings are waited for before the dialog offers to ask again */
+const LATE_MS = 15_000
 const NO_PHOTO: PictureProgress = { at: 'none', failed: false }
 const photoSays = ({ at, failed }: PictureProgress, waiting: boolean): string => {
   if (at === 'sending')
@@ -111,10 +116,10 @@ type RateProps = {
  * Save-with-no-change deleted the rating (the 27 Nov 2026 audit). Holding Save while the board
  * stayed unloaded was half of it: a Retry inside the sheet loaded the board and switched Save back
  * on over the blank form (found in review, 28 Nov 2026). So a form filled from an unloaded board is
- * filled again — remounted from the live rating — when the board loads and has another one, and Save
- * opens only then. The board this device kept is one of those, and is what every visit starts on. One
- * filled from a loaded board is never refilled. The rules are in rateSheet.ts; the adapter refuses the
- * write too when a load has failed, and this is the half people can see.
+ * filled again from the live rating when the board loads and has another one, and Save opens only then.
+ * The board this device kept is one of those, and is what every visit starts on. One filled from a
+ * loaded board is never refilled. The rules are in rateSheet.ts; the adapter refuses the write too when
+ * a load has failed, and this is the half people can see.
  */
 export function MovieRate(props: RateProps) {
   const { loadFailed, kept } = useCircuit()
@@ -132,19 +137,24 @@ export function MovieRate(props: RateProps) {
     const next = afterLoad(seed, unloaded, saved)
     if (next) setSeed(next)
   }, [seed, unloaded, saved])
-  /* out here so that filling the form again leaves the fold as it was */
-  const [more, setMore] = useState(false)
+  /* a board that failed has its own notice, with its Retry */
+  const coming = unloaded && !failed
+  /* ⚠️ AND ONE THAT NEITHER COMES NOR FAILS GETS THE SAME, AFTER A WHILE. On a stalled line the reads
+     answer nothing for minutes, and Cancel, which loses the score, was the only way out. */
+  const [late, setLate] = useState(false)
+  useEffect(() => {
+    if (!coming) return setLate(false)
+    const t = window.setTimeout(() => setLate(true), LATE_MS)
+    return () => window.clearTimeout(t)
+  }, [coming])
   return (
     <RateForm
-      key={seed.again}
       {...props}
       movie={live}
       canSave={mayRateSave(seed, unloaded)}
-      /* a board that failed has its own notice, with its Retry */
-      coming={unloaded && !failed}
-      refilled={seed.again > 0}
-      more={more}
-      onMore={() => setMore((m) => !m)}
+      coming={coming && !late}
+      late={coming && late}
+      again={seed.again}
     />
   )
 }
@@ -157,46 +167,61 @@ function RateForm({
   onClose,
   canSave,
   coming,
-  refilled,
-  more,
-  onMore,
+  late,
+  again,
 }: RateProps & {
   canSave: boolean
   /** the board is on its way, and Save waits for it */
   coming: boolean
-  /** this is not what it was opened with: what was saved had changed */
-  refilled: boolean
-  more: boolean
-  onMore: () => void
+  /** it still is, after longer than it ever takes */
+  late: boolean
+  /** how many times what was saved has turned out to be something else: see RateSeed */
+  again: number
 }) {
   const existing = movie.ratings[personId]
-  /* ⚠️ AND WHAT IT WAS OPENED ON, WHICH IS WHAT SAVE COMPARES WITH. The board under this goes on
+  /* ⚠️ WHAT THE FORM WAS FILLED FROM, WHICH IS WHAT SAVE COMPARES WITH. The board under this goes on
      changing: with this open on a laptop and the title rated on a phone, Save with nothing given took
      the phone's rating away, and a photo added there came off. */
-  const [opened] = useState({ had: !!existing, picture: existing?.picture ?? null })
+  const filledFrom = () => ({ had: !!existing, fields: fieldsOf(existing), again })
+  const [from, setFrom] = useState(filledFrom)
   const words = wordsFor(movie.kind)
   const rv = existing?.review ?? {}
-  const [score, setScore] = useState<number | null>(existing?.score ?? null)
-  const [icons, setIcons] = useState<string[]>(existing?.icons ?? [])
-  const [sentiment, setSentiment] = useState<number | null>(rv.sentiment ?? null)
-  const [rewatch, setRewatch] = useState<number | null>(rv.rewatch ?? null)
-  const [rec, setRec] = useState<'y' | 'n' | 'm' | null>(rv.rec ?? null)
-  const [tips, setTips] = useState<string[]>(rv.tips ?? [])
-  const [tags, setTags] = useState<string[]>(rv.tags ?? [])
-  const [note, setNote] = useState(rv.note ?? '')
-  const [customTag, setCustomTag] = useState('')
-  /* what it came with, and every tag typed since: a chip taken off stays where it was, to be put
-     back, rather than going from under the finger with the focus in it */
-  const [cameWith] = useState({ tips, tags })
-  const [typedTags, setTypedTags] = useState<string[]>([])
-  const moreId = useId()
   /**
-   * ⚠️ HELD HERE AND ATTACHED AFTER THE SAVE, because circuit_rating_picture refuses an
+   * ⚠️ THE PICTURE IS HELD HERE AND ATTACHED AFTER THE SAVE, because circuit_rating_picture refuses an
    * attachment to a rating that does not exist yet — "no such rating", which is the right answer
    * from the server and a baffling one to be shown while looking at the form you are filling in.
    * A first-time rater has no row until Save, so the id waits in state and goes up behind it.
    */
-  const [picture, setPicture] = useState<string | null>(existing?.picture ?? null)
+  const [form, setForm] = useState<RateFields>(from.fields)
+  const { score, icons, sentiment, rewatch, rec, tips, tags, note, picture } = form
+  const put = (part: Partial<RateFields>) => setForm((f) => ({ ...f, ...part }))
+  const [customTag, setCustomTag] = useState('')
+  /* what it came with, and every tag typed since: a chip taken off stays where it was, to be put
+     back, rather than going from under the finger with the focus in it */
+  const [cameWith, setCameWith] = useState({ tips, tags })
+  const [typedTags, setTypedTags] = useState<string[]>([])
+  /** what was said when it was filled in again */
+  const [refill, setRefill] = useState('')
+  const [more, setMore] = useState(false)
+  const moreId = useId()
+  /**
+   * ⚠️ FILLED IN AGAIN WHERE IT STANDS, AND ONLY WHAT WAS NOT TOUCHED. It was the whole dialog built
+   * again: the focus went to ✕ in the middle of a word, and the next space pressed it. Everything typed
+   * was gone, nothing was saved, and nothing was said (review, 2 Jan 2027).
+   *
+   * While drawing, and not in an effect after it, so the old form is never on screen with Save open.
+   */
+  if (from.again !== again) {
+    const now = filledFrom()
+    const next = withSaved(from.fields, form, now.fields)
+    setFrom(now)
+    setForm(next)
+    setCameWith({
+      tips: [...cameWith.tips, ...now.fields.tips],
+      tags: [...cameWith.tags, ...now.fields.tags],
+    })
+    setRefill(JSON.stringify(next) === JSON.stringify(now.fields) ? REFILLED : KEPT_YOURS)
+  }
   const shot = useSeenPicture(picture)
   const bigPicture = useBigPicture()
   const [photo, setPhoto] = useState(NO_PHOTO)
@@ -217,13 +242,17 @@ function RateForm({
     [allMovies, movie.id, personId],
   )
 
-  const toggle = (arr: string[], set: (v: string[]) => void, v: string) =>
-    set(arr.includes(v) ? arr.filter((x) => x !== v) : [...arr, v])
+  const toggle = (part: 'tips' | 'tags', v: string) =>
+    put({
+      [part]: form[part].includes(v) ? form[part].filter((x) => x !== v) : [...form[part], v],
+    })
 
   /* vibes stack: the same reaction can be there several times (🔥×3). icons is a flat list with
      repeats: a tap puts one on or takes them all off, ＋ adds another, right-click takes one off */
   const iconCount = (id: string) => icons.filter((x) => x === id).length
   // functional updaters so rapid repeats accumulate (don't read a stale `icons`)
+  const setIcons = (to: (prev: string[]) => string[]) =>
+    setForm((f) => ({ ...f, icons: to(f.icons) }))
   const addIcon = (id: string) => setIcons((prev) => [...prev, id])
   const tapIcon = (id: string) =>
     setIcons((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]))
@@ -237,25 +266,15 @@ function RateForm({
   const withTyped = typedTag && !tags.includes(typedTag) ? [...tags, typedTag] : tags
   const addTag = () => {
     if (!typedTag) return
-    setTags(withTyped)
+    put({ tags: withTyped })
     setTypedTags((prev) => [...prev, typedTag])
     setCustomTag('')
   }
 
-  const form: RateFields = {
-    score,
-    icons,
-    sentiment,
-    rewatch,
-    rec,
-    tips,
-    tags: withTyped,
-    note,
-    picture,
-  }
-  const extras = extrasIn(form)
+  const asked: RateFields = { ...form, tags: withTyped }
+  const extras = extrasIn(asked)
   const tipChips = tipsFor(movie.kind, cameWith.tips)
-  const does = (hung: string | null) => whatSaveDoes({ ...form, picture: hung }, opened.had)
+  const does = (hung: string | null) => whatSaveDoes({ ...asked, picture: hung }, from.had)
   /* ⚠️ A PHOTO ON ITS WAY IS COUNTED, because Save waits for it. Worked out without it, the line read
      "then this saves" and "Save takes this rating away" together */
   const willDo = does(photo.at === 'sending' ? 'on its way' : picture)
@@ -275,11 +294,11 @@ function RateForm({
   const keep = async (hung: string | null) => {
     /* ⚠️ OVER WHAT WAS THERE, so a part of a review this dialog does not ask about is not dropped
        because somebody opened it and pressed Save (CLAUDE.md §8) */
-    const asked = { sentiment, rewatch, rec, tips, tags: withTyped, note: note.trim() }
-    const review: MovieReview = { ...rv, ...asked }
+    const given = { sentiment, rewatch, rec, tips, tags: withTyped, note: note.trim() }
+    const review: MovieReview = { ...rv, ...given }
     const reviewed =
-      extrasIn({ ...form, icons: [], picture: null }) > 0 ||
-      Object.keys(rv).some((k) => !(k in asked))
+      extrasIn({ ...asked, icons: [], picture: null }) > 0 ||
+      Object.keys(rv).some((k) => !(k in given))
     /**
      * ⚠️ ONE ROW, NOT THE WHOLE FILM. This used to be
      *     saveMovie({ ...movie, ratings: { ...movie.ratings, [personId]: … } })
@@ -302,7 +321,7 @@ function RateForm({
        opened and closed rewrote a photograph it never looked at.
        ⚠️ AND ONLY WHEN THE RATING LANDED. The page has one toast, and the store has just used it to say
        why the score was lost: a second one about the photo was all that stayed on screen. */
-    const there = existing ? opened.picture : null /* a row made by this save has none */
+    const there = existing ? from.fields.picture : null /* a row made by this save has none */
     if (landed && hung !== there) {
       const bad = await setRatingPicture(movie.id, hung).catch(() => ({ why: 'not sent' }))
       /* the dialog has gone, so the page says it */
@@ -329,7 +348,7 @@ function RateForm({
     [],
   )
   const onKept = ({ id }: { id: string }) => {
-    setPicture(id)
+    put({ picture: id })
     setPhoto(NO_PHOTO)
     setWaiting(false)
     if (latest.current.waiting) latest.current.write(id)
@@ -355,9 +374,7 @@ function RateForm({
           <p className="rate-says" role="status">
             {coming
               ? 'Getting the latest ratings…'
-              : [refilled && REFILLED, photoSays(photo, waiting), SAVE_SAYS[willDo]]
-                  .filter(Boolean)
-                  .join(' ')}
+              : [refill, photoSays(photo, waiting), SAVE_SAYS[willDo]].filter(Boolean).join(' ')}
           </p>
           <div className="rate-do">
             {/* ⚠️ A WAY PAST A PHOTO THAT WILL NOT LAND. An upload has no time limit, and both of the
@@ -379,8 +396,8 @@ function RateForm({
       }
     >
       {/* why Save is off, said where Save is — the room's own notice is behind this sheet */}
-      <BoardLoad what="the ratings" />
-      <RateScore score={score} onScore={setScore} />
+      <BoardLoad what="the ratings" late={late} />
+      <RateScore score={score} onScore={(score) => put({ score })} />
 
       {/* live ranking context: where this score lands among this person's other movies */}
       {ranked.length > 0 &&
@@ -470,7 +487,7 @@ function RateForm({
         className="btn btn-ghost rate-more"
         aria-expanded={more}
         aria-controls={moreId}
-        onClick={onMore}
+        onClick={() => setMore((m) => !m)}
       >
         <span aria-hidden>{more ? '▾' : '▸'}</span> Add more
         {extras > 0 && ` · ${extras} added`}
@@ -518,7 +535,7 @@ function RateForm({
               <Chip
                 key={i}
                 on={sentiment === i}
-                onClick={() => setSentiment(sentiment === i ? null : i)}
+                onClick={() => put({ sentiment: sentiment === i ? null : i })}
               >
                 {s.e} {s.l}
               </Chip>
@@ -532,7 +549,7 @@ function RateForm({
               <Chip
                 key={rw.v}
                 on={rewatch === rw.v}
-                onClick={() => setRewatch(rewatch === rw.v ? null : rw.v)}
+                onClick={() => put({ rewatch: rewatch === rw.v ? null : rw.v })}
               >
                 {rw.e} {words.answers[rw.v]}
               </Chip>
@@ -543,7 +560,11 @@ function RateForm({
         <Part name={words.recommend}>
           <div className="rate-chips">
             {REC.map((rc) => (
-              <Chip key={rc.v} on={rec === rc.v} onClick={() => setRec(rec === rc.v ? null : rc.v)}>
+              <Chip
+                key={rc.v}
+                on={rec === rc.v}
+                onClick={() => put({ rec: rec === rc.v ? null : rc.v })}
+              >
                 {rc.e} {rc.l}
               </Chip>
             ))}
@@ -554,11 +575,7 @@ function RateForm({
           <Part name="🎩 Tip of the cap">
             <div className="rate-chips">
               {tipChips.map((t) => (
-                <Chip
-                  key={t.id}
-                  on={tips.includes(t.id)}
-                  onClick={() => toggle(tips, setTips, t.id)}
-                >
+                <Chip key={t.id} on={tips.includes(t.id)} onClick={() => toggle('tips', t.id)}>
                   {t.e} {t.l}
                 </Chip>
               ))}
@@ -569,7 +586,7 @@ function RateForm({
         <Part name="Tags">
           <div className="rate-chips">
             {[...new Set([...words.tags, ...cameWith.tags, ...typedTags])].map((t) => (
-              <Chip key={t} on={tags.includes(t)} onClick={() => toggle(tags, setTags, t)}>
+              <Chip key={t} on={tags.includes(t)} onClick={() => toggle('tags', t)}>
                 {t}
               </Chip>
             ))}
@@ -594,7 +611,7 @@ function RateForm({
             value={note}
             placeholder={words.note}
             aria-label="Hot take"
-            onChange={(e) => setNote(e.target.value)}
+            onChange={(e) => put({ note: e.target.value })}
             rows={3}
           />
         </Part>
@@ -608,7 +625,9 @@ function RateForm({
          */}
         {peekPersistedUserId() ? (
           <Part name="Photo">
-            {picture ? (
+            {/* ⚠️ ONE CHOSEN HERE KEEPS ITS PLACE though there turns out to be one saved already: the
+                control it is in is where it lives, and taken out it forgets it */}
+            {picture && photo.at === 'none' ? (
               <div className="rate-photo">
                 {shot ? (
                   /* ⚠️ A BUTTON, NOT AN IMG WITH AN onClick. A 72px thumbnail that enlarges is a
@@ -626,7 +645,11 @@ function RateForm({
                 ) : (
                   <span className="muted">finding it…</span>
                 )}
-                <button type="button" className="btn btn-ghost" onClick={() => setPicture(null)}>
+                <button
+                  type="button"
+                  className="btn btn-ghost"
+                  onClick={() => put({ picture: null })}
+                >
                   Remove
                 </button>
               </div>
