@@ -21,9 +21,14 @@ export type AgeBand = 'adult' | 'minor'
  * `src/dev/TradeReviewPreview.tsx` makes for the trade review, for the same reason.
  *
  * ⚠️ IT SAYS WHAT THE CHOICE DID, because the notice clears the moment an age is set and a row
- * that vanishes is not a confirmation. `adult` puts somebody into both feed tabs; `minor` leaves
+ * that vanishes is not a confirmation. `adult` lets somebody into both feed tabs; `minor` leaves
  * them out until a guardian opts in. Those are different outcomes and a misclick on the first is
  * the one with a cost, so the line stays on screen until the panel next loads.
+ *
+ * ⚠️ "IN FEED", AND "CAN". This is Feed's rule and no other room's: with no age recorded, a circuit
+ * still sees their ratings on its board, and a friend on their page. And an adult's Activity
+ * still starts at Only me, so recording one shows no rating or workout until they change that
+ * (supabase/tests/feed-and-new-members.sql asks both).
  */
 export function AgeBandNotice({
   handles,
@@ -68,7 +73,8 @@ export function AgeBandNotice({
             ⚠️ No age recorded for {waiting.length} {waiting.length === 1 ? 'member' : 'members'}
           </div>
           <p className="muted" style={{ fontSize: '0.78rem', margin: '0 0 0.6rem' }}>
-            Nobody else can see their posts until you set one. New accounts start this way.
+            Until you set one, nobody else sees their posts in Feed, ratings included. New accounts
+            start this way on purpose.
           </p>
         </>
       )}
@@ -133,8 +139,8 @@ export function AgeBandNotice({
         >
           @{d.username} is {d.band === 'adult' ? 'an adult' : 'a minor'} —{' '}
           {d.band === 'adult'
-            ? 'their posts appear in both feed tabs now.'
-            : 'their posts stay out of the feed until a guardian opts in.'}
+            ? 'their posts can show in Feed now. Ratings and workouts still follow their Activity setting, which starts at Only me.'
+            : 'their posts stay out of Feed until a guardian opts in.'}
         </p>
       ))}
 

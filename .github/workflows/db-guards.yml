@@ -11,7 +11,7 @@ name: db guards
 # rollback rehearsal, against a throwaway local database on every push.
 #
 # Between the Movies card and the public and demo Movies checks it also runs the title moves once
-# checks (a draft).
+# checks (a draft) and the Feed and new members checks (what production does now).
 #
 # ⚠️ NO PRODUCTION CREDENTIALS ARE USED OR WANTED HERE. The database this builds is created by
 # `supabase start`, lives for the length of the job and is thrown away. Giving Actions a
@@ -1076,6 +1076,67 @@ jobs:
           fi
           psql "$DB_URL" -v ON_ERROR_STOP=1 -q -1 -f "$MR"
           echo "rolled back: circuit_movie_stamp_creator is production's again"
+
+      # Who sees a new member's ratings: in Feed, on their page, and signed out
+      # (supabase/tests/feed-and-new-members.sql). NOTHING IS PROPOSED HERE: it asks what production
+      # does now, so that a change to any of it is noticed. Somebody who has just signed up reaches
+      # nobody's Feed until an age is recorded or they are opted in, and even then a rating goes only
+      # where its title does. The database the steps above left is brought up to production's Feed,
+      # page and reviews, and the texts read from production are checked by md5. Then the test,
+      # green. Then production's own functions made wrong one line at a time, each inside the
+      # transaction the test rolls back, each red for its own check.
+      - name: Run the Feed and new members checks
+        run: |
+          DB_URL="$(supabase status -o env | grep '^DB_URL=' | cut -d= -f2- | tr -d '"')"
+          if [ -z "$DB_URL" ]; then
+            DB_URL="postgresql://postgres:postgres@127.0.0.1:54322/postgres"
+          fi
+          T=supabase/tests/feed-and-new-members.sql
+          for m in 20261220065946_chronicle_branches_and_readers 20261227235735_new_reviews_and_pools_can_be_saved \
+                   20270101044038_movies_card_counts_ratings; do
+            psql "$DB_URL" -v ON_ERROR_STOP=1 -q -1 -f "supabase/migrations/$m.sql"
+          done
+          now="$(psql "$DB_URL" -v ON_ERROR_STOP=1 -At -c "
+            select string_agg(w.fn || ' ' || md5(pg_get_functiondef(p.oid)), ',' order by w.fn)
+              from (values ('circuit_movie_stamp_creator'), ('feed_recent'), ('get_member_profile')) as w(fn)
+              join pg_proc p on p.proname = w.fn and p.pronamespace = 'public'::regnamespace and p.prokind = 'f'")"
+          want="circuit_movie_stamp_creator 41f50f563b759946360457c9e3069614,feed_recent cfa59aaed478322ec2b983f583fe341c,get_member_profile f802bc08e081ac3951c0fb929f2126cd"
+          if [ "$now" != "$want" ]; then
+            echo "found: $now"; echo "::error title=Not production as it is now::the functions this asks about are not production's"; exit 1
+          fi
+
+          # 1. production as it is: green
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -f "$T"
+
+          # 2. production with one line wrong: red, for that
+          for wrong in age-ignored minors-shown opted-in-ignored not-even-you setting-ignored friends-see-ratings page-ungated creator-forgotten no-circuit-on-the-board one-public-person; do
+            case "$wrong" in
+              age-ignored)             check='B mate: their Feed';     f='feed_may_show(uuid)'; from='(p.age_band = '"'adult'"' or p.feed_opt_in)'; to='true' ;;
+              minors-shown)            check='E mate: their Feed';     f='feed_may_show(uuid)'; from='p.age_band = '"'adult'"; to='p.age_band is not null' ;;
+              opted-in-ignored)        check='D mate: their Feed';     f='feed_may_show(uuid)'; from=' or p.feed_opt_in'; to='' ;;
+              not-even-you)            check='A newcomer: their Feed'; f='feed_may_show(uuid)'; from='p_owner = auth.uid()'; to='false' ;;
+              setting-ignored)         check='C, sharing with nobody, mate: their Feed'; f='get_member_activity(text,integer)'; from="not public.can_see_item(v_target, v_tier, 'profile_activity', v_target::text)"; to='false' ;;
+              friends-see-ratings)     check='C friend: their Feed';   f='movie_visible(text)'; from='and r.user_id = auth.uid())'; to='and (r.user_id = auth.uid() or public.are_friends(auth.uid(), r.user_id)))' ;;
+              page-ungated)            check='C admin: their Feed';    f='get_member_activity(text,integer)'; from='and public.movie_visible(r.movie_id)'; to='' ;;
+              creator-forgotten)       check='A somebody in no circuit could not rate'; f='movie_visible(text)'; from='or m.created_by = auth.uid()'; to='' ;;
+              no-circuit-on-the-board) check='F the public board';     f='circuit_public()'; from='where m.group_id in (select id from pubgroups)'; to='where m.group_id in (select id from pubgroups) or m.group_id is null' ;;
+              one-public-person)       check='F a circuit with somebody private'; f='circuit_group_is_public(uuid)'; from="is distinct from 'public'"; to='is null' ;;
+            esac
+            sql="do \$w\$ declare v text := pg_get_functiondef('public.$f'::regprocedure); w text; begin w := replace(v, \$f\$$from\$f\$, \$t\$$to\$t\$); if w = v then raise exception 'FEED PERTURBATION CHANGED NOTHING: %', v; end if; execute w; end \$w\$;"
+            if psql "$DB_URL" -v ON_ERROR_STOP=1 -c "begin" -c "$sql" -f "$T" > /tmp/fw.out 2>&1; then
+              echo "::error::the Feed test passed a wrong version: $wrong"; exit 1
+            fi
+            if ! grep -qE "(FEED AND NEW MEMBERS FAILED: |^  )$check" /tmp/fw.out; then
+              echo "::error::the wrong version '$wrong' did not go red for '$check':"; cat /tmp/fw.out; exit 1
+            fi
+            echo "RED as it should be: $wrong"; grep -m 4 -E 'FEED AND NEW MEMBERS FAILED|^  [A-F][ ,]' /tmp/fw.out
+          done
+
+          # 3. the database as it was found
+          for r in 2026-12-30-movies-card-counts-ratings.ROLLBACK 2026-12-25-new-reviews-and-pools-can-be-saved.ROLLBACK \
+                   2026-12-16-chronicle-branches-and-readers.ROLLBACK; do
+            psql "$DB_URL" -v ON_ERROR_STOP=1 -q -1 -f "docs/$r.sql"
+          done
 
       # ⏸ DRAFT, NOT APPLIED: the signed-out Movies card counts films, not every rating of every
       # kind (docs/2027-01-01-public-and-demo-movies-are-films.DRAFT.sql, OPEN-DECISIONS §108).
