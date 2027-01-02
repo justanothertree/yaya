@@ -1082,16 +1082,16 @@ jobs:
           psql "$DB_URL" -v ON_ERROR_STOP=1 -q -1 -f "$MR"
           echo "rolled back: circuit_movie_stamp_creator is production's again"
 
-      # ⏸ DRAFT, NOT APPLIED: on your own page the Movies card counts your films in no circuit too, and
-      # nobody else is told of them (docs/2027-01-01-your-own-films-count-on-your-page.DRAFT.sql,
-      # OPEN-DECISIONS §113). Until then somebody in no circuit who has rated films is told of none. As
-      # above there is no `db reset`: this puts on the migration the draft was written on, checks that the
-      # function's md5 is then production's, and takes it off again. Production's function is asked first:
-      # red for your own page (five times as it happens, twice with Activity at "Only me") and for
-      # nothing else. Then the draft, which must refuse a function it was not written from and one that
+      # ⏸ DRAFT, NOT APPLIED: on your own page the Movies card counts every film you have rated, and
+      # nobody else is told of the ones they are not shown
+      # (docs/2027-01-01-your-own-films-count-on-your-page.DRAFT.sql, OPEN-DECISIONS §113). Until then
+      # somebody in no circuit who has rated films is told of none. As above there is no `db reset`: this
+      # puts on the migration the draft was written on, checks that the function's md5 is then
+      # production's, and takes it off again. Production's function is asked first: red for your own page
+      # (seven times as it happens, twice with Activity at "Only me") and for nothing else. Then the draft, which must refuse a function it was not written from and one that
       # can be called signed out, and is green on production's, with no other function, policy or trigger
       # touched. ⚠️ THE TEST PRINTS WHAT SIX PEOPLE ARE TOLD ABOUT SIX PAGES, whole, and the two sets are
-      # compared: two people's own number may differ, and nothing else at all. It runs AGAIN, which must
+      # compared: three people's own number may differ, and nothing else at all. It runs AGAIN, which must
       # refuse. Then wrong versions, each red for its own line, and the rollback, byte for byte.
       - name: Run the your own films checks
         run: |
@@ -1142,8 +1142,8 @@ jobs:
           fi
           grep -E 'YOUR OWN FILMS FAILED|^  [A-E] ' /tmp/of.out
           red="$(grep -oE '(FAILED: |^  )[A-E] ' /tmp/of.out | grep -oE '[A-E] $' | tr -d ' \n' || true)"
-          if [ "$red" != "AAAAACC" ]; then
-            echo "::error::production's function should fail A five times and C twice; it failed '$red'"
+          if [ "$red" != "AAAAAAACC" ]; then
+            echo "::error::production's function should fail A seven times and C twice; it failed '$red'"
             cat /tmp/of.out; exit 1
           fi
           answers /tmp/of.out > /tmp/of-answers-before.txt
@@ -1170,40 +1170,47 @@ jobs:
              ! diff /tmp/of-rest-before.txt /tmp/of-rest-after.txt; then
             echo "::error title=The draft changes more than its one statement::see the diff above"; exit 1
           fi
-          # what anybody is told, before and after: two people's own number, and not one other character
+          # what anybody is told, before and after: three people's own number, and not one other character
           answers /tmp/of.out > /tmp/of-answers-after.txt
           changed="$(diff /tmp/of-answers-before.txt /tmp/of-answers-after.txt | sed -nE 's/^> ([^:]*): .*/\1/p' | tr '\n' ',' || true)"
           for f in before after; do sed -E 's/"movies_rated": [0-9]+/"movies_rated": n/' "/tmp/of-answers-$f.txt" > "/tmp/of-words-$f.txt"; done
-          if [ "$(wc -l < /tmp/of-answers-before.txt)" != "36" ] || [ "$changed" != "alone asks for alone,both asks for both," ] ||
+          if [ "$(wc -l < /tmp/of-answers-before.txt)" != "36" ] || [ "$changed" != "alone asks for alone,both asks for both,mate asks for mate," ] ||
              ! diff /tmp/of-words-before.txt /tmp/of-words-after.txt; then
             echo "::error title=The draft tells somebody else something::changed: $changed"
             diff /tmp/of-answers-before.txt /tmp/of-answers-after.txt; exit 1
           fi
-          echo "the same as before for everybody else: 34 of 36 answers, and two people's own number"
+          echo "the same as before for everybody else: 33 of 36 answers, and three people's own number"
           echo "the draft's get_member_profile: $(def)"
-          refuses "the draft, run twice" 'already counts your own films in no circuit' -1 -f "$D"
+          refuses "the draft, run twice" 'already counts every film of yours' -1 -f "$D"
 
           # 3. wrong versions of the draft. The last line of its condition is the one most of them change
           fn() { sed -n '/^create or replace function public.get_member_profile/,/^\$function\$;$/p' "$D"; }
-          told() { fn | sed "s/^      or (v_target = v_viewer and mv\.group_id is null));\$/      or $1);/"; }
+          told() { fn | sed "s/^      or v_target = v_viewer);\$/      or $1);/"; }
+          too() { told "v_target = v_viewer or $1"; }
           mine() { fn | sed "s/^  where r\.user_id = v_target\$/  where $1/"; }
-          for wrong in everybody a-friend a-mate a-stranger the-admin only-if-in-none left-too only-those beers-too scored-only unrated-too everybodys everybodys-alone others-nothing no-gate callable no-path; do
+          for wrong in everybody a-friend a-mate friend-and-mate asked-them asked-by-them a-stranger the-admin owner-has-left only-if-in-none not-left only-those beers-too shows-too scored-only unrated-too everybodys everybodys-alone others-nothing no-gate gate-for-others callable no-path; do
             case "$wrong" in
-              everybody)        check='D more films than they could open: a film in no circuit — friend, on the page of alone'; sql="$(told "mv.group_id is null")" ;;
-              a-friend)         check='B a film in no circuit — friend, on the page of alone';     sql="$(told "((v_target = v_viewer or v_friend = 'friends') and mv.group_id is null)")" ;;
-              a-mate)           check='B a film in no circuit, by somebody in a circuit — mate, on the page of both'; sql="$(told "((v_target = v_viewer or v_groups <> '[]') and mv.group_id is null)")" ;;
-              a-stranger)       check='B a film in no circuit — stranger, on the page of alone';   sql="$(told "((v_target = v_viewer or v_friend is null) and mv.group_id is null)")" ;;
-              the-admin)        check='B a film in no circuit — admin, on the page of alone';      sql="$(told "((v_target = v_viewer or public.is_admin()) and mv.group_id is null)")" ;;
-              only-if-in-none)  check='A a film in no circuit, by somebody in a circuit';          sql="$(told "(v_target = v_viewer and v_groups = '[]' and mv.group_id is null)")" ;;
-              left-too)         check='A a film in a circuit you have left';                       sql="$(told "v_target = v_viewer")" ;;
-              only-those)       check='A a film in a circuit — both, on their own page';           sql="$(fn | sed 's/^    and (mv\.group_id in ($/    and (v_target <> v_viewer and mv.group_id in (/')" ;;
+              everybody)        check='D more films than they could open: a film in no circuit — friend, on the page of alone'; sql="$(too "mv.group_id is null")" ;;
+              a-friend)         check='B a film in no circuit — friend, on the page of alone';     sql="$(too "v_friend = 'friends'")" ;;
+              a-mate)           check='B a film in no circuit, by somebody in a circuit — mate, on the page of both'; sql="$(too "v_groups <> '[]'")" ;;
+              friend-and-mate)  check='B a mate who is a friend too — mate, on the page of both';  sql="$(too "(v_friend = 'friends' and v_groups <> '[]')")" ;;
+              asked-them)       check='B a mate asks to be friends — mate, on the page of both';   sql="$(too "v_friend = 'pending_out'")" ;;
+              asked-by-them)    check='B a mate asks to be friends — both, on the page of mate';   sql="$(too "v_friend = 'pending_in'")" ;;
+              a-stranger)       check='B a film in no circuit — stranger, on the page of alone';   sql="$(too "v_friend is null")" ;;
+              the-admin)        check='B a film in no circuit — admin, on the page of alone';      sql="$(too "public.is_admin()")" ;;
+              owner-has-left)   check='B a film in a circuit you have left — mate, on the page of both'; sql="$(too "mv.group_id in (select m.group_id from public.circuit_group_members m where m.user_id = v_viewer)")" ;;
+              only-if-in-none)  check='A a film in no circuit, by somebody in a circuit';          sql="$(told "(v_target = v_viewer and v_groups = '[]')")" ;;
+              not-left)         check='A a film in a circuit you have left';                       sql="$(told "(v_target = v_viewer and mv.group_id is null)")" ;;
+              only-those)       check='A a film in a circuit — both, on their own page';           sql="$(told "(v_target = v_viewer and mv.group_id is null)" | sed 's/^    and (mv\.group_id in ($/    and (v_target <> v_viewer and mv.group_id in (/')" ;;
               beers-too)        check='A a beer in no circuit';                                    sql="$(fn | sed "s/^    and mv\.kind = 'movie'\$/    and (mv.kind = 'movie' or mv.group_id is null)/")" ;;
+              shows-too)        check='A a TV show in no circuit';                                 sql="$(fn | sed "s/^    and mv\.kind = 'movie'\$/    and (mv.kind = 'movie' or (mv.group_id is null and mv.kind <> 'beer'))/")" ;;
               scored-only)      check='A a film in no circuit, with a vibe and no score';          sql="$(mine 'r.user_id = v_target and (r.score is not null or mv.group_id is not null)')" ;;
               unrated-too)      check='A a film in no circuit, not rated yet';                     sql="$(mine '(r.user_id = v_target or (r.user_id is null and mv.created_by = v_target))' | sed 's/^  join public\.circuit_movies mv on/  right join public.circuit_movies mv on/')" ;;
               everybodys)       check='A a mate rates a film of yours — both, on their own page';  sql="$(mine 'true')" ;;
               everybodys-alone) check='A a film in no circuit — both, on their own page';          sql="$(mine '(r.user_id = v_target or mv.group_id is null)')" ;;
               others-nothing)   check='B a film in a circuit — mate, on the page of both';         sql="$(fn | sed 's/^  select case when v_can then count(/  select case when v_can and v_target = v_viewer then count(/')" ;;
               no-gate)          check='C Activity at Only me — mate, on the page of both';         sql="$(fn | sed 's/^  select case when v_can then count(\*)::int else 0 end into v_movies$/  select count(*)::int into v_movies/')" ;;
+              gate-for-others)  check='C Activity at Only me — mate, on the page of both';         sql="$(fn | sed "s/^  select case when v_can then count(/  select case when v_can or v_friend = 'friends' then count(/")" ;;
               callable)         check='E the function is not called or run as it was';             sql="$(fn) grant execute on function public.get_member_profile(text) to anon;" ;;
               no-path)          check='E the function is not called or run as it was';             sql="$(fn | sed "/^ set search_path to 'public'$/d")" ;;
             esac

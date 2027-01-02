@@ -9,9 +9,9 @@
 -- in. Since a member in no circuit can add a title and rate it (OPEN-DECISIONS §113), somebody can
 -- have rated films and be told of none of them, on their own page: no count, and so no card.
 --
--- WHAT CHANGES: one condition in `get_member_profile`. On your OWN page, a film you rated that is in
--- no circuit ("Just me") counts too. Everything else is today's text to the character (CI compares
--- the two). No table, policy or grant is touched, and no row is written.
+-- WHAT CHANGES: one condition in `get_member_profile`. On your OWN page, every film you have rated
+-- counts, whether or not it is in a circuit of yours. Everything else is today's text to the
+-- character (CI compares the two). No table, policy or grant is touched, and no row is written.
 --
 -- ⚠️ NOBODY ELSE IS TOLD, AND THAT IS THE RULE THIS IS WRITTEN ROUND. On anybody else's page, and
 -- for anybody else looking at yours, every number is what it is today: a friend, a circuit mate, a
@@ -20,16 +20,17 @@
 -- and only the number on your own page may differ.
 --
 -- WHAT IT COUNTS, on your own page:
---   * films, rated by you, in circuits you are in now, as today
---   * and films, rated by you, in no circuit. A beer, a restaurant or a game is not in the number; a
---     film with a vibe and no score is, as it is for a circuit's (§101e)
---   * not a film in a circuit you have left. It is not on your page today, and it is in a circuit, so
---     it is not one of these. To count it too, drop `and mv.group_id is null`
+--   * every film you have rated: in circuits you are in, as today, in no circuit ("Just me"), and in
+--     a circuit you have left. You can still open that one, and Ratings still lists it, so the card
+--     agrees with that page. To leave it out, as today, make the new condition
+--     `(v_target = v_viewer and mv.group_id is null)`; the page could then not say just "movies rated"
+--   * a film with a vibe and no score, as it does for a circuit's (§101e)
+--   * not a beer, a TV show, a game or anything else that is not filed as a film
 --   * a title you move from "Just me" into your circuit once, before and after
 --
--- THE PAGE needs no change to draw the card: it draws one for any number over 0, circuits or none. Its
--- words did. It said "in your shared circuits" on your own page too, and this makes that untrue there,
--- so your own page now says "movies rated" and no more, which is right with this and without it.
+-- THE PAGE needs no change to draw the card: it draws one for any number over 0, circuits or none.
+-- ⚠️ ITS WORDS MUST CHANGE WITH THIS. On your own page it says "movies rated in your circuits", which
+-- is exactly what today's function counts, and stops being so when this is applied. See the list below.
 --
 -- WHAT ELSE COUNTS RATINGS, read on 1 Jan 2027 and not changed here:
 --   * `get_public_profile` and `get_demo_profile` count every rating a person has, those in no circuit
@@ -51,36 +52,43 @@
 --          has_function_privilege('anon', p.oid, 'execute') as anon,
 --          has_function_privilege('authenticated', p.oid, 'execute') as member
 --     from pg_proc p where p.oid = 'public.get_member_profile(text)'::regprocedure;
--- And how many people's own number goes up, and by how much in all. On 1 Jan 2027 no title was in no
--- circuit, so nobody's.
+-- And how many people's own number goes up, and by how much in all. On 1 Jan 2027 it was 0 and 0:
+-- nobody had rated a film in no circuit, or in one they had left.
 --   select count(distinct r.user_id) as people, count(*) as films
 --     from public.circuit_ratings r join public.circuit_movies mv on mv.id = r.movie_id
---    where mv.group_id is null and mv.kind = 'movie';
+--    where mv.kind = 'movie'
+--      and not exists (select 1 from public.circuit_group_members m
+--                      where m.group_id = mv.group_id and m.user_id = r.user_id);
 --
 -- ── CHECK B, after applying (read-only) ──────────────────────────────────────────────────────
--- Expect the first query of Check A again, with def_md5 5e22cd4604d5fa7bce3fb3478bbe8975 and the rest
+-- Expect the first query of Check A again, with def_md5 b5b86b781f1007219c2d40e72ba8e4c9 and the rest
 -- the same. Then, signed in as somebody who has rated a "Just me" film, open your own page: the
--- Movies card counts it. Open a friend's page: it says what it said.
+-- Movies card counts it, and says "movies rated" with nothing after it. Open a friend's page: it says
+-- what it said.
 --
 -- UNDO: docs/2027-01-01-your-own-films-count-on-your-page.ROLLBACK.sql. It puts today's function back.
 -- To go further back, to before §101, undo this first:
 -- docs/2026-12-30-movies-card-counts-ratings.ROLLBACK.sql refuses a function it does not know.
 --
--- WHEN IT IS APPLIED, for the change that records it:
+-- WHEN IT IS APPLIED, for the change that records it, which should go live straight after:
+--   * ⚠️ THE WORDS. In src/sections/Profile.tsx the Movies card's own-page words, " in your circuits",
+--     come out, and the comment beside them changes. 'says "in your circuits" on your own page' in
+--     Profile.reads.test.tsx then wants "movies rated" and no more
 --   * db-guards.yml's "Feed and new members" step pins get_member_profile's md5 as production's, and
 --     wants this one loaded and pinned there, and its rollback at the end
 --   * supabase/tests/movies-card-counts-ratings.sql asks the migration before this one, and its step
---     loads that one by name, so it stays as it is. Against this it says 5 on the owner's own page
---     where it wants 4, which is the film in no circuit
---   * in src/sections/Profile.tsx two comments say "§113's", over `hasRated` and beside the card, and
---     one in Profile.reads.test.tsx does
+--     loads that one by name, so it stays as it is. Against this it says 6 on the owner's own page
+--     where it wants 4: the film in no circuit, and the one in a circuit they have left
+--   * in src/sections/Profile.tsx three comments say "§113's": over `leftOut`, over `hasRated` and
+--     beside the card. So do two in Profile.reads.test.tsx. The one over `leftOut` also says that
+--     get_member_profile does not count every film you have rated, and on your own page it then does
 
 do $guard$
 declare
   v_md5 text := md5(replace(pg_get_functiondef('public.get_member_profile(text)'::regprocedure), chr(13), ''));
 begin
-  if v_md5 = '5e22cd4604d5fa7bce3fb3478bbe8975' then
-    raise exception 'get_member_profile already counts your own films in no circuit';
+  if v_md5 = 'b5b86b781f1007219c2d40e72ba8e4c9' then
+    raise exception 'get_member_profile already counts every film of yours on your own page';
   end if;
   if v_md5 <> 'f802bc08e081ac3951c0fb929f2126cd' then
     raise exception 'get_member_profile is not the text this was written against: %', v_md5;
@@ -166,9 +174,10 @@ begin
                     where m.group_id = cg.id and m.user_id = v_viewer)
         and exists (select 1 from public.circuit_group_members m
                     where m.group_id = cg.id and m.user_id = v_target))
-      /* ⚠️ AND ON YOUR OWN PAGE, YOUR FILMS IN NO CIRCUIT. Only there: a number that counted them for
-         anybody else would say that there are films they have not been shown. */
-      or (v_target = v_viewer and mv.group_id is null));
+      /* ⚠️ AND ON YOUR OWN PAGE, EVERY FILM YOU HAVE RATED, in no circuit or in one you have left: you
+         can open them all. Only there: a number that counted those for anybody else would say that
+         there are films they have not been shown. */
+      or v_target = v_viewer);
 
   if v_can then
     select to_jsonb(t) into v_snake
@@ -221,7 +230,7 @@ declare
   v_fn oid := 'public.get_member_profile(text)'::regprocedure;
   v_md5 text := md5(replace(pg_get_functiondef(v_fn), chr(13), ''));
 begin
-  if v_md5 <> '5e22cd4604d5fa7bce3fb3478bbe8975' then
+  if v_md5 <> 'b5b86b781f1007219c2d40e72ba8e4c9' then
     raise exception 'get_member_profile came out as %, not the text this was tested as', v_md5;
   end if;
   if has_function_privilege('anon', v_fn, 'execute') then

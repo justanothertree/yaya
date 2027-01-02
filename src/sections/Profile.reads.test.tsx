@@ -1600,6 +1600,23 @@ describe('your own page’s audience', () => {
     )
   })
 
+  /* once §113's SQL is applied, somebody in no circuit can have films on their own page. Nobody shares
+     a circuit with them, so no other member would be drawn a Movies card and there is none to name */
+  it('with ratings and no circuits, the row does not name Movies', async () => {
+    answers.my_visibility_ceiling = [ok('members')]
+    answers.get_member_profile = [
+      ok({ ...ME, activity_visibility: 'members', shared_circuits: [], movies_rated: 2 }),
+    ]
+    render(<Fresh authed />)
+    await settle()
+    expect(below()).toEqual({ circuits: false, movies: true })
+    pick('Members')
+    await settle()
+    expect(below()).toEqual({ circuits: false, movies: false })
+    expect(note()).not.toMatch(/Circuits|Movies/)
+    expect(note()).toMatch(/ People isn.t shown here; each person sees their own list\.$/)
+  })
+
   /* found beside the fourth review, in this fix: the address opens the editor without pressing
      Edit page (`edit=look`), so a level chosen before stays chosen — and the cards under the
      editor, which has no Seen-by row to say why, would be drawn as that audience */
@@ -2337,22 +2354,20 @@ describe('the Movies card', () => {
     expect(words()).toBe('movies rated in your shared circuits')
   })
 
-  /* Your own films in no circuit are counted on your own page and nowhere else, once §113's SQL is
-     applied. There is nobody you share those with, and before it the count is of films in your
-     circuits. So there it says how many, and not where: right with that SQL and without it. */
-  it('does not say "in your shared circuits" on your own page', async () => {
-    const club = [{ name: 'Film club', people: ['Ev'] }]
-    for (const shared_circuits of [club, []]) {
-      for (const [movies_rated, says] of [
-        [1, 'movie rated'],
-        [4, 'movies rated'],
-      ] as const) {
-        answers.get_member_profile = [ok({ ...ME, shared_circuits, movies_rated })]
-        const view = render(<Profile authed />)
-        await settle()
-        expect(words()).toBe(says)
-        view.unmount()
-      }
+  /* ⚠️ "movies rated" and no more would be too few today: your films in no circuit are not in the
+     number until §113's SQL is applied. So it says which ones are, without "shared", which needs
+     somebody else. Once that is applied the number is every film you have rated, and this changes. */
+  it('says "in your circuits" on your own page', async () => {
+    const shared_circuits = [{ name: 'Film club', people: ['Ev'] }]
+    for (const [movies_rated, says] of [
+      [1, 'movie rated in your circuits'],
+      [4, 'movies rated in your circuits'],
+    ] as const) {
+      answers.get_member_profile = [ok({ ...ME, shared_circuits, movies_rated })]
+      const view = render(<Profile authed />)
+      await settle()
+      expect(words()).toBe(says)
+      view.unmount()
     }
   })
 

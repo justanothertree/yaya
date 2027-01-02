@@ -1355,12 +1355,13 @@ export function Profile({ authed, username }: { authed: boolean; username?: stri
    * member is sent only the circuits the two of you share (and none where Activity keeps them out,
    * the same v_can as the Snake best). A stranger is sent no circuits and a count of every film
    * you have rated, which get_member_profile does not count — see StrangerNote.
+   * ⚠️ IN NO CIRCUIT, NOBODY WOULD SEE EITHER, so there is nothing to name. Once §113's SQL is applied
+   * your own number can be over 0 there, from films nobody else is told of.
    */
-  const leftOut = activityWithheld
-    ? []
-    : [p.shared_circuits.length > 0 && 'Circuits together', p.movies_rated > 0 && 'Movies'].filter(
-        (x): x is string => typeof x === 'string',
-      )
+  const leftOut =
+    activityWithheld || p.shared_circuits.length === 0
+      ? []
+      : ['Circuits together', ...(p.movies_rated > 0 ? ['Movies'] : [])]
   /**
    * ⚠️ AND SO IS PEOPLE, AT EVERY LEVEL (found in the sixth review). It is the READER's list, read
    * with their own sign-in: a member who opens your page is drawn their own friends and
@@ -1467,7 +1468,7 @@ export function Profile({ authed, username }: { authed: boolean; username?: stri
   /**
    * ⚠️ `movies_rated` IS NOT EVERY RATING. It is films, on the boards of circuits you both share, so
    * somebody who has only rated beers has 0 there. So does somebody in no circuit, on their own page
-   * too, until §113's SQL is applied; from then your own page counts your films in no circuit, and
+   * too, until §113's SQL is applied; from then your own page counts every film you have rated, and
    * nobody else's page or view of yours changes. (From 3 Nov to 31 Dec 2026 it was 0 for every
    * member: it counted an old map that had been emptied. §94, §101.) list_achievements counts every
    * rating, behind the same visibility check, and this page already reads it.
@@ -2091,11 +2092,12 @@ export function Profile({ authed, username }: { authed: boolean; username?: stri
               {/* ⚠️ "your" needs a you. Signed out there is no shared circuit to be counted
                 against, and the demo answers a member the same way, so there the number is simply
                 how many they have rated: of every kind, until §108's SQL is applied.
-                ⚠️ And "shared" needs somebody else. On your own page your films in no circuit are
-                counted too, once §113's is, so it says how many and not where. */}
+                ⚠️ And "shared" needs somebody else. On your own page the films counted are the ones
+                in your circuits, and no others, until §113's SQL is applied. When it is, they are
+                every film you have rated, and " in your circuits" has to go. */}
               <span className="muted">
                 {p.movies_rated === 1 ? 'movie' : 'movies'} rated
-                {authed && !demo && !p.is_me && ' in your shared circuits'}
+                {authed && !demo && (p.is_me ? ' in your circuits' : ' in your shared circuits')}
               </span>
             </p>
           </div>

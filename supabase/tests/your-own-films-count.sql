@@ -1,6 +1,7 @@
--- On your own page the 🎬 Movies card counts your films in no circuit too, and nobody else is told of
--- them (docs/2027-01-01-your-own-films-count-on-your-page.DRAFT.sql). Asked of get_member_profile as
--- real members, who add and rate their titles under RLS with the statements the app sends.
+-- On your own page the 🎬 Movies card counts every film you have rated, and nobody else is told of the
+-- ones they are not shown (docs/2027-01-01-your-own-films-count-on-your-page.DRAFT.sql). Asked of
+-- get_member_profile as real members, who add and rate their titles under RLS with the statements the
+-- app sends.
 --
 -- ⛔ NEEDS 20270101044038_movies_card_counts_ratings AND THE DRAFT LOADED FIRST. Without the draft it
 -- goes red, for your own page and nothing else: somebody in no circuit who has rated films is told 0.
@@ -8,20 +9,22 @@
 -- a throwaway database has been built from the baseline and seed, and it rolls back. NEVER against
 -- production: it writes.
 --
--- THE CAST: `alone`, in no circuit; `both`, who keeps titles in a circuit and in none; their
--- `friend`, who shares no circuit with either; `mate`, in a circuit with `both` and nobody's friend;
--- a `stranger`, who is neither; and the site's `admin`, who is neither too.
+-- THE CAST: `alone`, in no circuit; `both`, who keeps titles in circuits and in none; their
+-- `friend`, who shares no circuit with either; `mate`, in two circuits with `both`, who asks at the
+-- end to be their friend and then is one; a `stranger`, who is neither; and the site's `admin`, who
+-- is neither too.
 --
 -- HOW IT ASKS: one thing happens at a time (somebody rates a film, or a beer, or leaves a circuit),
 -- and after each, all six are asked for all six pages. It says who should be told of one film more
 -- or one fewer, and everybody else must be told the same number as a moment before.
 --
 -- WHAT IT ASKS:
---   A  your own page: your films count, in a circuit or in none. A beer does not, nor a film you have
---      not rated, nor one in a circuit you have left, as before. Moving a title to a circuit does not
---      count it twice
+--   A  your own page: every film you have rated counts, in a circuit, in none, or in one you have
+--      left. A beer or a TV show does not, nor a film you have not rated. Moving a title to a circuit
+--      does not count it twice
 --   B  somebody else's page: only films in circuits you are both in, as before. Not a friend, not a
---      circuit mate, not a stranger and not the admin is told that there is anything else
+--      circuit mate, not one who is both or who has asked to be, not a stranger and not the admin is
+--      told that there is anything else
 --   C  a page with its Activity at "Only me", where a new account starts: its owner is told the same
 --      number, and nobody else is told of any
 --   D  nobody is told of more films than they could open themselves
@@ -63,14 +66,15 @@ insert into public.friendships (user_a, user_b, requested_by, status, responded_
 select least(f.uid, w.uid), greatest(f.uid, w.uid), f.uid, 'accepted', now()
   from who f, who w where f.k = 'friend' and w.k in ('alone', 'both');
 
--- `ours` holds both and their mate. `left` holds both, until they leave it
+-- `ours` and `left` hold both and their mate, until both leave `left`
 insert into public.circuit_groups (id, name, created_by) values
   ('00000000-0000-4000-b000-0000000000c1', 'Ours', (select uid from who where k = 'mate')),
   ('00000000-0000-4000-b000-0000000000c2', 'Left', (select uid from who where k = 'both'));
 insert into public.circuit_group_members (group_id, user_id) values
   ('00000000-0000-4000-b000-0000000000c1', (select uid from who where k = 'both')),
   ('00000000-0000-4000-b000-0000000000c1', (select uid from who where k = 'mate')),
-  ('00000000-0000-4000-b000-0000000000c2', (select uid from who where k = 'both'));
+  ('00000000-0000-4000-b000-0000000000c2', (select uid from who where k = 'both')),
+  ('00000000-0000-4000-b000-0000000000c2', (select uid from who where k = 'mate'));
 
 /* from here, whoever is asking is `p_k`, signed in */
 create function pg_temp.be(p_k text) returns void language sql as $fn$
@@ -169,6 +173,8 @@ select pg_temp.adds('alone', 'of-alone-film', 'movie', null, '{"score":81,"revie
 select pg_temp.told('a film in no circuit', 'alone', '{alone}');
 select pg_temp.adds('alone', 'of-alone-beer', 'beer', null, '{"score":64}');
 select pg_temp.told('a beer in no circuit', 'alone', '{}');
+select pg_temp.adds('alone', 'of-alone-show', 'tv', null, '{"score":66}');
+select pg_temp.told('a TV show in no circuit', 'alone', '{}');
 select pg_temp.adds('alone', 'of-alone-vibe', 'movie', null, '{"icons":["🍿"]}');
 select pg_temp.told('a film in no circuit, with a vibe and no score', 'alone', '{alone}');
 select pg_temp.adds('alone', 'of-alone-unrated', 'movie', null, null);
@@ -195,16 +201,33 @@ select pg_temp.told('a film moved out of no circuit into one', 'both', '{mate}')
 select pg_temp.be('mate');
 insert into public.circuit_ratings (movie_id, user_id, score) values ('of-both-film', auth.uid(), 12);
 select pg_temp.told('a mate rates a film of yours', 'mate', '{mate,both}');
+select pg_temp.adds('mate', 'of-mate-film', 'movie', null, '{"score":13}');
+select pg_temp.told('a film in no circuit, by the mate', 'mate', '{mate}');
 
--- a circuit you leave takes its films off your page, as it does today: they are in a circuit, and it
--- is not one of yours
+-- a film in a circuit you leave stays on your own page, because you rated it and can still open it.
+-- The mate who is still there is told of one fewer, as today: it is not in a circuit you are both in
 select pg_temp.adds('both', 'of-left-film', 'movie', '00000000-0000-4000-b000-0000000000c2', '{"score":75}');
-select pg_temp.told('a film in a second circuit', 'both', '{both}');
+select pg_temp.told('a film in a second circuit', 'both', '{both,mate}');
 reset role;
 delete from public.circuit_group_members
  where group_id = '00000000-0000-4000-b000-0000000000c2' and user_id = (select uid from who where k = 'both');
 set local role authenticated;
-select pg_temp.told('a film in a circuit you have left', 'both', '{}', '{both}');
+select pg_temp.told('a film in a circuit you have left', 'both', '{}', '{mate}');
+
+-- somebody in a circuit with you who is your friend too. Asking tells neither of the two anything,
+-- and nor does saying yes
+reset role;
+insert into public.friendships (user_a, user_b, requested_by, status)
+select least(m.uid, b.uid), greatest(m.uid, b.uid), m.uid, 'pending'
+  from who m, who b where m.k = 'mate' and b.k = 'both';
+set local role authenticated;
+select pg_temp.told('a mate asks to be friends', 'both', '{}');
+reset role;
+update public.friendships f set status = 'accepted', responded_at = now()
+  from who m, who b where m.k = 'mate' and b.k = 'both'
+   and f.user_a = least(m.uid, b.uid) and f.user_b = greatest(m.uid, b.uid);
+set local role authenticated;
+select pg_temp.told('a mate who is a friend too', 'both', '{}');
 
 -- ── every answer, whole ───────────────────────────────────────────────────────────────────────
 select v.k || ' asks for ' || p.k || ': ' || pg_temp.page(v.k, p.k)::text as answer
@@ -217,7 +240,7 @@ set local role authenticated;
 insert into fails
 select 'C Activity at Only me', x.viewer || ', on the page of ' || x.page || ': expected ' || x.want || ', told ' || coalesce(x.n::text, 'nothing')
   from (select v.k as viewer, p.k as page, (pg_temp.page(v.k, p.k) ->> 'movies_rated')::int as n,
-               case when v.k <> p.k then 0 when p.k = 'alone' then 2 else 3 end as want
+               case when v.k <> p.k then 0 when p.k = 'alone' then 2 else 4 end as want
           from who v, who p where p.k in ('alone', 'both')) x
  where x.n is distinct from x.want;
 reset role;
@@ -242,6 +265,6 @@ begin
       (select string_agg(check_name || coalesce(' — ' || nullif(detail, ''), ''), E'\n  ' order by check_name, detail) from fails);
   end if;
 end $$;
-select 'your own films count on your own page: all checks passed' as result;
+select 'every film of yours counts on your own page: all checks passed' as result;
 
 rollback;
