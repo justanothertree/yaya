@@ -1082,6 +1082,163 @@ jobs:
           psql "$DB_URL" -v ON_ERROR_STOP=1 -q -1 -f "$MR"
           echo "rolled back: circuit_movie_stamp_creator is production's again"
 
+      # ⏸ DRAFT, NOT APPLIED: on your own page the Movies card counts every film you have rated, and
+      # nobody else is told of the ones they are not shown
+      # (docs/2027-01-01-your-own-films-count-on-your-page.DRAFT.sql, OPEN-DECISIONS §113). Until then
+      # somebody in no circuit who has rated films is told of none. As above there is no `db reset`: this
+      # puts on the migration the draft was written on, checks that the function's md5 is then
+      # production's, and takes it off again. Production's function is asked first: red for your own page
+      # (seven times as it happens, twice with Activity at "Only me") and for nothing else. Then the draft, which must refuse a function it was not written from and one that
+      # can be called signed out, and is green on production's, with no other function, policy or trigger
+      # touched. ⚠️ THE TEST PRINTS WHAT SIX PEOPLE ARE TOLD ABOUT SIX PAGES, whole, and the two sets are
+      # compared: three people's own number may differ, and nothing else at all. It runs AGAIN, which must
+      # refuse. Then wrong versions, each red for its own line, and the rollback, byte for byte.
+      - name: Run the your own films checks
+        run: |
+          DB_URL="$(supabase status -o env | grep '^DB_URL=' | cut -d= -f2- | tr -d '"')"
+          if [ -z "$DB_URL" ]; then
+            DB_URL="postgresql://postgres:postgres@127.0.0.1:54322/postgres"
+          fi
+          # two migrations the dump does not have: what the draft was written on, and the select policy
+          # production has had since 27 Dec, so that the policies are production's
+          C=supabase/migrations/20270101044038_movies_card_counts_ratings.sql
+          CR=docs/2026-12-30-movies-card-counts-ratings.ROLLBACK.sql
+          M=supabase/migrations/20261227235735_new_reviews_and_pools_can_be_saved.sql
+          MR=docs/2026-12-25-new-reviews-and-pools-can-be-saved.ROLLBACK.sql
+          D=docs/2027-01-01-your-own-films-count-on-your-page.DRAFT.sql
+          R=docs/2027-01-01-your-own-films-count-on-your-page.ROLLBACK.sql
+          T=supabase/tests/your-own-films-count.sql
+          FN="'public.get_member_profile(text)'::regprocedure"
+          def() { psql "$DB_URL" -v ON_ERROR_STOP=1 -At -c "select md5(pg_get_functiondef($FN))"; }
+          # everything else the draft could have touched: functions and who may call them, policies, triggers
+          others() {
+            psql "$DB_URL" -v ON_ERROR_STOP=1 -At \
+              -c "select count(*) || ' functions ' || md5(string_agg(case when p.oid = $FN then '' else md5(pg_get_functiondef(p.oid)) end || coalesce(p.proacl::text, ''), ',' order by p.oid)) from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prokind = 'f'" \
+              -c "select count(*) || ' policies ' || md5(string_agg(concat_ws(' ', polrelid, polname, polcmd, polroles, pg_get_expr(polqual, polrelid), pg_get_expr(polwithcheck, polrelid)), ',' order by oid)) from pg_policy" \
+              -c "select count(*) || ' triggers ' || md5(string_agg(pg_get_triggerdef(oid) || tgenabled::text, ',' order by oid)) from pg_trigger where not tgisinternal"
+          }
+          # the function's text without the one statement the draft changes, and the 36 answers
+          rest() {
+            psql "$DB_URL" -v ON_ERROR_STOP=1 -At -c "select prosrc from pg_proc where oid = $FN" |
+              sed -e '/^  select case when v_can then count(/,/;$/d'
+          }
+          answers() { sed -nE 's/^ *([a-z]+ asks for [a-z]+: .*[^ ]) *$/\1/p' "$1"; }
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -q -1 -f "$M"
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -q -1 -f "$C"
+          before="$(def)"
+          if [ "$before" != "f802bc08e081ac3951c0fb929f2126cd" ]; then
+            echo "::error title=Not production's get_member_profile::$before"; exit 1
+          fi
+          others > /tmp/of-others-before.txt
+          rest > /tmp/of-rest-before.txt
+          echo "production's get_member_profile: $before"; cat /tmp/of-others-before.txt
+
+          # 1. production's function: red, for your own page and nothing else
+          if psql "$DB_URL" -v ON_ERROR_STOP=1 -f "$T" > /tmp/of.out 2>&1; then
+            echo "::error::the own films test passed production's function, so it cannot see the gap"; exit 1
+          fi
+          if ! grep -q 'YOUR OWN FILMS FAILED' /tmp/of.out; then
+            echo "::error::production's function went red, but not for that:"; cat /tmp/of.out; exit 1
+          fi
+          grep -E 'YOUR OWN FILMS FAILED|^  [A-E] ' /tmp/of.out
+          red="$(grep -oE '(FAILED: |^  )[A-E] ' /tmp/of.out | grep -oE '[A-E] $' | tr -d ' \n' || true)"
+          if [ "$red" != "AAAAAAACC" ]; then
+            echo "::error::production's function should fail A seven times and C twice; it failed '$red'"
+            cat /tmp/of.out; exit 1
+          fi
+          answers /tmp/of.out > /tmp/of-answers-before.txt
+          echo "RED as it should be: production's function, for your own page and nothing else"
+
+          # 2. the draft: refuses what it was not written for, then green with nothing else touched
+          refuses() { # refuses WHAT WORDS psql-args...
+            local what="$1" words="$2"; shift 2
+            if psql "$DB_URL" -v ON_ERROR_STOP=1 -q "$@" > /tmp/od.out 2>&1; then echo "::error::the draft did not refuse $what"; exit 1; fi
+            grep -qF "$words" /tmp/od.out || { echo "::error::$what failed, but not by refusing:"; cat /tmp/od.out; exit 1; }
+            echo "refused as it should be: $what"
+          }
+          refuses "a function that is not production's" 'is not the text this was written against' -c "begin" \
+            -c "alter function public.get_member_profile(text) stable" -f "$D"
+          refuses "a function that can be called signed out" 'can be called signed out' -c "begin" \
+            -c "grant execute on function public.get_member_profile(text) to anon" -f "$D"
+          refuses "the rollback, before the draft" 'nothing to roll back' -1 -f "$R"
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -q -1 -f "$D"
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -f "$T" > /tmp/of.out 2>&1 || { cat /tmp/of.out; exit 1; }
+          grep 'all checks passed' /tmp/of.out
+          others > /tmp/of-others-after.txt
+          rest > /tmp/of-rest-after.txt
+          if [ "$(wc -l < /tmp/of-rest-before.txt)" -lt 100 ] || ! diff /tmp/of-others-before.txt /tmp/of-others-after.txt ||
+             ! diff /tmp/of-rest-before.txt /tmp/of-rest-after.txt; then
+            echo "::error title=The draft changes more than its one statement::see the diff above"; exit 1
+          fi
+          # what anybody is told, before and after: three people's own number, and not one other character
+          answers /tmp/of.out > /tmp/of-answers-after.txt
+          changed="$(diff /tmp/of-answers-before.txt /tmp/of-answers-after.txt | sed -nE 's/^> ([^:]*): .*/\1/p' | tr '\n' ',' || true)"
+          for f in before after; do sed -E 's/"movies_rated": [0-9]+/"movies_rated": n/' "/tmp/of-answers-$f.txt" > "/tmp/of-words-$f.txt"; done
+          if [ "$(wc -l < /tmp/of-answers-before.txt)" != "36" ] || [ "$changed" != "alone asks for alone,both asks for both,mate asks for mate," ] ||
+             ! diff /tmp/of-words-before.txt /tmp/of-words-after.txt; then
+            echo "::error title=The draft tells somebody else something::changed: $changed"
+            diff /tmp/of-answers-before.txt /tmp/of-answers-after.txt; exit 1
+          fi
+          echo "the same as before for everybody else: 33 of 36 answers, and three people's own number"
+          echo "the draft's get_member_profile: $(def)"
+          refuses "the draft, run twice" 'already counts every film of yours' -1 -f "$D"
+
+          # 3. wrong versions of the draft. The last line of its condition is the one most of them change
+          fn() { sed -n '/^create or replace function public.get_member_profile/,/^\$function\$;$/p' "$D"; }
+          told() { fn | sed "s/^      or v_target = v_viewer);\$/      or $1);/"; }
+          too() { told "v_target = v_viewer or $1"; }
+          mine() { fn | sed "s/^  where r\.user_id = v_target\$/  where $1/"; }
+          for wrong in everybody a-friend a-mate friend-and-mate asked-them asked-by-them a-stranger the-admin owner-has-left only-if-in-none not-left only-those beers-too shows-too scored-only unrated-too everybodys everybodys-alone others-nothing no-gate gate-for-others callable no-path; do
+            case "$wrong" in
+              everybody)        check='D more films than they could open: a film in no circuit — friend, on the page of alone'; sql="$(too "mv.group_id is null")" ;;
+              a-friend)         check='B a film in no circuit — friend, on the page of alone';     sql="$(too "v_friend = 'friends'")" ;;
+              a-mate)           check='B a film in no circuit, by somebody in a circuit — mate, on the page of both'; sql="$(too "v_groups <> '[]'")" ;;
+              friend-and-mate)  check='B a mate who is a friend too — mate, on the page of both';  sql="$(too "(v_friend = 'friends' and v_groups <> '[]')")" ;;
+              asked-them)       check='B a mate asks to be friends — mate, on the page of both';   sql="$(too "v_friend = 'pending_out'")" ;;
+              asked-by-them)    check='B a mate asks to be friends — both, on the page of mate';   sql="$(too "v_friend = 'pending_in'")" ;;
+              a-stranger)       check='B a film in no circuit — stranger, on the page of alone';   sql="$(too "v_friend is null")" ;;
+              the-admin)        check='B a film in no circuit — admin, on the page of alone';      sql="$(too "public.is_admin()")" ;;
+              owner-has-left)   check='B a film in a circuit you have left — mate, on the page of both'; sql="$(too "mv.group_id in (select m.group_id from public.circuit_group_members m where m.user_id = v_viewer)")" ;;
+              only-if-in-none)  check='A a film in no circuit, by somebody in a circuit';          sql="$(told "(v_target = v_viewer and v_groups = '[]')")" ;;
+              not-left)         check='A a film in a circuit you have left';                       sql="$(told "(v_target = v_viewer and mv.group_id is null)")" ;;
+              only-those)       check='A a film in a circuit — both, on their own page';           sql="$(told "(v_target = v_viewer and mv.group_id is null)" | sed 's/^    and (mv\.group_id in ($/    and (v_target <> v_viewer and mv.group_id in (/')" ;;
+              beers-too)        check='A a beer in no circuit';                                    sql="$(fn | sed "s/^    and mv\.kind = 'movie'\$/    and (mv.kind = 'movie' or mv.group_id is null)/")" ;;
+              shows-too)        check='A a TV show in no circuit';                                 sql="$(fn | sed "s/^    and mv\.kind = 'movie'\$/    and (mv.kind = 'movie' or (mv.group_id is null and mv.kind <> 'beer'))/")" ;;
+              scored-only)      check='A a film in no circuit, with a vibe and no score';          sql="$(mine 'r.user_id = v_target and (r.score is not null or mv.group_id is not null)')" ;;
+              unrated-too)      check='A a film in no circuit, not rated yet';                     sql="$(mine '(r.user_id = v_target or (r.user_id is null and mv.created_by = v_target))' | sed 's/^  join public\.circuit_movies mv on/  right join public.circuit_movies mv on/')" ;;
+              everybodys)       check='A a mate rates a film of yours — both, on their own page';  sql="$(mine 'true')" ;;
+              everybodys-alone) check='A a film in no circuit — both, on their own page';          sql="$(mine '(r.user_id = v_target or mv.group_id is null)')" ;;
+              others-nothing)   check='B a film in a circuit — mate, on the page of both';         sql="$(fn | sed 's/^  select case when v_can then count(/  select case when v_can and v_target = v_viewer then count(/')" ;;
+              no-gate)          check='C Activity at Only me — mate, on the page of both';         sql="$(fn | sed 's/^  select case when v_can then count(\*)::int else 0 end into v_movies$/  select count(*)::int into v_movies/')" ;;
+              gate-for-others)  check='C Activity at Only me — mate, on the page of both';         sql="$(fn | sed "s/^  select case when v_can then count(/  select case when v_can or v_friend = 'friends' then count(/")" ;;
+              callable)         check='E the function is not called or run as it was';             sql="$(fn) grant execute on function public.get_member_profile(text) to anon;" ;;
+              no-path)          check='E the function is not called or run as it was';             sql="$(fn | sed "/^ set search_path to 'public'$/d")" ;;
+            esac
+            if [ -z "$(fn)" ] || [ "$sql" = "$(fn)" ]; then echo "::error::a perturbation changed nothing: $wrong"; exit 1; fi
+            if psql "$DB_URL" -v ON_ERROR_STOP=1 -c "begin" -c "$sql" -f "$T" > /tmp/ow.out 2>&1; then
+              echo "::error::the own films test passed a wrong version: $wrong"; exit 1
+            fi
+            if ! grep -qE "(YOUR OWN FILMS FAILED: |^  )$check" /tmp/ow.out; then
+              echo "::error::the wrong version '$wrong' did not go red for '$check':"; cat /tmp/ow.out; exit 1
+            fi
+            echo "RED as it should be: $wrong"; grep -m 6 -E 'YOUR OWN FILMS FAILED|^  [A-E] ' /tmp/ow.out
+          done
+          if [ "$(def)" = "$before" ]; then
+            echo "::error::the draft is not in place after the wrong versions rolled back"; exit 1
+          fi
+
+          # 4. the rollback gives production's function back, byte for byte, and the database as it was
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -q -1 -f "$R"
+          after="$(def)"
+          others > /tmp/of-others-after.txt
+          if [ "$after" != "$before" ] || ! diff /tmp/of-others-before.txt /tmp/of-others-after.txt; then
+            echo "before: $before"; echo "after:  $after"
+            echo "::error title=The rollback is not a way back::see above"; exit 1
+          fi
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -q -1 -f "$CR"
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -q -1 -f "$MR"
+          echo "rolled back: get_member_profile is production's again"
+
       # Who sees a new member's ratings: in Feed, on their page, and signed out
       # (supabase/tests/feed-and-new-members.sql). NOTHING IS PROPOSED HERE: it asks what production
       # does now, so that a change to any of it is noticed. Somebody who has just signed up reaches
