@@ -229,14 +229,17 @@ function RateForm({
     )
   }
   /* ⚠️ AND WHAT HAD THE FOCUS CAN HAVE GONE WITH THE OLD ONE: Clear, the ＋ of a vibe, or Retry. It went to
-     the page behind, and the next Tab began again at ✕. So it goes to the one button always here. */
+     the page behind, and the next Tab began again at ✕. So it goes to the one button always here.
+     Hidden is gone too, and a browser goes on naming what it has just hidden for a moment. */
   const moreButton = useRef<HTMLButtonElement>(null)
+  const foot = useRef<HTMLDivElement>(null)
   const landed = useRef({ again, canSave })
   useEffect(() => {
     const was = landed.current
     if (was.again === again && was.canSave === canSave) return
     landed.current = { again, canSave }
-    if (focusIsLoose(document.activeElement, document.body, false))
+    const at = document.activeElement
+    if (focusIsLoose(at, document.body, !!at?.closest('[hidden]')))
       moreButton.current?.focus({ preventScroll: true })
   }, [again, canSave])
   const shot = useSeenPicture(picture)
@@ -388,10 +391,10 @@ function RateForm({
       }
       onClose={onClose}
       footer={
-        <div className="rate-foot">
+        <div className="rate-foot" ref={foot} tabIndex={-1}>
           {/* why Save is off, said where Save is: the room's own notice is behind this sheet, and at the
               top of the part that scrolls it was out of sight of somebody writing a note */}
-          <BoardLoad what="the ratings" late={late} />
+          <BoardLoad what="the ratings" late={late} onRetry={() => foot.current?.focus()} />
           {/* ⚠️ DOWN HERE, WHERE IT IS SEEN WHATEVER IS FOLDED OR SCROLLED AWAY */}
           <p className="rate-says" role="status">
             {coming

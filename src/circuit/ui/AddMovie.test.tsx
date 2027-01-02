@@ -363,6 +363,23 @@ describe('where it goes', () => {
     expect(sent).toMatchObject([{ title: 'Fargo', groupId: 'g-crew' }])
   })
 
+  it('and again when nothing has come of that for a while', async () => {
+    await board({ groups: [] })
+    open()
+    land({ loadFailed: ['circuit_groups'] })
+    vi.useFakeTimers()
+    try {
+      again = new Promise(() => {})
+      fireEvent.click(chip('Retry'))
+      await act(async () => void (await vi.advanceTimersByTimeAsync(19_000)))
+      expect(screen.queryByRole('alert')).toBeNull()
+      await act(async () => void (await vi.advanceTimersByTimeAsync(1_500)))
+      expect(chip('Retry')).toBeTruthy()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   /* ⚠️ into another of yours, it would be shown to people nobody mentioned */
   it('is Just me when the circuit it was going to is not yours any more, and says so', async () => {
     await board({ groups: [CREW, CLUB], groupsLoaded: true, movies: [inGroup('a', 'g-club')] })

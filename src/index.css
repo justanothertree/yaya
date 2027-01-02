@@ -23752,6 +23752,9 @@ button.chron-runnote-n {
   align-items: center;
 }
 .pics-pick {
+  /* ⚠️ the file input in it is clipped to a pixel and absolutely placed. With nothing to be placed in, it
+     sat far below the sheet it is in and made the page behind scroll, sheet and all */
+  position: relative;
   display: inline-block;
   min-height: 44px;
   line-height: 1.6;

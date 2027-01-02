@@ -81,7 +81,9 @@ export function withSaved(was: RateFields, now: RateFields, saved: RateFields): 
     const same = (a: T, b: T) => JSON.stringify(a) === JSON.stringify(b)
     if (same(n, w)) return s
     if (same(s, w)) return n
-    return n == null || (n as { length?: number }).length === 0 ? s : n
+    /* a note of one line break looks empty, and is saved as no note */
+    const nothing = typeof n === 'string' ? !n.trim() : n == null
+    return nothing ? s : n
   }
   /* a list is as many parts as there are different things in it, and a part is how often it is there:
      one tap on a vibe here is not about the ones that were put on with a phone */

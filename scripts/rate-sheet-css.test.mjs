@@ -70,6 +70,17 @@ describe('the rating dialog, under a thumb', () => {
       expect(value(box, 'min-height'), box).toBe('44px')
   })
 
+  /* ⚠️ THE FILE INPUT IS CLIPPED TO A PIXEL AND STILL HAS A PLACE ON THE PAGE. With nothing around it
+     positioned, that place was hundreds of pixels under the sheet, in the dark backdrop, which could then
+     be scrolled: one more swipe at the end took the whole dialog off the top (review, 2 Jan 2027) */
+  it('keeps the photo control inside the part that scrolls', () => {
+    const site = rulesOf(
+      readFileSync(join('src', 'index.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, ''),
+    )
+    const pick = site.filter((r) => r.selectors.includes('.pics-pick') && !r.when)
+    expect(pick.map((r) => r.body).join()).toMatch(/position:\s*relative/)
+  })
+
   /* ⚠️ THE SITE HAS A RULE FOR EVERY FIELD UNDER A THUMB, AND IT WINS: 40px, with more weight than a
      class. The box asked for a min-height of 44, this file said it had one, and a phone drew 40. */
   it('asks nothing of a field that the rule for every field would take back', () => {

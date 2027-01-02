@@ -265,6 +265,10 @@
 .rate-foot {
   width: 100%;
 }
+/* where the focus waits while Retry is greyed, and nothing to press itself */
+.rate-foot:focus {
+  outline: none;
+}
 .rate-do {
   display: flex;
   flex-wrap: wrap;

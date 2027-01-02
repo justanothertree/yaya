@@ -8,6 +8,7 @@ import { REVIEW_KINDS, kindOf } from '../reviewKinds'
 import { defaultMovieGroup } from './movieMeta'
 import { Modal } from './Modal'
 import { CouldNotLoad } from '../../ui/CouldNotLoad'
+import { answered } from '../../auth/answered'
 import { peekPersistedUserId } from '../../finance/auth'
 import { todayISO } from '../dates'
 
@@ -91,7 +92,9 @@ export function AddMovie({
     /* before the button that has the focus goes */
     toldBox.current?.focus()
     setAsking(true)
-    void circuitStore.refresh().finally(() => setAsking(false))
+    void answered(circuitStore.refresh())
+      .catch(() => undefined)
+      .finally(() => setAsking(false))
   }
 
   const save = () => {

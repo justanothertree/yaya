@@ -12,6 +12,7 @@ import { isBare, stepDay } from './sessions'
 import { useSyncExternalStore } from 'react'
 import type { CircuitAdapter } from './adapter'
 import { showToast } from './toast'
+import { answered } from '../auth/answered'
 import { isAuthDenial, peekPersistedUserId } from '../finance/auth'
 import type {
   CircuitState,
@@ -247,9 +248,10 @@ export function createCircuitStore(): CircuitStore {
    */
   const held = ({ op, out }: { op: Op; out: boolean }) =>
     out && (op.coll === 'movies' || op.coll === 'ratings')
-  /** how long a refresh that is out holds up the next, as long as the adapter waits for a write */
-  const REFRESH_WAIT_MS = 15_000
-  /** the refresh that is out, and the one to run after it — see refresh */
+  /** how many refreshes have been asked for, and which of them is on screen */
+  let asked = 0
+  let shown = 0
+  /** the refresh that is out, or has been for too long to wait for, and the one to run after it */
   let refreshing: Promise<void> | null = null
   let queued: Promise<void> | null = null
 
@@ -467,7 +469,7 @@ export function createCircuitStore(): CircuitStore {
      * dropped the very change it was made for: a circuit joined while the Circuit was refreshing
      * was not on the board (found 4 Dec 2026). Every caller in that window shares the one run
      * after, so a burst still costs two fetches, and each caller's promise settles once the board
-     * includes the moment it asked, or fifteen seconds after that was asked for with no answer.
+     * includes the moment it asked.
      *
      * ⚠️ THIS ORDERS refresh() AGAINST refresh() AND NOTHING ELSE. The room's first load, the
      * refresh behind a kept board and a friend's edit all fetch the board too, outside this queue —
@@ -485,24 +487,28 @@ export function createCircuitStore(): CircuitStore {
       }
       const a = adapter
       const reload = a.reload!
+      const mine = ++asked
       const answer = (async () => {
         try {
           const next = await reload()
-          if (adapter === a) adoptState(withRecent(next))
+          /* nor over the answer to one asked for since, when it comes after it */
+          if (adapter !== a || mine < shown) return
+          shown = mine
+          adoptState(withRecent(next))
         } catch {
           /* the board on screen stays; the next change or reload brings the rest */
         }
       })()
-      /* ⚠️ NOT FOR EVER. On a line that had stalled, whatever was asked for next waited behind one that was
-         not coming: Retry sent nothing, and said so for ever. It may still land, and which of two boards
-         is the later is the adapter's to say */
-      let clock: ReturnType<typeof setTimeout>
-      const enough = new Promise<void>((done) => (clock = setTimeout(done, REFRESH_WAIT_MS)))
-      refreshing = Promise.race([answer, enough]).finally(() => {
-        clearTimeout(clock)
-        refreshing = null
-      })
-      return refreshing
+      /* ⚠️ THE NEXT ONE DOES NOT WAIT FOR EVER, AND WHOEVER ASKED DOES. On a line that had stalled, whatever
+         was asked for next waited behind one that was not coming, so Retry sent nothing. But to say
+         "answered" when it was not is worse: a circuit just joined offered Add me beside the claim the join
+         had filed (review, 2 Jan 2027). A button that is waiting has its own limit, where it is drawn. */
+      refreshing = answered(answer)
+        .catch(() => undefined)
+        .finally(() => {
+          refreshing = null
+        })
+      return answer
     },
     getState: () => state,
     subscribe(listener) {

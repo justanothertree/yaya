@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from 'react'
+import { answered } from '../../auth/answered'
 import { circuitStore, useCircuit } from '../store'
 import { CouldNotLoad } from '../../ui/CouldNotLoad'
 
@@ -17,11 +18,14 @@ import { CouldNotLoad } from '../../ui/CouldNotLoad'
 export function BoardLoad({
   what = 'the board',
   late = false,
+  onRetry,
   children,
 }: {
   what?: string
   /** it has neither come nor failed, for longer than this surface will wait */
   late?: boolean
+  /** Retry was pressed, and is about to be greyed with the focus on it */
+  onRetry?: () => void
   children?: ReactNode
 }) {
   const state = useCircuit()
@@ -32,8 +36,12 @@ export function BoardLoad({
       what={what}
       retrying={retrying}
       onRetry={() => {
+        onRetry?.()
         setRetrying(true)
-        void circuitStore.refresh().finally(() => setRetrying(false))
+        /* and not for ever: by then pressing it again sends another */
+        void answered(circuitStore.refresh())
+          .catch(() => undefined)
+          .finally(() => setRetrying(false))
       }}
     />
   )

@@ -552,6 +552,14 @@ describe('a board that is on its way', () => {
 
   it('and half a number that is there already is left under the caret', () => {
     const picked = vi.spyOn(HTMLInputElement.prototype, 'select')
+    /* nor one that is put right as it is typed: 150 is 100, and this dialog said so, not the server */
+    open()
+    box().focus()
+    for (const typed of ['150', '-5', '7.6', '800']) {
+      fireEvent.change(box(), { target: { value: typed } })
+      expect(picked, typed).not.toHaveBeenCalled()
+    }
+    cleanup()
     state = kept([title({ score: 64 })])
     const ui = open({ score: 64 })
     box().focus()
@@ -578,6 +586,18 @@ describe('a board that is on its way', () => {
     expect(write.save).toHaveBeenCalledWith(
       expect.objectContaining({ icons: ['pop', 'pop', 'zzz'] }),
     )
+  })
+
+  it('says that yours is kept when it is only the note that is', () => {
+    state = kept([title({ score: 50 })])
+    const ui = open({ score: 50 })
+    unfold()
+    fireEvent.change(screen.getByRole('textbox', { name: 'Hot take' }), { target: { value: 'hm' } })
+    land(ui, { score: 80 })
+    expect([box().value, says()]).toEqual([
+      '80',
+      'Your saved rating had changed. What you filled in here is kept.',
+    ])
   })
 
   it('a tag half typed is still there, and is said to be', async () => {
@@ -643,12 +663,49 @@ describe('a board that is on its way', () => {
     screen.getByRole('button', { name: 'Clear score' }).focus()
     land(ui, { score: null, review: { note: 'no score' } })
     expect(document.activeElement).toBe(more())
+    cleanup()
+    /* hidden, and not gone: a browser still names it for a moment, and then it is the page behind too */
+    state = kept([title({ score: 50 })])
+    const again = open({ score: 50 })
+    unfold()
+    document.querySelector<HTMLElement>('input[type=file]')!.focus()
+    land(again, FULL)
+    expect(document.activeElement).toBe(more())
+  })
+
+  it('and when it was on Retry, and the board came by itself', async () => {
+    vi.useFakeTimers()
+    state = kept([title({ score: 50 })])
+    const ui = open({ score: 50 })
+    await act(async () => void (await vi.advanceTimersByTimeAsync(15_500)))
+    screen.getByRole('button', { name: 'Retry' }).focus()
+    land(ui, { score: 50 })
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(document.activeElement).toBe(more())
+  })
+
+  it('but it is taken from nothing that is still there', () => {
+    for (const at of [
+      () => box(),
+      () => screen.getByRole('textbox', { name: 'Hot take' }),
+      () => screen.getByRole('slider'),
+    ]) {
+      state = kept([title({ score: 50 })])
+      const ui = open({ score: 50 })
+      unfold()
+      const on = at()
+      on.focus()
+      land(ui, FULL)
+      expect(document.activeElement).toBe(on)
+      cleanup()
+    }
   })
 
   /* a stalled line answers nothing for minutes, and Cancel, which loses the score, was the only way out */
   it('says so when it is a long time coming, with a way to ask again', async () => {
     vi.useFakeTimers()
     state = kept([title()])
+    write.refresh.mockImplementationOnce(() => new Promise(() => {}))
     const ui = open()
     fireEvent.click(screen.getByRole('radio', { name: '3 out of 10' }))
     const wait = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)))
@@ -663,12 +720,22 @@ describe('a board that is on its way', () => {
     expect(screen.getByRole('alert').closest('.rate-foot')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
     expect(write.refresh).toHaveBeenCalledTimes(1)
-    /* that one came to nothing either, and it can be asked again */
-    await settle()
+    /* ⚠️ the button is greyed, and the focus went with it to the page behind: a space there scrolled it */
+    const foot = document.activeElement!
+    /* a browser gives the focus to no div that does not ask for it, and the one in these tests does */
+    expect([foot.className, foot.getAttribute('tabindex')]).toEqual(['rate-foot', '-1'])
+    await wait(19_000)
+    expect((screen.getByRole('button', { name: 'Retrying…' }) as HTMLButtonElement).disabled).toBe(
+      true,
+    )
+    /* that one is not coming either, and it can be asked again */
+    await wait(1_500)
     expect((screen.getByRole('button', { name: 'Retry' }) as HTMLButtonElement).disabled).toBe(
       false,
     )
+    expect(document.activeElement).toBe(foot)
     land(ui)
+    expect(document.activeElement).toBe(foot)
     expect(vi.getTimerCount()).toBe(0)
     expect(screen.queryByRole('alert')).toBeNull()
     expect(button().disabled).toBe(false)

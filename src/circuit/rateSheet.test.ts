@@ -132,6 +132,16 @@ describe('a form, and a saved rating that turns out to have changed under it', (
     }
   })
 
+  /* a space, or a line break left behind by clearing it: the box looks empty, and is saved as empty */
+  it('takes a note with nothing in it for no note', () => {
+    for (const blank of [' ', '\n', ' \n ']) {
+      expect(withSaved(NONE, { ...NONE, note: blank }, SINCE).note).toBe(SINCE.note)
+      expect(withSaved(ALL, { ...ALL, note: blank }, SINCE).note).toBe(SINCE.note)
+      /* and leaves it there where there is nothing to put in */
+      expect(withSaved(ALL, { ...ALL, note: blank }, ALL).note).toBe(blank)
+    }
+  })
+
   it('takes tags and tips one at a time', () => {
     const was = { ...NONE, tags: ['a', 'b'] }
     const now = { ...NONE, tags: ['b', 'mine'] }
@@ -150,6 +160,9 @@ describe('a form, and a saved rating that turns out to have changed under it', (
     expect(vibes(['fire'], ['fire', 'zzz'], ['pop', 'pop'])).toEqual(['pop', 'pop', 'zzz'])
     /* taken off here, and another put on there: neither is undone */
     expect(vibes(['fire', 'pop'], ['pop'], ['fire', 'pop', 'zzz'])).toEqual(['pop', 'zzz'])
+    /* taken off here, and stacked higher there: what was taken off was one, and nobody here saw three */
+    expect(vibes(['fire'], [], ['fire', 'fire', 'fire'])).toEqual(['fire', 'fire', 'fire'])
+    expect(vibes(['fire'], [], ['pop', 'fire'])).toEqual(['pop'])
     /* stacked higher here, and lower */
     expect(vibes(['pop'], ['pop', 'pop', 'pop'], ['pop', 'zzz'])).toEqual([
       'pop',

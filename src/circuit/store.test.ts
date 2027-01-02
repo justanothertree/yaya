@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
 const toasts: string[] = []
 vi.mock('./toast', () => ({ showToast: (m: string) => void toasts.push(m) }))
@@ -170,36 +170,81 @@ describe('the Circuit opening again', () => {
 
   /* ⚠️ A LINE THAT STALLS ANSWERS NOTHING FOR MINUTES, and everything asked for after it waited behind it:
      Retry sent nothing, and said "Retrying…" for ever (review, 2 Jan 2027) */
-  it('waits behind one that does not answer for fifteen seconds and no longer', async () => {
-    vi.useFakeTimers()
-    try {
+  describe('behind one that does not answer', () => {
+    /** every fetch, in the order they were asked for, each answered when the test says so */
+    async function stalled() {
+      vi.useFakeTimers()
       const s = createCircuitStore()
       const t = stand()
       await s.init(t.a)
-      let late!: () => void
-      const reload = t.a.reload!
-      t.a.reload = () => new Promise((r) => (late = () => r(board([day(99)]))))
-      const stuck = vi.fn()
-      void s.refresh().then(stuck)
-      t.a.reload = reload
-      t.elsewhere([day(4)])
-      const next = vi.fn()
-      void s.refresh().then(next)
-      await vi.advanceTimersByTimeAsync(14_900)
-      expect([stuck, next].map((f) => f.mock.calls.length)).toEqual([0, 0])
-      await vi.advanceTimersByTimeAsync(200)
-      expect([stuck, next].map((f) => f.mock.calls.length)).toEqual([1, 1])
-      expect(s.getState().logs[0].entries[0].val).toBe(4)
-      /* it has not been given up on: which of two boards is the later is the adapter's to say */
-      late()
-      await vi.advanceTimersByTimeAsync(0)
-      expect(s.getState().logs[0].entries[0].val).toBe(99)
-      /* and one that is answered leaves no clock running */
-      await s.refresh()
-      expect(vi.getTimerCount()).toBe(0)
-    } finally {
-      vi.useRealTimers()
+      const out: ((val: number) => Promise<unknown>)[] = []
+      t.a.reload = () =>
+        new Promise((r) =>
+          out.push((val) => {
+            r(board([day(val)]))
+            return vi.advanceTimersByTimeAsync(0)
+          }),
+        )
+      const ask = () => {
+        const done = vi.fn()
+        void s.refresh().then(done)
+        return () => done.mock.calls.length === 1
+      }
+      const val = () => s.getState().logs[0].entries[0].val
+      return { s, t, out, ask, val }
     }
+    afterEach(() => void vi.useRealTimers())
+
+    it('the next waits twenty seconds and no longer', async () => {
+      const { out, ask, val } = await stalled()
+      const first = ask()
+      const next = ask()
+      await vi.advanceTimersByTimeAsync(19_900)
+      expect(out).toHaveLength(1)
+      await vi.advanceTimersByTimeAsync(200)
+      expect(out).toHaveLength(2)
+      /* ⚠️ and neither has been told that it was answered, because neither has */
+      expect([first(), next()]).toEqual([false, false])
+      await out[1](4)
+      expect([first(), next(), val()]).toEqual([false, true, 4])
+      /* the older of the two, after the newer */
+      await out[0](99)
+      expect([first(), val()]).toEqual([true, 4])
+      expect(vi.getTimerCount()).toBe(0)
+    })
+
+    it('and it is shown all the same when it does come, with nothing newer', async () => {
+      const { out, ask, val } = await stalled()
+      const first = ask()
+      await vi.advanceTimersByTimeAsync(60_000)
+      expect(first()).toBe(false)
+      await out[0](4)
+      expect([first(), val()]).toEqual([true, 4])
+    })
+
+    it('and coming late it does not let another out beside the one that is out by then', async () => {
+      const { out, ask } = await stalled()
+      ask()
+      await vi.advanceTimersByTimeAsync(20_100)
+      ask()
+      expect(out).toHaveLength(2)
+      await out[0](4)
+      ask()
+      await vi.advanceTimersByTimeAsync(0)
+      expect(out).toHaveLength(2)
+      await out[1](5)
+      expect(out).toHaveLength(3)
+    })
+
+    it('and not at all over the board of somebody who has signed in since', async () => {
+      const { s, out, ask, val } = await stalled()
+      ask()
+      const theirs = stand()
+      theirs.elsewhere([day(7)])
+      await s.init(theirs.a)
+      await out[0](4)
+      expect(val()).toBe(7)
+    })
   })
 
   it('leaves the board as it was when the fetch fails', async () => {
