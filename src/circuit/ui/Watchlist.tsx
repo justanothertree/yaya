@@ -52,7 +52,7 @@ import { usePoolNames } from './usePoolNames'
 import { CouldNotLoad } from '../../ui/CouldNotLoad'
 import { peekPersistedUserId } from '../../finance/auth'
 import { PoolSheet } from './PoolSheet'
-import { wentTo } from './movieMeta'
+import { useMoviesWithRatings, wentTo } from './movieMeta'
 import { showToast } from '../toast'
 import { useViewGroup } from '../useViewGroup'
 import { voteId, type Movie, type Pool, type WatchlistItem } from '../types'
@@ -89,6 +89,7 @@ function tint(id: string): string {
 
 export function Watchlist() {
   const state = useCircuit()
+  const titles = useMoviesWithRatings()
   /** the circuit the reviews are showing, which is where "Rate it" goes */
   const [viewGroup] = useViewGroup()
   const allWatchlist = state.watchlist
@@ -302,11 +303,15 @@ export function Watchlist() {
    * would walk 250-odd rows per character; the catalogue changes when the data does, and the
    * search is a view of it.
    */
-  const library = useMemo(
-    () => buildLibrary(circuitStore.getState(), inPool),
+  const library = useMemo(() => {
+    /* ⚠️ ONLY THE TITLES THE BOARD WOULD SHOW YOU. An admin is sent everybody's, and from here one press
+       puts the name of one in front of whoever the pool is shared with. Which ones, and nothing else:
+       the scores with them are not for a list that says nothing about who may see them */
+    const yours = new Set(titles.map((m) => m.id))
+    const all = circuitStore.getState()
+    return buildLibrary({ ...all, movies: all.movies.filter((m) => yours.has(m.id)) }, inPool)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [allWatchlist, inPool],
-  )
+  }, [allWatchlist, inPool, titles])
   const matches = useMemo(() => filterLibrary(library, '', query), [library, query])
   /* never offers what is already in this pool: "add the thing that is already there" is the one
      suggestion that can only waste a tap */
@@ -375,8 +380,8 @@ export function Watchlist() {
    *
    * ⚠️ A JUST-ME POOL NEVER PUBLISHES AT ALL. `just_me` and the stand-in LOOSE pool (options
    * that predate pools, and the signed-out demo board) are yours; the film is created with no
-   * group, which `movie_visible` reads as "only the person who rated it". There is no group
-   * question for those, because the honest set of answers is empty.
+   * group, and is on nobody else's board (`isForYou`). There is no group question for those,
+   * because the honest set of answers is empty.
    */
   function rateIt(w: Winner, groupId: string | null) {
     const m: Movie = {

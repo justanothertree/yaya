@@ -83,8 +83,9 @@ const fake = {
       const signals: AbortSignal[] = []
       const q = {
         eq: (col: string, v: unknown) => ((where[col] = v), q),
+        select: () => q,
         abortSignal: (s: AbortSignal) => (signals.push(s), q),
-        then: (done: (a: Answer) => unknown, fail?: (e: unknown) => unknown) => {
+        then: (done: (a: Answer & { data: Row[] }) => unknown, fail?: (e: unknown) => unknown) => {
           const ofTitle = table === 'circuit_movies'
           const asked = request(
             ofTitle ? `drop ${String(where.id)}` : `clear ${String(where.movie_id)}`,
@@ -95,7 +96,7 @@ const fake = {
             },
           )
           for (const s of signals) asked.abortSignal(s)
-          return asked.then(done, fail)
+          return asked.then((a) => ({ ...a, data: [{ id: where.id }] })).then(done, fail)
         },
       }
       return q
@@ -223,6 +224,52 @@ describe('a rating of a title that is still being added', () => {
     await expect(added).rejects.toThrow('Failed to fetch')
     await expect(cleared).resolves.toBeUndefined()
     expect(sent).toEqual(['add m-fargo'])
+  })
+})
+
+/**
+ * ⚠️ A BOARD CAN LAND BEFORE A SLOW WRITE IS ANSWERED, without what was written. The store puts its own
+ * writes back over one for four seconds, and an add that took five went off the screen.
+ */
+describe('a write slower than the board', () => {
+  const titles = (s: Awaited<ReturnType<typeof open>>) => s.getState().movies.map((m) => m.title)
+  const pass = (ms: number) => vi.advanceTimersByTimeAsync(ms)
+  /** a board asked for now: the server has none of it yet */
+  const landed = async (s: Awaited<ReturnType<typeof open>>) => {
+    await s.refresh()
+    return [titles(s), s.getState().ratings?.map((r) => r.score)]
+  }
+
+  it('a title and its rating stay on screen for as long as they are out', async () => {
+    const s = await open()
+    vi.useFakeTimers()
+    const all = [s.saveMovie(FARGO), s.saveRating(rating('m-fargo', 82))]
+    await pass(9_000)
+    expect(await landed(s)).toEqual([['Heat', 'Fargo'], [82]])
+    /* and for the few seconds after, which start with the answer: a board read just before it is out too */
+    out[0].land()
+    await Promise.all(all)
+    held.movies.delete('m-fargo')
+    await pass(3_900)
+    expect(await landed(s)).toEqual([['Heat', 'Fargo'], [82]])
+    await pass(200)
+    expect(await landed(s)).toEqual([['Heat'], []])
+  })
+
+  it('and one that fails takes only itself off, not a later one still out', async () => {
+    const s = await open()
+    holding = true
+    const first = s.saveRating(rating('m-heat', 40))
+    await settle()
+    const second = s.saveRating(rating('m-heat', 70))
+    answers[0](no('TypeError: Failed to fetch'))
+    await first
+    await settle()
+    /* the board fetched because of it does not have the second either */
+    expect((await landed(s))[1]).toEqual([70])
+    answers[1]()
+    await second
+    expect(said).toEqual(['Not saved — check your connection'])
   })
 })
 

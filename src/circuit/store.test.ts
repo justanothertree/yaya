@@ -181,6 +181,72 @@ describe('the Circuit opening again', () => {
 })
 
 /**
+ * Whoever is signed in can change with a board on its way, and the store is given another adapter.
+ *
+ * ⚠️ NOTHING THE LAST ONE SAYS AFTER THAT IS FOR THIS ONE: not its first board, not the changes it goes on
+ * hearing of, and not the board it fetches for a write that failed.
+ */
+describe('once another adapter has taken over', () => {
+  const shows = (s: ReturnType<typeof createCircuitStore>) => s.getState().logs[0].entries[0].val
+  const late = () => {
+    let land!: () => void
+    const until = new Promise<void>((go) => (land = go))
+    return { land, until }
+  }
+  const settle = () => new Promise((go) => setTimeout(go))
+
+  it('a first board that lands late is not shown, and is not listened to', async () => {
+    const s = createCircuitStore()
+    const [one, two] = [stand(), stand()]
+    two.elsewhere([day(4)])
+    const { land, until } = late()
+    const load = one.a.load
+    one.a.load = async () => (await until, load())
+    const listens = vi.fn(() => () => undefined)
+    one.a.subscribe = listens
+    const opening = s.init(one.a)
+    await s.init(two.a)
+    land()
+    await opening
+    expect([shows(s), listens.mock.calls]).toEqual([4, []])
+  })
+
+  it('nor is a change it was already fetching', async () => {
+    const s = createCircuitStore()
+    const [one, two] = [stand(), stand()]
+    two.elsewhere([day(4)])
+    let hear: (b: CircuitState) => void = () => undefined
+    one.a.subscribe = (f) => ((hear = f), () => undefined)
+    await s.init(one.a)
+    hear(board([day(9)]))
+    expect(shows(s)).toBe(9)
+    await s.init(two.a)
+    hear(board([day(10)]))
+    expect(shows(s)).toBe(4)
+  })
+
+  it('nor the board fetched for a write that failed', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    const s = createCircuitStore()
+    const [one, two] = [stand(), stand()]
+    two.elsewhere([day(4)])
+    await s.init(one.a)
+    const { land, until } = late()
+    const load = one.a.load
+    one.a.load = async () => (await until, load())
+    one.a.saveLog = async () => {
+      throw new Error('Failed to fetch')
+    }
+    await s.saveLog(day(20))
+    await s.init(two.a)
+    land()
+    await settle()
+    expect(shows(s)).toBe(4)
+    vi.restoreAllMocks()
+  })
+})
+
+/**
  * A load that did not get every read (boardLoad.ts). The adapter answers it with the board marked
  * `loadFailed` instead of a blank — and the store keeps what is ON SCREEN, which is not the same
  * board: it holds every write made since the adapter's last good load.

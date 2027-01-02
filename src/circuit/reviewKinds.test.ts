@@ -32,6 +32,14 @@ describe('a TV show', () => {
     expect(libraryKinds(all)).toEqual(['tv'])
     expect(all.map((e) => [e.title, e.suggested, e.inPool])).toEqual([['Severance', 2, true]])
   })
+
+  /* and a show on the reviews board is the same show, whatever it was filed as there */
+  it('nor two for one that has been reviewed', () => {
+    const show = { id: 'w', title: 'Severance', kind: 'tv' }
+    const movies = [{ id: 'm', title: 'Severance', kind: 'TV', rt: '96%', ratings: {} }]
+    const all = buildLibrary({ people: [], logs: [], movies, watchlist: [show] }, [show])
+    expect(all.map((e) => [e.title, e.kind, e.rt])).toEqual([['Severance', 'tv', '96%']])
+  })
 })
 
 describe('a category somebody made up', () => {

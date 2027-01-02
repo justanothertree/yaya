@@ -83,6 +83,8 @@ vi.mock('../../finance/client', () => ({
     }),
   }),
 }))
+let signedIn = ME
+vi.mock('../../finance/auth', () => ({ peekPersistedUserId: () => signedIn }))
 const said: string[] = []
 vi.mock('../toast', () => ({ showToast: (t: string) => void said.push(t) }))
 const { useCircuit } = await import('../store')
@@ -157,12 +159,14 @@ const asking = async (ids = ['zed', 'al', 'cy']) => {
 beforeEach(() => {
   moves.length = asks.length = said.length = 0
   hear.clear()
+  signedIn = ME
 })
 afterEach(() => {
   cleanup()
   vi.restoreAllMocks()
 })
 
+const NOWHERE = 'It isn’t in a circuit.'
 describe('who is offered it', () => {
   it('whoever added a title that is in no circuit, and is in one themselves', () => {
     room()
@@ -170,19 +174,27 @@ describe('who is offered it', () => {
   })
 
   it.each([
-    ['one in a circuit', {}, { groupId: 'g-crew' }],
-    ['one somebody else added', {}, { createdBy: 'al' }],
-    ['one that does not say who added it', {}, { createdBy: null }],
+    ['one in a circuit', {}, { groupId: 'g-crew' }, 'In The Crew.'],
+    /* you left it, or you run the site */
+    ['one in a circuit you are not in', {}, { groupId: 'g-x' }, 'In a circuit you’re not in.'],
+    /* ⚠️ not "just me" of one that somebody else can see */
+    ['one somebody else added', {}, { createdBy: 'al' }, NOWHERE],
+    ['one that does not say who added it', {}, { createdBy: null }, NOWHERE],
     /* ⚠️ moving it would show what they said to people they never said it to */
-    ['one somebody else has rated', {}, { ratings: { zed: { score: 82 }, al: { score: 11 } } }],
-    ['one from before that was read', {}, { createdBy: undefined }],
-    ['nobody who is in no circuit', { groups: [] }, {}],
-    ['nobody until the circuits are known', { groups: undefined, groupsLoaded: undefined }, {}],
-  ] as [string, Partial<CircuitState>, Partial<Movie>][])(
-    'not %s, and nothing is said',
-    (_, s, m) => {
+    [
+      'one somebody else has rated',
+      {},
+      { ratings: { zed: { score: 82 }, al: { score: 11 } } },
+      NOWHERE,
+    ],
+    ['one from before that was read', {}, { createdBy: undefined }, NOWHERE],
+    ['nobody who is in no circuit', { groups: [] }, {}, 'Just me: it isn’t in a circuit.'],
+    ['nobody until the circuits are known', { groups: undefined, groupsLoaded: undefined }, {}, ''],
+  ] as [string, Partial<CircuitState>, Partial<Movie>, string][])(
+    'not %s, and it says where it is',
+    (_, s, m, where) => {
       room(s, m)
-      expect(screen.getByRole('dialog').textContent).toBe('Soup✕Rate')
+      expect(screen.getByRole('dialog').textContent).toBe(`Soup✕${where}Rate`)
     },
   )
 })
@@ -413,6 +425,34 @@ describe('moving it', () => {
     /* and the title's own dialog is still open under it, with the keys */
     escape()
     expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  /* ⚠️ Safari does not focus a button that is pressed, so the dialog's own box has the focus when the
+     sheet goes, and "It’s in The Crew now." was only ever heard by getting it */
+  it('and is where the focus goes when the button never had it', async () => {
+    room()
+    await asking()
+    fireEvent.click(named('Move it'))
+    ;(document.activeElement as HTMLElement).blur()
+    screen.getByRole('dialog', { name: 'Soup' }).focus()
+    await moves[0].yes()
+    expect(document.activeElement?.textContent).toBe('It’s in The Crew now.')
+  })
+
+  /* whoever asked has signed out, and the title is not for the next one to read */
+  it('and nothing is said of it to somebody else', async () => {
+    for (const end of [(m: Move) => m.yes(), (m: Move) => m.no(new NotMoved())]) {
+      moves.length = asks.length = 0
+      room()
+      await asking()
+      press(named('Move it'))
+      escape()
+      signedIn = 'al'
+      await end(moves[0])
+      expect(said).toEqual([])
+      cleanup()
+      signedIn = ME
+    }
   })
 
   it.each([

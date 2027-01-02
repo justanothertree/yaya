@@ -149,6 +149,12 @@
   font-size: 1.25rem;
   font-weight: 800;
 }
+.rate-of {
+  /* beside the box it is about, and the word after both */
+  margin-left: -0.25rem;
+  color: var(--muted);
+  font-size: 0.95rem;
+}
 .rate-word {
   font-size: 1.1rem;
   font-weight: 700;

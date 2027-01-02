@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { CircuitAdapter } from '../circuit/adapter'
 
 /**
  * A member in no circuit adds a title and rates it (Evan, 1 Jan 2027).
@@ -12,6 +13,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
  * The real room, store and Supabase adapter, over a server that answers as the real policies do:
  *   a title goes into a circuit you are in, or into none; into another it is refused
  *   an edit reaches the titles of your circuits and the ones you made. Any other is no row, and no error
+ *   a delete reaches the same ones, and every one there is for an admin. A title's ratings go with it
  *   a rating is yours, and only on a title you can see: your circuit's, one you made, one you rated
  * and an admin is sent every title there is, and may rate no more of them than anybody else.
  * `wrote` has every write that was sent, so "no circuit was made for them" is asked of it.
@@ -37,6 +39,8 @@ const server = {
   /** while set, a read is not answered until this lets go; and then it can be answered with nothing */
   slow: null as Promise<void> | null,
   down: false,
+  /** while set, an edit of a title is done and its answer waits for this */
+  late: null as Promise<void> | null,
 }
 const wrote: string[] = []
 /** every title sent, as it was sent */
@@ -91,20 +95,25 @@ function put(verb: 'insert' | 'upsert', table: string, row: Row) {
   return refused(table)
 }
 type Answer = { data: Row[] | null; error: { code: string; message: string } | null }
-/** PostgREST's shape: nothing is sent until it is awaited, and then with every condition on it */
+/**
+ * PostgREST's shape: nothing is sent until it is awaited, and then with every condition on it. A write
+ * answers with the rows it reached only when it is asked for them
+ */
 function narrowed(
   run: (fits: (r: Row) => boolean) => Answer,
   wait: () => Promise<void> | null = () => null,
+  rows = false,
 ) {
   const where: Array<[string, unknown]> = []
   const q = {
     eq: (col: string, v: unknown) => (where.push([col, v]), q),
     is: (col: string, v: unknown) => (where.push([col, v]), q),
-    select: () => q,
+    select: () => ((rows = true), q),
     abortSignal: () => q,
     then: (done: (a: Answer) => unknown, fail?: (e: unknown) => unknown) =>
       Promise.resolve(wait())
         .then(() => structuredClone(run((r) => where.every(([c, v]) => (r[c] ?? null) === v))))
+        .then((a) => (rows ? a : { ...a, data: null }))
         .then(done, fail),
   }
   return q
@@ -112,22 +121,32 @@ function narrowed(
 const deleting = (table: string) =>
   narrowed((fits) => {
     wrote.push(`delete ${table}`)
-    const rows = table === 'circuit_ratings' ? server.ratings : server.movies
-    for (const [k, r] of rows) if (fits(r)) rows.delete(k)
-    return { data: null, error: null }
+    const ofTitle = table === 'circuit_movies'
+    const rows = ofTitle ? server.movies : server.ratings
+    const yours = (r: Row) =>
+      ofTitle ? inCircuit(r.group_id) || r.created_by === ME || server.admin : r.user_id === ME
+    const gone = [...rows].filter(([, r]) => yours(r) && fits(r))
+    for (const [k] of gone) rows.delete(k)
+    if (ofTitle)
+      for (const [k, r] of server.ratings)
+        if (!server.movies.has(String(r.movie_id))) server.ratings.delete(k)
+    return { data: gone.map(([, r]) => r), error: null }
   })
 /** only titles are edited, and who made one is the database's to keep */
 const updating = (table: string, cols: Row) =>
-  narrowed((fits) => {
-    wrote.push(`update ${table}`)
-    titlesSent.push(cols)
-    const hit = [...server.movies.values()].filter(
-      (m) => (inCircuit(m.group_id) || m.created_by === ME) && fits(m),
-    )
-    const now: Row[] = hit.map((m) => ({ ...m, ...cols, created_by: m.created_by }))
-    for (const m of now) server.movies.set(String(m.id), m)
-    return { data: now, error: null }
-  })
+  narrowed(
+    (fits) => {
+      wrote.push(`update ${table}`)
+      titlesSent.push(cols)
+      const hit = [...server.movies.values()].filter(
+        (m) => (inCircuit(m.group_id) || m.created_by === ME) && fits(m),
+      )
+      const now: Row[] = hit.map((m) => ({ ...m, ...cols, created_by: m.created_by }))
+      for (const m of now) server.movies.set(String(m.id), m)
+      return { data: now, error: null }
+    },
+    () => server.late,
+  )
 const fake = {
   from: (table: string) => ({
     select: () =>
@@ -137,6 +156,7 @@ const fake = {
             ? { data: null, error: { code: '', message: 'TypeError: Failed to fetch' } }
             : { data: (rowsOf[table]?.() ?? []).filter(fits), error: null },
         () => server.slow,
+        true,
       ),
     insert: (row: Row) => {
       const answer = Promise.resolve(put('insert', table, structuredClone(row)))
@@ -180,7 +200,8 @@ vi.mock('../pictures/useBigPicture', () => ({
 vi.mock('../pictures/AddPicture', () => ({ AddPicture: () => null }))
 vi.mock('../hooks/useScrollFade', () => ({ useScrollFade: () => ({ current: null }) }))
 const { circuitStore } = await import('../circuit/store')
-const { createSupabaseAdapter } = await import('../circuit/supabaseAdapter')
+const { clearCloudCache, createSupabaseAdapter } = await import('../circuit/supabaseAdapter')
+const { todayISO } = await import('../circuit/dates')
 const { createLocalAdapter } = await import('../circuit/localAdapter')
 const { emptyCircuitState } = await import('../circuit/types')
 const { onRatingsChanged } = await import('../profile/profileReads')
@@ -222,6 +243,7 @@ beforeEach(() => {
     refuse: '',
     slow: null,
     down: false,
+    late: null,
   })
   for (const list of [wrote, called, titlesSent, photosAsked]) list.length = 0
   told.mockClear()
@@ -234,6 +256,9 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+/** the button on your own card in a title's dialog, which says what it is for, and the number it has */
+const RATE = /^Rate (?!it\b)/
+const EDIT = /^Edit your rating, \d+ now$/
 const press = (name: string | RegExp, where: HTMLElement = document.body) =>
   fireEvent.click(within(where).getByRole('button', { name }))
 const add = async (title: string) => {
@@ -274,7 +299,7 @@ describe('a member in no circuit', () => {
   it('rates it from the board, under their own account, and an open profile is told', async () => {
     await open()
     await add('Fargo')
-    press('Rate Fargo')
+    press('Rate it: Fargo')
     await give('82', 'Zed · Fargo')
     expect(theRatings()).toEqual([[theTitle().id, ME, 82]])
     expect(told).toHaveBeenCalledTimes(1)
@@ -288,12 +313,12 @@ describe('a member in no circuit', () => {
     press('Fargo — see all ratings')
     const dialog = screen.getByRole('dialog', { name: /Fargo/ })
     expect(dialog.textContent).toContain('0 of 1 rated')
-    press('Rate', dialog)
+    press(RATE, dialog)
     await give('82', 'Zed · Fargo')
     expect(dialog.textContent).toContain('1 of 1 rated')
     expect(dialog.textContent).toContain('Zed82Edit')
     expect(dialog.textContent).not.toContain('Not rated yet')
-    press('Edit', dialog)
+    press(EDIT, dialog)
     expect((screen.getByRole('spinbutton') as HTMLInputElement).value).toBe('82')
     await give('64', 'Zed · Fargo')
     expect(dialog.textContent).toContain('Zed64Edit')
@@ -311,18 +336,18 @@ describe('a member in no circuit', () => {
     await open()
     press('Fargo — see all ratings')
     const dialog = screen.getByRole('dialog', { name: /Fargo/ })
-    press('Rate', dialog)
+    press(RATE, dialog)
     await give('82', 'Zed · Fargo')
     fireEvent.change(within(dialog).getByRole('combobox'), { target: { value: 'game' } })
     await settle()
     expect(theTitle()).toMatchObject({ title: 'Fargo', kind: 'game', group_id: null })
     expect(dialog.textContent).toContain('Zed82Edit')
-    press('Edit', dialog)
+    press(EDIT, dialog)
     await give('', 'Zed · Fargo')
     expect(theRatings()).toEqual([])
     expect(dialog.textContent).toContain('0 of 1 rated')
     expect(dialog.textContent).toContain('Not rated yet')
-    expect(screen.getByRole('button', { name: 'Rate Fargo' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Rate it: Fargo' })).toBeTruthy()
     /* who made it is the server's to say, and is never sent back to it */
     expect(titlesSent.map((t) => 'created_by' in t)).toEqual([false, false])
     nothingRefused()
@@ -331,7 +356,7 @@ describe('a member in no circuit', () => {
   it('finds all of it there on the next visit, still in no circuit', async () => {
     await open()
     await add('Fargo')
-    press('Rate Fargo')
+    press('Rate it: Fargo')
     await give('82', 'Zed · Fargo')
     await open()
     expect(screen.getByRole('button', { name: 'Rate Fargo as Zed, 82 now' })).toBeTruthy()
@@ -347,7 +372,7 @@ describe('a member in no circuit', () => {
   it('is in the stats, and has numbers of their own', async () => {
     await open()
     await add('Fargo')
-    press('Rate Fargo')
+    press('Rate it: Fargo')
     await give('82', 'Zed · Fargo')
     press('📊 Stats')
     expect(document.querySelector('.cz-pane')!.textContent).toContain('Average scoreZed82.0 · 1')
@@ -361,7 +386,7 @@ describe('a member in no circuit', () => {
   it('and nothing else is made for them: no circuit, no board, no chat room', async () => {
     await open()
     await add('Fargo')
-    press('Rate Fargo')
+    press('Rate it: Fargo')
     await give('82', 'Zed · Fargo')
     expect(wrote).toEqual(['insert circuit_movies', 'upsert circuit_ratings'])
     expect([...new Set(called)]).toEqual(['circuit_session_sums'])
@@ -470,7 +495,7 @@ describe('a member with a place on a board already', () => {
   it('goes by the name on it, once, and first', async () => {
     await open()
     expect(columns()).toEqual(['#', 'Movie', 'Zeddy📊', 'Al📊', 'Avg', 'RT%'])
-    press('Rate Heat')
+    press('Rate it: Heat')
     await give('60', 'Zeddy · Heat')
     expect(theRatings()).toEqual([
       ['m-heat', 'acct-al', 91],
@@ -486,7 +511,7 @@ describe('a member with a place on a board already', () => {
     expect(columns()).toEqual(['#', 'Movie', 'Zed📊', 'Al📊', 'Avg', 'RT%'])
     press('Heat — see all ratings')
     const dialog = screen.getByRole('dialog', { name: /Heat/ })
-    press('Rate', dialog)
+    press(RATE, dialog)
     await give('60', 'Zed · Heat')
     expect(dialog.textContent).toContain('2 of 2 rated')
     expect(theRatings()).toContainEqual(['m-heat', ME, 60])
@@ -521,15 +546,15 @@ describe('people you share no circuit with', () => {
     expect(columns()).toEqual(['#', 'Movie', 'Zed📊', 'Avg', 'RT%'])
     const dialog = look('Fargo')
     expect(dialog.textContent).toContain('0 of 1 rated')
-    press('Rate', dialog)
+    press(RATE, dialog)
     await give('82', 'Zed · Fargo')
     expect(dialog.textContent).toContain('1 of 1 rated')
     expect(dialog.textContent).not.toMatch(STRANGERS)
     press('📊 Stats')
     expect(pane()).not.toMatch(STRANGERS)
     /* and one rater is compared with nobody, so nothing here says how they compare */
-    expect(pane()).not.toContain('vs room')
-    expect(pane()).toContain('Most prolificZed1 rated')
+    expect(pane()).not.toMatch(/vs room|Most prolific/)
+    expect(pane()).toContain('Average scoreZed82.0 · 1')
     nothingRefused()
   })
 
@@ -541,7 +566,7 @@ describe('people you share no circuit with', () => {
     expect(columns()).toEqual(['#', 'Movie', 'Zeddy📊', 'Al📊', 'Avg', 'RT%'])
     press('📊 Stats')
     expect(pane()).not.toMatch(STRANGERS)
-    expect(pane().split('Average score')[1]).toBe('Zeddy0.0 · 0AlHidden · 1')
+    expect(pane().split('Average score')[1]).toBe('AlHidden · 1')
   })
 
   it('a circuit’s title lists its people and you, rated or not', async () => {
@@ -615,6 +640,20 @@ describe('people you share no circuit with', () => {
     expect(titles()).toEqual(['🍔Their soup', '🎬Heat', '🍔My soup'])
     expect(pane()).toContain('3 titles')
     expect(pane()).not.toMatch(/Private thing|Left behind/)
+    /* ⚠️ nor in the pool's list of everything, which was made from every title the admin is sent, and
+       one press puts what is in it in front of whoever the pool is shared with */
+    server.pools = [{ id: 'p-1', name: 'Friday', audience: 'friends', owner_user_id: ME }]
+    server.watchlist = Array.from({ length: 13 }, (_, i) => ({
+      id: 'w' + i,
+      title: `Option ${'abcdefghijklm'[i]}`,
+      kind: 'movie',
+      pool_id: null,
+    }))
+    await act(() => circuitStore.refresh())
+    press('🎲 Pool')
+    press(/^All \d+$/)
+    expect(pane()).not.toMatch(/Private thing|Left behind/)
+    for (const mine of ['My soup', 'Their soup', 'Heat']) expect(pane()).toContain(mine)
   })
 
   /* you, named to somebody else: there is no row of yours to take it from */
@@ -732,7 +771,7 @@ describe('where a new title goes, and moving it later', () => {
     await addTo('Ronin', 'g-crew')
     expect([listed('Ronin'), said()]).toEqual([true, undefined])
     await addTo('Vanisher', '')
-    expect([listed('Vanisher'), said()]).toEqual([false, '“Vanisher” is in Just me'])
+    expect([listed('Vanisher'), said()]).toEqual([false, '“Vanisher” was added for just you'])
     await addTo('Fargo', 'g-club')
     expect([listed('Fargo'), said()]).toEqual([false, '“Fargo” is in The Club'])
     /* the same, when it is a category that is being shown */
@@ -742,7 +781,61 @@ describe('where a new title goes, and moving it later', () => {
     expect([listed('Alien'), said()]).toEqual([false, '“Alien” is under Movies'])
     press(/^All \d/)
     expect(['Vanisher', 'Fargo', 'Alien'].map(listed)).toEqual([true, true, true])
+    /* and with every circuit in view it is on the page, and which one it went into is not */
+    await addTo('Brazil', 'g-crew')
+    expect([listed('Brazil'), said()]).toEqual([true, '“Brazil” is in The Crew'])
+    await addTo('Casino', '')
+    expect([listed('Casino'), said()]).toEqual([true, '“Casino” was added for just you'])
     nothingRefused()
+  })
+
+  /* the board of every circuit had titles from each, and nothing to say which nobody else has */
+  it('a title kept to yourself says so beside its date, with every circuit in view', async () => {
+    crew()
+    server.movies.set('m-soup', { ...theTitle(), id: 'm-soup', title: 'Soup', group_id: null })
+    rated('m-soup', ME, 44)
+    await open()
+    await add('Fargo')
+    const month = todayISO().slice(0, 7)
+    press(/^＋ Add/)
+    fireEvent.change(goes(), { target: { value: '' } })
+    fireEvent.change(screen.getByPlaceholderText('Movie title'), { target: { value: 'Ronin' } })
+    press('Add')
+    await settle()
+    /* ⚠️ held together: a phone's column broke it, and "me" was left on a line with the ✕ */
+    expect(rowOf('Ronin')).toContain(`Ronin${month} · Just\u00a0me✕`)
+    expect(rowOf('Fargo')).toContain(`Fargo${month}✕`)
+    /* somebody else's, in no circuit since, is not yours to keep */
+    expect(rowOf('Soup')).toContain('Soup2026-11✕')
+    /* in no circuit at all, every title there is would say it */
+    server.mine = []
+    await open()
+    expect(rowOf('Ronin')).toContain(`Ronin${month}✕`)
+  })
+
+  it('a title’s own dialog always says where it is', async () => {
+    crew()
+    club()
+    const soup = { ...theTitle(), title: 'Soup', group_id: null }
+    server.movies.set('m-club', { ...soup, id: 'm-club', title: 'Ronin', group_id: 'g-club' })
+    server.movies.set('m-mine', { ...soup, id: 'm-mine', title: 'Pho', created_by: ME })
+    server.movies.set('m-was', { ...soup, id: 'm-was', title: 'Ramen', created_by: ME })
+    server.movies.set('m-theirs', { ...soup, id: 'm-theirs' })
+    for (const who of [ME, 'acct-al']) rated('m-theirs', who, 44)
+    rated('m-was', 'acct-al', 44)
+    await open()
+    const where = (title: string) => {
+      const dialog = look(title)
+      const said = dialog.querySelector('.cz-move')?.textContent
+      press('Close', dialog)
+      return said
+    }
+    expect(where('Heat')).toBe('In The Crew.')
+    expect(where('Ronin')).toBe('In The Club.')
+    expect(where('Pho')).toBe('Just me: it isn’t in a circuit. Move to circuit')
+    /* ⚠️ not "just me" of one that somebody else has rated, or added: they can see it too */
+    expect(where('Ramen')).toBe('It isn’t in a circuit.')
+    expect(where('Soup')).toBe('It isn’t in a circuit.')
   })
 
   /* ⚠️ Add waits for the circuits now, so the title could not be saved before the load it waits for
@@ -783,7 +876,7 @@ describe('where a new title goes, and moving it later', () => {
   it('and a later load that fails leaves a half-given rating as it was', async () => {
     crew()
     await open()
-    press('Rate Heat')
+    press('Rate it: Heat')
     const score = () => screen.getByRole('spinbutton') as HTMLInputElement
     fireEvent.change(score(), { target: { value: '64' } })
     server.down = true
@@ -833,7 +926,7 @@ describe('where a new title goes, and moving it later', () => {
     fireEvent.change(screen.getByPlaceholderText('Movie title'), { target: { value: 'Fargo' } })
     press('Add')
     await settle()
-    press('Rate Fargo')
+    press('Rate it: Fargo')
     await give('82', 'Zeddy · Fargo')
     expect(groupOf('Fargo')).toBeNull()
     wrote.length = 0
@@ -876,7 +969,9 @@ describe('where a new title goes, and moving it later', () => {
     server.mine = []
     await open()
     await add('Fargo')
-    expect(look('Fargo').textContent).not.toMatch(/Move to|Just me/)
+    const mine = look('Fargo').textContent
+    expect(mine).not.toContain('Move to')
+    expect(mine).toContain('Just me: it isn’t in a circuit.')
   })
 
   it('an edit made by somebody who is behind says so when the title has gone', async () => {
@@ -900,7 +995,7 @@ describe('the stats compare a person with the room only where there is one', () 
     crew()
     await open()
     await add('Fargo')
-    press('Rate Fargo')
+    press('Rate it: Fargo')
     await give('82', 'Zeddy · Fargo')
     press('📊 Stats')
     expect(facts()).not.toContain('vs room')
@@ -909,7 +1004,7 @@ describe('the stats compare a person with the room only where there is one', () 
   it('two who have, are', async () => {
     crew()
     await open()
-    press('Rate Heat')
+    press('Rate it: Heat')
     await give('60', 'Zeddy · Heat')
     press('📊 Stats')
     expect(facts()).toContain('Most generousAl+31.0 vs room')
@@ -950,11 +1045,31 @@ describe('the stats compare a person with the room only where there is one', () 
     expect(versus()).toBe('+5.5')
   })
 
-  it('and nobody has rated the most when nobody has rated anything', async () => {
+  it('and nobody has rated the most when nobody has rated anything, which is said', async () => {
     await open()
     await add('Fargo')
     press('📊 Stats')
+    expect(pane()).not.toMatch(/Most prolific|Average score|0\.0/)
+    expect(pane()).toContain('Nobody has given a score yet.')
+  })
+
+  /* it was 0.0, which is what the worst critic there could be has given */
+  it('nor does somebody who has given no score have an average', async () => {
+    crew()
+    server.people.push(person('p-cy', 'Cy', 'acct-cy'))
+    server.personGroups.push({ person_id: 'p-cy', group_id: 'g-crew' })
+    await open()
+    const averages = () => pane().split('Average score')[1]
+    press('📊 Stats')
+    expect(averages()).toBe('AlHidden · 1')
+    /* and the most of one is no more than the only one */
     expect(facts()).not.toContain('Most prolific')
+    press('📋 Board')
+    press('Rate it: Heat')
+    await give('60', 'Zeddy · Heat')
+    press('📊 Stats')
+    expect(averages()).toBe('Al91.0 · 1Zeddy60.0 · 1')
+    expect(facts()).toContain('Most prolific')
   })
 })
 
@@ -971,8 +1086,11 @@ describe('“Rate it”', () => {
   it('is a filled button in your own column, for what you have not rated, and nowhere else', async () => {
     inCrew('m-two', 'Ronin')
     await open()
-    expect(buttons().map((b) => b.getAttribute('aria-label'))).toEqual(['Rate Heat', 'Rate Ronin'])
-    const rate = screen.getByRole('button', { name: 'Rate Heat' })
+    expect(buttons().map((b) => b.getAttribute('aria-label'))).toEqual([
+      'Rate it: Heat',
+      'Rate it: Ronin',
+    ])
+    const rate = screen.getByRole('button', { name: 'Rate it: Heat' })
     expect([rate.tagName, [...rate.classList].includes('btn')]).toEqual(['BUTTON', true])
     expect(rate.classList.contains('btn-ghost')).toBe(false)
     /* the cell is the target, as it was round the "–" */
@@ -1001,7 +1119,7 @@ describe('“Rate it”', () => {
       press('Close', dialog)
       return [...said, after]
     }
-    const first = 'RATINGS'
+    const first = 'In The Crew.'
     expect(says('Ronin')).toEqual(['Rate it', 'Nobody has rated it yet.', first])
     const shows = ' Scores show once you’ve rated it.'
     expect(says('Heat')).toEqual(['Rate it', '1 person has rated it.' + shows, first])
@@ -1019,7 +1137,46 @@ describe('“Rate it”', () => {
     fireEvent.click(rate)
     await give('60', 'Zeddy · Heat')
     expect(dialog.querySelector('.cz-rate-first')).toBeNull()
-    expect(document.activeElement).toBe(within(dialog).getByRole('button', { name: 'Edit' }))
+    expect(document.activeElement).toBe(within(dialog).getByRole('button', { name: EDIT }))
+  })
+
+  it('and your own button says what it is for, and what you gave', async () => {
+    crew()
+    await open()
+    const dialog = look('Heat')
+    const mine = () =>
+      within(dialog)
+        .getAllByText(/^(Rate|Edit)$/)
+        .map((b) => b.getAttribute('aria-label'))
+    expect(mine()).toEqual(['Rate Heat'])
+    press('Rate it', dialog)
+    await give('60', 'Zeddy · Heat')
+    expect(mine()).toEqual(['Edit your rating, 60 now'])
+  })
+
+  /* everybody's scores come on to the page at once, and nothing said so to somebody who cannot see it */
+  it('the scores showing is said aloud, once, and not of a title that is only opened', async () => {
+    await open()
+    const dialog = look('Heat')
+    const aloud = () =>
+      within(dialog)
+        .getAllByRole('status')
+        .map((s) => s.textContent)
+    const line = within(dialog).getAllByRole('status')[0]
+    expect(aloud().join('')).toBe('')
+    press('Rate it', dialog)
+    await give('60', 'Zeddy · Heat')
+    expect(aloud().filter(Boolean)).toEqual(['Scores are showing now.'])
+    /* it was there to be heard before it had anything to say */
+    expect(line.isConnected).toBe(true)
+    press(EDIT, dialog)
+    await give('', 'Zeddy · Heat')
+    expect(aloud().join('')).toBe('')
+    press(RATE, dialog)
+    await give('70', 'Zeddy · Heat')
+    press('Close', dialog)
+    look('Heat')
+    expect(screen.getByRole('dialog').querySelector('[role=status]')!.textContent).toBe('')
   })
 
   it('leaves it there too when you rated it on your phone with the sheet open here', async () => {
@@ -1033,14 +1190,14 @@ describe('“Rate it”', () => {
     const sheet = screen.getByRole('dialog', { name: 'Zeddy · Heat' })
     expect(sheet.contains(document.activeElement)).toBe(true)
     press('Cancel', sheet)
-    expect(document.activeElement).toBe(within(dialog).getByRole('button', { name: 'Edit' }))
+    expect(document.activeElement).toBe(within(dialog).getByRole('button', { name: EDIT }))
   })
 
   it('goes from under the focus when you rate it on your phone, or somebody deletes it', async () => {
     inCrew('m-two', 'Ronin')
     for (const [elsewhere, then] of [
-      [() => rated('m-heat', ME, 60), 'Edit'],
-      [() => void server.movies.delete('m-heat'), 'Rate'],
+      [() => rated('m-heat', ME, 60), EDIT],
+      [() => void server.movies.delete('m-heat'), RATE],
     ] as const) {
       await open()
       const dialog = look('Heat')
@@ -1186,7 +1343,7 @@ describe('other people’s scores, before you have given yours', () => {
     const afterOne = async (scores: number[][], everything: boolean) => {
       room(scores, everything)
       await open()
-      press('Rate Casino')
+      press('Rate it: Casino')
       await give('50', 'Zeddy · Casino')
       return TITLES.map((title) => {
         const dialog = look(title)
@@ -1205,17 +1362,48 @@ describe('other people’s scores, before you have given yours', () => {
     expect(photos).toEqual(OTHERS.map((who) => `photo-Casino-${who}`))
   })
 
+  /**
+   * ⚠️ AND OF EVERY SCREEN ONCE SOME HAVE BEEN RATED, which is when there are numbers to work out. With
+   * nothing rated there is no average, no most divisive and no tooltip with a total in it, so one made
+   * from the scores that are still waiting was on no screen the other test reads.
+   */
+  it('and are on no screen either when half of them are yours to see', async () => {
+    const screens = async (waiting: number[][]) => {
+      /* the two you have rated are the same both times */
+      const scores = ONE.map((row, t) => (t < 2 ? row : waiting[t]))
+      room(scores)
+      for (const mine of ['Alien', 'Brazil']) rated(mine, ME, 50)
+      await open()
+      return everyScreen()
+    }
+    const one = await screens(ONE)
+    const two = await screens(TWO)
+    expect(one.size).toBe(32)
+    for (const [name, page] of one)
+      expect([name, differs(page, two.get(name))]).toEqual([name, null])
+    /* and there are numbers on them: the ones that are yours to see */
+    expect(one.get('the stats')).toMatch(/Most divisive|Group favorite/)
+  })
+
   it('are in an order that says nothing: by title, under everything you have rated', async () => {
     room(ONE)
     await open()
-    press('Rate Dune')
+    press('Rate it: Dune')
     await give('5', 'Zeddy · Dune')
     const order = () =>
       screen.getAllByRole('button', { name: /see all ratings$/ }).map((b) => b.textContent)
-    for (const sort of ['Avg', 'Zeddy', 'Al'])
-      for (const way of ['one way', 'the other']) {
+    for (const sort of ['Avg', 'Al', 'Zeddy'])
+      for (const way of ['highest first', 'lowest first']) {
         press(new RegExp(`^${sort}( [↑↓])?$`))
-        expect([sort, way, order()]).toEqual([sort, way, ['Dune', 'Alien', 'Brazil', 'Casino']])
+        /* your own, lowest first, is how to get to what you have not rated */
+        const unratedFirst = sort === 'Zeddy' && way === 'lowest first'
+        expect([sort, way, order()]).toEqual([
+          sort,
+          way,
+          unratedFirst
+            ? ['Alien', 'Brazil', 'Casino', 'Dune']
+            : ['Dune', 'Alien', 'Brazil', 'Casino'],
+        ])
       }
   })
 
@@ -1256,7 +1444,7 @@ describe('other people’s scores, before you have given yours', () => {
     expect(dialog.textContent).toMatch(/^Casino62\.8/)
     expect(dialog.textContent).toContain('4 of 4 rated')
     await settle()
-    press('Edit', dialog)
+    press(EDIT, dialog)
     await give('', 'Zeddy · Casino')
     for (const leak of LEAKS) expect(html(dialog)).not.toMatch(leak)
     expect(dialog.textContent).toContain('3 of 4 rated')
@@ -1304,17 +1492,20 @@ describe('other people’s scores, before you have given yours', () => {
     whole()
     await act(() => circuitStore.undo())
     await settle()
+    expect([...server.ratings]).toEqual(was)
     await act(() => circuitStore.deleteMovie('Casino'))
     await act(() => circuitStore.undo())
     await settle()
     expect(titlesSent).toHaveLength(3)
     for (const row of titlesSent) expect(row).not.toHaveProperty('ratings')
-    expect([...server.ratings]).toEqual(was)
+    /* its ratings went with the title, as the question before it says. The rest are as they were */
+    expect([...server.ratings]).toEqual(was.filter(([k]) => !k.startsWith('Casino')))
     await act(() => circuitStore.refresh())
     whole()
     nothingRefused()
   })
 
+  const EACH = 'Each title’s scores show once you’ve rated it.'
   const WAIT = 'Scores show once you’ve rated a title.'
   const SOME = 'Scores here are only from titles you’ve rated.'
   const SAME = 'Scores show once you’ve rated the same titles.'
@@ -1334,27 +1525,29 @@ describe('other people’s scores, before you have given yours', () => {
   it('are said to be missing wherever numbers are, and only while some are', async () => {
     room(ONE)
     await open()
-    expect(pane().split(WAIT)).toHaveLength(2)
+    expect(pane().split(EACH)).toHaveLength(2)
     expect(numbersOf('Al')).toBe(`Al✕4Rated${SAME}`)
     expect(stats()).toBe(
-      `${WAIT}Most prolificAl4 ratedAverage scoreZeddy0.0 · 0AlHidden · 4CyHidden · 4DiHidden · 4`,
+      `${WAIT}Most prolificAl4 ratedAverage scoreAlHidden · 4CyHidden · 4DiHidden · 4`,
     )
-    press('Rate Casino')
+    press('Rate it: Casino')
     await give('50', 'Zeddy · Casino')
-    expect(pane()).toContain(WAIT)
+    expect(pane()).toContain(EACH)
     expect(numbersOf('Al')).toContain('4Rated73.0Avg73Highest73Lowest')
     expect(numbersOf('Al')).toContain(SOME)
+    /* and the titles still waiting are not named in the list of them, which would say there is a score */
+    expect(numbersOf('Al').split('Top rated')[1]).toBe('Casino73')
     /* yours are all there */
     expect(numbersOf('Zeddy')).not.toMatch(/Scores (show|here)/)
     expect(stats()).toContain(SOME)
     expect(stats()).toContain('Group favoriteCasino62.8 avg')
     expect(stats()).toContain('Average scoreCy91.0 · 4Al73.0 · 4Zeddy50.0 · 1Di37.0 · 4')
     for (const title of ['Alien', 'Brazil', 'Dune']) {
-      press(`Rate ${title}`)
+      press(`Rate it: ${title}`)
       await give('50', `Zeddy · ${title}`)
     }
     const all = pane() + numbersOf('Al') + stats()
-    expect(all).not.toMatch(/Scores (show|here)|Hidden|Rate it/)
+    expect(all).not.toMatch(/scores? (show|here)|Hidden|Rate it/i)
   })
 
   it('and not over a board, or a category, where there are none', async () => {
@@ -1366,10 +1559,451 @@ describe('other people’s scores, before you have given yours', () => {
       kind: 'food',
     })
     await open()
-    expect(pane()).toContain(WAIT)
+    expect(pane()).toContain(EACH)
     press('🍔 Food 1')
-    expect(pane()).not.toContain(WAIT)
+    expect(pane()).not.toContain(EACH)
     expect(rowOf('Pho')).toContain('Rate it––––')
+  })
+})
+
+/**
+ * ⚠️ A REVIEW CAN HAVE NO SCORE: a note, a photo, a vibe. It counted for nothing while it was held back,
+ * so the page said nobody had rated the title, and that removing it lost nothing else.
+ */
+const NO_UNDO = "It can't be undone here."
+describe('a review with no score in it', () => {
+  const NOTE = 'my long note about it'
+  const left = (movie: string, user: string) => {
+    rated(movie, user, 1)
+    Object.assign(server.ratings.get(key(movie, user))!, {
+      score: null,
+      icons: ['boom'],
+      review: { note: NOTE },
+      picture: 'photo-al',
+    })
+  }
+  beforeEach(() => {
+    crew()
+    left('m-heat', 'acct-al')
+  })
+  const first = (dialog: HTMLElement) => dialog.querySelector('.cz-rate-first')?.textContent
+  const cards = (dialog: HTMLElement) => dialog.textContent!.split('RATINGS')[1]
+
+  it('is said to be there, and waits for your score like one that has one', async () => {
+    await open()
+    const dialog = look('Heat')
+    expect(dialog.textContent).toContain('0 of 2 rated')
+    expect(first(dialog)).toBe(
+      'Rate itNobody has given it a score yet. 1 person left a review without one.' +
+        ' It shows once you’ve rated it.',
+    )
+    expect(cards(dialog)).toBe('·ZeddyRateNot rated yet·AlReview, no score')
+    expect(html(dialog)).not.toMatch(/my long note|photo-al|💥/)
+    press('Rate it', dialog)
+    await give('60', 'Zeddy · Heat')
+    expect(dialog.textContent).toContain('1 of 2 rated')
+    expect(cards(dialog)).toContain(NOTE)
+    expect(cards(dialog)).not.toMatch(/Not rated yet|no score/)
+    expect(photosAsked).toContain('photo-al')
+  })
+
+  it('has no column, since there is no score to put in one, and no line about scores', async () => {
+    await open()
+    expect(columns()).toEqual(['#', 'Movie', 'Zeddy📊', 'Avg', 'RT%'])
+    expect(rowOf('Heat')).toContain('Rate it–83%')
+    expect(pane()).not.toMatch(/Hidden|scores? show/i)
+  })
+
+  it('is said to go when the title does, and so is your own', async () => {
+    await open()
+    const asked = () => {
+      press('Remove Heat')
+      const said = screen.getByRole('dialog').querySelector('p')!.textContent
+      press('Keep it')
+      return said
+    }
+    const undone = ` from the group. ${NO_UNDO}`
+    expect(asked()).toBe('This also deletes 1 review with no score' + undone)
+    left('m-heat', ME)
+    await act(() => circuitStore.refresh())
+    expect(asked()).toBe('This also deletes 2 reviews with no score' + undone)
+    rated('m-heat', 'acct-cy', 40)
+    await act(() => circuitStore.refresh())
+    expect(asked()).toBe('This also deletes 1 rating and 2 reviews with no score' + undone)
+    server.ratings.clear()
+    await act(() => circuitStore.refresh())
+    expect(asked()).toBe('Nobody has rated this yet, so nothing else is lost.')
+  })
+
+  /* the question was about the title as it was when ✕ was pressed */
+  it('and one that comes in while you are being asked is said too', async () => {
+    server.ratings.clear()
+    await open()
+    press('Remove Heat')
+    const said = () => screen.getByRole('dialog').textContent
+    expect(said()).toContain('nothing else is lost')
+    left('m-heat', 'acct-al')
+    await act(() => circuitStore.refresh())
+    expect(said()).toContain('1 review with no score')
+  })
+})
+
+/**
+ * ⚠️ A BOARD THIS DEVICE KEPT IS DRAWN BEFORE THE ONE ON ITS WAY, AND IT COUNTED AS LOADED. The rating
+ * dialog filled from it is a rating as it was last visit, and Save writes all of it: the note written on
+ * a phone since was wiped, or the whole rating taken away for looking empty.
+ */
+describe('the board this device kept, with the real one still coming', () => {
+  /** the next visit to the same page, with the board asked for and not answered until `land` */
+  const back = async () => {
+    cleanup()
+    let go!: () => void
+    server.slow = new Promise((done) => (go = done))
+    await circuitStore.init(createSupabaseAdapter())
+    render(<Ratings authed myName="Zed" />)
+    await settle()
+    return async () => {
+      server.slow = null
+      go()
+      await settle()
+    }
+  }
+  const save = () => screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement
+  const score = () => screen.getByRole('spinbutton') as HTMLInputElement
+  const says = () => document.querySelector('.rate-says')!.textContent
+  const phone = { score: 80, icons: ['fire'], review: { note: 'written on the phone' } }
+  beforeEach(crew)
+
+  it('Save waits for it, and then what you typed is still there', async () => {
+    await open()
+    const land = await back()
+    press('Rate it: Heat')
+    fireEvent.change(score(), { target: { value: '70' } })
+    expect([save().disabled, says()]).toEqual([true, 'Getting the latest ratings…'])
+    await land()
+    expect([save().disabled, says(), score().value]).toEqual([false, '', '70'])
+    press('Save')
+    await settle()
+    expect(server.ratings.get(key('m-heat', ME))).toMatchObject({ score: 70 })
+    nothingRefused()
+  })
+
+  it('and when yours has changed since, it is filled in from that one, and says so', async () => {
+    await open()
+    const land = await back()
+    press('Rate it: Heat')
+    fireEvent.change(score(), { target: { value: '70' } })
+    rated('m-heat', ME, 80)
+    Object.assign(server.ratings.get(key('m-heat', ME))!, phone)
+    await land()
+    expect([save().disabled, score().value]).toEqual([false, '80'])
+    expect(says()).toContain('Filled in again from what is saved.')
+    await give('90', 'Zeddy · Heat')
+    expect(server.ratings.get(key('m-heat', ME))).toMatchObject({ ...phone, score: 90 })
+  })
+
+  it('nor is a rating taken away for looking empty on a board from before it', async () => {
+    rated('m-heat', ME, 50)
+    Object.assign(server.ratings.get(key('m-heat', ME))!, { icons: null, review: null })
+    await open()
+    const land = await back()
+    press(/^Rate Heat as Zeddy/)
+    fireEvent.change(score(), { target: { value: '' } })
+    Object.assign(server.ratings.get(key('m-heat', ME))!, phone)
+    await land()
+    press('Save')
+    await settle()
+    expect(server.ratings.get(key('m-heat', ME))).toMatchObject(phone)
+  })
+
+  it('a board that will not come says so, and Save goes on waiting', async () => {
+    await open()
+    const land = await back()
+    press('Rate it: Heat')
+    server.down = true
+    await land()
+    expect(save().disabled).toBe(true)
+    expect(screen.getByRole('dialog').textContent).toContain('Couldn’t load the ratings. Retry')
+    expect(says()).not.toContain('Getting')
+    server.down = false
+    press('Retry', screen.getByRole('dialog'))
+    await settle()
+    expect(save().disabled).toBe(false)
+  })
+})
+
+describe('a write the server does not do', () => {
+  beforeEach(crew)
+
+  /* you can see it because you rated it once. A refused delete reaches nothing, which is no error */
+  it('a title that is not yours to remove comes back, and says why', async () => {
+    Object.assign(server.movies.get('m-heat')!, { group_id: 'g-left' })
+    rated('m-heat', ME, 60)
+    await open()
+    press('Remove Heat')
+    press('Remove', screen.getByRole('dialog'))
+    await settle()
+    expect(server.movies.has('m-heat')).toBe(true)
+    expect(rowOf('Heat')).toContain('60')
+    expect(
+      screen.getByText(
+        'Not saved — only people in its circuit, or whoever added it, can remove it',
+      ),
+    ).toBeTruthy()
+  })
+
+  it('and one that somebody has removed already is just gone', async () => {
+    await open()
+    press('Remove Heat')
+    server.movies.clear()
+    press('Remove', screen.getByRole('dialog'))
+    await settle()
+    expect(screen.queryByRole('button', { name: 'Remove Heat' })).toBeNull()
+    nothingRefused()
+  })
+
+  /* it said the database refused it, "a bug here", of somebody else having removed the title */
+  it('a rating of a title that has gone says that it has', async () => {
+    for (const gone of [
+      () => void server.movies.delete('m-heat'),
+      () => void Object.assign(server.movies.get('m-heat')!, { group_id: 'g-left' }),
+    ]) {
+      crew()
+      await open()
+      press('Rate it: Heat')
+      gone()
+      await give('60', 'Zeddy · Heat')
+      expect(document.querySelector('.toast-pill')!.textContent).toBe(
+        'Not saved — that title is gone, or isn’t yours to rate any more',
+      )
+    }
+  })
+})
+
+/**
+ * ⚠️ UNDO IS PRESSED IN THE CIRCUIT, AND IT HAS NO QUESTION IN FRONT OF IT. Taking back "I added Fargo" is
+ * a delete, and a title's ratings go with it, whoever gave them.
+ */
+describe('undoing a title you added', () => {
+  const fargo = () => [...server.movies.values()].find((m) => m.title === 'Fargo')
+  const undo = async () => {
+    await act(() => circuitStore.undo())
+    await settle()
+  }
+  beforeEach(crew)
+
+  it('takes it back while it is only yours', async () => {
+    await open()
+    await add('Fargo')
+    press('Rate it: Fargo')
+    await give('60', 'Zeddy · Fargo')
+    await undo()
+    await undo()
+    expect(fargo()).toBeUndefined()
+    /* and with your own rating on it, given on another device */
+    await add('Fargo')
+    rated(String(fargo()!.id), ME, 60)
+    await act(() => circuitStore.refresh())
+    await undo()
+    expect(fargo()).toBeUndefined()
+    nothingRefused()
+  })
+
+  it('and not once somebody else has rated it, which is said', async () => {
+    await open()
+    await add('Fargo')
+    const id = String(fargo()!.id)
+    rated(id, 'acct-al', 88)
+    await act(() => circuitStore.refresh())
+    await undo()
+    expect([!!fargo(), server.ratings.has(key(id, 'acct-al'))]).toEqual([true, true])
+    expect(screen.getByText('Not undone — somebody else has rated “Fargo”')).toBeTruthy()
+    /* and it is not waiting there to be pressed again */
+    expect(circuitStore.getHistoryState()).toEqual({ canUndo: false, canRedo: false })
+  })
+
+  it('nor one you moved into a circuit since', async () => {
+    await open()
+    press(/^＋ Add/)
+    fireEvent.change(screen.getByRole('combobox', { name: 'Where it goes' }), {
+      target: { value: '' },
+    })
+    fireEvent.change(screen.getByPlaceholderText('Movie title'), { target: { value: 'Fargo' } })
+    press('Add')
+    await settle()
+    const id = String(fargo()!.id)
+    await act(() => circuitStore.moveMovie(id, 'g-crew'))
+    /* a review with no score in it is somebody's writing too */
+    rated(id, 'acct-al', 1)
+    Object.assign(server.ratings.get(key(id, 'acct-al'))!, { score: null })
+    await act(() => circuitStore.refresh())
+    await undo()
+    expect([fargo()?.group_id, server.ratings.size]).toEqual(['g-crew', 2])
+  })
+
+  it('and a delete put back is not done again over ratings given since', async () => {
+    server.ratings.clear()
+    server.movies.get('m-heat')!.created_by = ME
+    await open()
+    await act(() => circuitStore.deleteMovie('m-heat'))
+    await undo()
+    rated('m-heat', 'acct-al', 88)
+    await act(() => circuitStore.refresh())
+    await act(() => circuitStore.redo())
+    await settle()
+    expect(server.movies.has('m-heat')).toBe(true)
+    expect(screen.getByText('Not redone — somebody else has rated “Heat”')).toBeTruthy()
+  })
+})
+
+/** ⚠️ ONE PAGE CAN HAVE TWO PEOPLE ON IT, one after the other, and what was asked for the first comes
+    back while the second is there */
+describe('somebody else signing in on the same page', () => {
+  const KEPT = 'circuit_cloud_cache_v1'
+  const signedInAs = (id: string | null) =>
+    id
+      ? localStorage.setItem(
+          'sb-test-auth-token',
+          JSON.stringify({ user: { id }, refresh_token: 'r' }),
+        )
+      : localStorage.removeItem('sb-test-auth-token')
+  /** a board asked for and not answered yet */
+  const slowly = () => {
+    let go!: () => void
+    server.slow = new Promise((done) => (go = done))
+    return go
+  }
+  beforeEach(crew)
+
+  it('a board that lands after you have signed out is not kept on this device', async () => {
+    await open()
+    const go = slowly()
+    void circuitStore.refresh()
+    await settle()
+    /* as connect.ts does it */
+    signedInAs(null)
+    clearCloudCache()
+    await circuitStore.init(createLocalAdapter(emptyCircuitState()))
+    go()
+    await settle()
+    expect(localStorage.getItem(KEPT)).toBeNull()
+    expect(circuitStore.getState().movies).toEqual([])
+  })
+
+  it('nor given to whoever signs in next, by the same adapter or a new one', async () => {
+    for (const next of [(a: CircuitAdapter) => a, () => createSupabaseAdapter()]) {
+      cleanup()
+      signedInAs(ME)
+      localStorage.removeItem(KEPT)
+      server.slow = null
+      const one = createSupabaseAdapter()
+      await circuitStore.init(one)
+      const go = slowly()
+      void circuitStore.refresh()
+      await settle()
+      signedInAs(null)
+      clearCloudCache()
+      await circuitStore.init(createLocalAdapter(emptyCircuitState()))
+      signedInAs('acct-other')
+      server.slow = new Promise(() => undefined)
+      void circuitStore.init(next(one))
+      go()
+      await act(async () => void render(<Ratings authed myName="Other" />))
+      await settle()
+      expect(pane()).not.toContain('Heat')
+      expect(localStorage.getItem(KEPT)).toBeNull()
+    }
+  })
+
+  /* its first load is out when somebody signs out: it came back over the next board */
+  it('and a first board that lands late does not replace the one there is', async () => {
+    const go = slowly()
+    const opening = circuitStore.init(createSupabaseAdapter()).catch(() => undefined)
+    signedInAs(null)
+    await circuitStore.init(createLocalAdapter(emptyCircuitState()))
+    go()
+    await opening
+    await settle()
+    expect(circuitStore.getState().movies).toEqual([])
+  })
+
+  it('and the answer to a move is not said to them', async () => {
+    server.movies.set('m-mine', {
+      ...server.movies.get('m-heat'),
+      id: 'm-mine',
+      title: 'My soup',
+      group_id: null,
+      created_by: ME,
+    })
+    await open()
+    press('Move to circuit', look('My soup'))
+    await settle()
+    let go!: () => void
+    server.late = new Promise((done) => (go = done))
+    press('Move it')
+    await settle()
+    signedInAs('acct-other')
+    server.mine = []
+    server.movies.clear()
+    clearCloudCache()
+    await act(() => circuitStore.init(createSupabaseAdapter()))
+    cleanup()
+    render(<Ratings authed myName="Other" />)
+    go()
+    await settle()
+    expect(document.body.textContent).not.toContain('My soup')
+  })
+})
+
+/**
+ * ⚠️ WHOEVER RUNS THE SITE IS SENT EVERY TITLE, AND NOT THE RATINGS OF ONE IN A CIRCUIT THEY ARE NOT IN.
+ * What was never sent was said not to be there.
+ */
+describe('a title in a circuit you are not in, which only an admin is sent', () => {
+  beforeEach(async () => {
+    crew()
+    server.admin = true
+    server.movies.set('m-far', {
+      ...server.movies.get('m-heat'),
+      id: 'm-far',
+      title: 'Faraway',
+      group_id: 'g-far',
+    })
+    for (const who of ['acct-pat', 'acct-mo']) rated('m-far', who, 73)
+    await open()
+  })
+
+  it('does not say that nobody has rated it, and is not offered to rate', async () => {
+    expect(rowOf('Faraway')).not.toContain('Rate it')
+    expect(rowOf('Heat')).toContain('Rate it')
+    const dialog = look('Faraway')
+    expect(dialog.textContent).toContain(
+      'In a circuit you’re not in. Its ratings can’t be seen from here.',
+    )
+    expect(dialog.textContent).not.toMatch(/Nobody|Not rated yet|of \d rated|Rate|RATINGS/)
+    expect(within(dialog).queryByRole('button', { name: /^Rate/ })).toBeNull()
+  })
+
+  it('and is not said to lose nothing when it is removed', async () => {
+    press('Remove Faraway')
+    const ask = screen.getByRole('dialog')
+    expect(ask.textContent).toContain(
+      `Its ratings can’t be seen from here. Any there are go too. ${NO_UNDO}`,
+    )
+    press('Remove', ask)
+    await settle()
+    expect(server.movies.has('m-far')).toBe(false)
+    nothingRefused()
+  })
+
+  /* you left the circuit, and what you rated in it is yours to see and to change */
+  it('but one you have rated is as it always was', async () => {
+    rated('m-far', ME, 60)
+    await open()
+    const dialog = look('Faraway')
+    expect(dialog.textContent).toContain('3 of 3 rated')
+    expect(dialog.textContent).toContain('In a circuit you’re not in.')
+    expect(dialog.textContent).not.toContain('can’t be seen')
   })
 })
 

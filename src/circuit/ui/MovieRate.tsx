@@ -7,9 +7,9 @@ import type { Movie, MovieReview } from '../types'
 import { Modal } from './Modal'
 import { BoardLoad } from './BoardLoad'
 import {
+  afterLoad,
   extrasIn,
   mayRateSave,
-  mustReseed,
   whatSaveDoes,
   type RateFields,
   type RateSeed,
@@ -85,6 +85,7 @@ const SAVE_SAYS: Record<SaveDoes, string> = {
   removes: 'Nothing is left, so Save takes this rating away.',
   nothing: 'Nothing to save yet.',
 }
+const REFILLED = 'Filled in again from what is saved.'
 const NO_PHOTO: PictureProgress = { at: 'none', failed: false }
 const photoSays = ({ at, failed }: PictureProgress, waiting: boolean): string => {
   if (at === 'sending')
@@ -110,29 +111,38 @@ type RateProps = {
  * Save-with-no-change deleted the rating (the 27 Nov 2026 audit). Holding Save while the board
  * stayed unloaded was half of it: a Retry inside the sheet loaded the board and switched Save back
  * on over the blank form (found in review, 28 Nov 2026). So a form filled from an unloaded board is
- * filled again — remounted from the live rating — the moment the board loads, and Save opens only
- * then. One filled from a loaded board is never refilled. The rules are in rateSheet.ts; the
- * adapter refuses the write too, and this is the half people can see.
+ * filled again — remounted from the live rating — when the board loads and has another one, and Save
+ * opens only then. The board this device kept is one of those, and is what every visit starts on. One
+ * filled from a loaded board is never refilled. The rules are in rateSheet.ts; the adapter refuses the
+ * write too when a load has failed, and this is the half people can see.
  */
 export function MovieRate(props: RateProps) {
-  const unloaded = !!useCircuit().loadFailed?.length
+  const { loadFailed, kept } = useCircuit()
+  const failed = !!loadFailed?.length
+  const unloaded = failed || !!kept
   /* the live rating, not the snapshot the opener held — that is what a refill fills from */
   const live = useMoviesWithRatings().find((m) => m.id === props.movie.id) ?? props.movie
-  const [seed, setSeed] = useState<RateSeed & { gen: number }>(() => ({
-    gen: 0,
+  const saved = JSON.stringify(live.ratings[props.personId] ?? null)
+  const [seed, setSeed] = useState<RateSeed>(() => ({
     fromLoadedBoard: !unloaded,
+    from: saved,
+    again: 0,
   }))
   useEffect(() => {
-    if (mustReseed(seed, unloaded)) setSeed((s) => ({ gen: s.gen + 1, fromLoadedBoard: true }))
-  }, [seed, unloaded])
+    const next = afterLoad(seed, unloaded, saved)
+    if (next) setSeed(next)
+  }, [seed, unloaded, saved])
   /* out here so that filling the form again leaves the fold as it was */
   const [more, setMore] = useState(false)
   return (
     <RateForm
-      key={seed.gen}
+      key={seed.again}
       {...props}
       movie={live}
       canSave={mayRateSave(seed, unloaded)}
+      /* a board that failed has its own notice, with its Retry */
+      coming={unloaded && !failed}
+      refilled={seed.again > 0}
       more={more}
       onMore={() => setMore((m) => !m)}
     />
@@ -146,9 +156,19 @@ function RateForm({
   color,
   onClose,
   canSave,
+  coming,
+  refilled,
   more,
   onMore,
-}: RateProps & { canSave: boolean; more: boolean; onMore: () => void }) {
+}: RateProps & {
+  canSave: boolean
+  /** the board is on its way, and Save waits for it */
+  coming: boolean
+  /** this is not what it was opened with: what was saved had changed */
+  refilled: boolean
+  more: boolean
+  onMore: () => void
+}) {
   const existing = movie.ratings[personId]
   /* ⚠️ AND WHAT IT WAS OPENED ON, WHICH IS WHAT SAVE COMPARES WITH. The board under this goes on
      changing: with this open on a laptop and the title rated on a phone, Save with nothing given took
@@ -333,7 +353,11 @@ function RateForm({
         <div className="rate-foot">
           {/* ⚠️ DOWN HERE, WHERE IT IS SEEN WHATEVER IS FOLDED OR SCROLLED AWAY */}
           <p className="rate-says" role="status">
-            {[photoSays(photo, waiting), SAVE_SAYS[willDo]].filter(Boolean).join(' ')}
+            {coming
+              ? 'Getting the latest ratings…'
+              : [refilled && REFILLED, photoSays(photo, waiting), SAVE_SAYS[willDo]]
+                  .filter(Boolean)
+                  .join(' ')}
           </p>
           <div className="rate-do">
             {/* ⚠️ A WAY PAST A PHOTO THAT WILL NOT LAND. An upload has no time limit, and both of the

@@ -8,8 +8,8 @@ import {
   tapScore,
   wholeScore,
 } from './scoreWords'
-import { SENTIMENT } from './movieMeta'
-import { contrast } from '../../theme/customTheme'
+import { SENTIMENT, scoreColor } from './movieMeta'
+import { contrast, hslToHex } from '../../theme/customTheme'
 
 /**
  * The score's two rulers and its words (Evan, 1 Jan 2027): ten taps over a 0 to 100 score, and a
@@ -115,6 +115,19 @@ describe('the score in words', () => {
 })
 
 describe('the number on its colour', () => {
+  /* they were two sums, and the number in a dialog could be another colour from the one on the board */
+  it('is the one the board and its chips have, red at 0 and green at 100', () => {
+    expect([0, 50, 100].map(scoreColor)).toEqual([
+      'hsl(0 60% 42%)',
+      'hsl(60 60% 42%)',
+      'hsl(120 60% 42%)',
+    ])
+    for (const s of EVERY) {
+      const [h, sat, l] = scoreColor(s).match(/\d+/g)!.map(Number)
+      expect([s, scoreInk(s).fill]).toEqual([s, hslToHex({ h, s: sat / 100, l: l / 100 })])
+    }
+  })
+
   /* the low is 24, a brown where neither black nor white does better than 4.39; every other score but
      two clears 4.5. White on all of them, as the board has it, goes down to 2.4. */
   it('is readable at every score', () => {

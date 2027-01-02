@@ -7,6 +7,7 @@ import { showToast } from '../toast'
 import { Modal } from './Modal'
 import { CouldNotLoad } from '../../ui/CouldNotLoad'
 import { focusIsLoose } from '../../ui/dialogContract'
+import { peekPersistedUserId } from '../../finance/auth'
 import { getSupabaseClientOrNull } from '../../finance/client'
 import { settled, type Read } from '../../lib/read'
 import type { CircuitGroup, Movie } from '../types'
@@ -16,11 +17,14 @@ const nameIn = (groups: CircuitGroup[], id: string) =>
   groups.find((g) => g.id === id)?.name ?? 'a circuit'
 
 /**
- * ⚠️ OFFERED ONLY WHERE IT CAN BE DONE, and nothing is said anywhere else. Not for a title in a circuit:
- * moving it on would show one circuit's ratings to another. Not for one somebody else has rated, which is
- * the same thing: it was in a circuit once, and an app from before this put it back out of it. Not for
- * somebody else's: it is not yours to show people. Not for one that does not say who added it, as most
- * from before November 2026 do not: nobody can say it is theirs.
+ * Where a title is, always, since a title put in the wrong one of two circuits looked like any other. And
+ * the button, where it can be moved.
+ *
+ * ⚠️ OFFERED ONLY WHERE IT CAN BE DONE. Not for a title in a circuit: moving it on would show one circuit's
+ * ratings to another. Not for one somebody else has rated, which is the same thing: it was in a circuit
+ * once, and an app from before this put it back out of it. Not for somebody else's: it is not yours to
+ * show people. Not for one that does not say who added it, as most from before November 2026 do not:
+ * nobody can say it is theirs.
  *
  * ⚠️ THE MOVE IS KEPT HERE AND NOT IN THE SHEET, which can be shut while it is out. Shutting it does not
  * call the move off, since the server may have it already. So it is not asked for twice, and what became
@@ -30,26 +34,31 @@ export function MoveTitle({
   movie,
   gone,
   me,
+  unseen,
 }: {
   movie: Movie
   /** it is not on the board any more, and `movie` is how it was */
   gone: boolean
   me: string
+  /** its ratings were not sent to you: see ratingsUnseen */
+  unseen?: boolean
 }) {
-  const { groups = [] } = useCircuit()
+  const { groups = [], groupsLoaded } = useCircuit()
   const [sheet, setSheet] = useState(false)
   const [moving, setMoving] = useState(false)
   const [failed, setFailed] = useState<'no' | 'unsure' | null>(null)
   /** what became of it, said where the button was */
   const [after, setAfter] = useState<string | null>(null)
-  /** the same two as they are now, for an answer that comes later */
+  /** the same as it is now, for an answer that comes later */
   const sheetUp = useRef(false)
-  const out = useRef(false)
   const line = useRef<HTMLParagraphElement>(null)
   useEffect(() => () => void (sheetUp.current = false), [])
-  /* the button that had the focus has gone. Not if they have moved on to something else by then */
+  /* the button that had the focus has gone. Not if they have moved on to something else by then. ⚠️ IN
+     SAFARI A PRESSED BUTTON NEVER HAD IT, and it is the dialog's own box that does: nothing was heard */
   useEffect(() => {
-    if (after && focusIsLoose(document.activeElement, document.body, false)) line.current?.focus()
+    const at = document.activeElement
+    const onBox = at?.getAttribute('role') === 'dialog'
+    if (after && (onBox || focusIsLoose(at, document.body, false))) line.current?.focus()
   }, [after])
 
   const show = (up: boolean) => {
@@ -57,17 +66,19 @@ export function MoveTitle({
     setSheet(up)
     if (up) setFailed(null)
   }
+  /* ⚠️ whoever asked may have signed out since, and a title of theirs is not for the next one to read */
+  const stillYou = () => peekPersistedUserId() === me
   const move = async (to: CircuitGroup) => {
-    if (out.current) return
-    out.current = true
     setMoving(true)
     setFailed(null)
     try {
       await circuitStore.moveMovie(movie.id, to.id)
+      if (!stillYou()) return
       if (!sheetUp.current) showToast(`“${movie.title}” is in ${to.name} now`)
       setAfter(`It’s in ${to.name} now.`)
       show(false)
     } catch (e) {
+      if (!stillYou()) return
       const unsure = e instanceof NotMoved && e.unsure
       if (sheetUp.current) setFailed(unsure ? 'unsure' : 'no')
       else
@@ -77,7 +88,6 @@ export function MoveTitle({
             : `“${movie.title}” was not moved`,
         )
     } finally {
-      out.current = false
       setMoving(false)
     }
   }
@@ -89,22 +99,39 @@ export function MoveTitle({
       </p>
     )
   const rated = Object.keys(movie.ratings).some((id) => id !== me)
-  const can = !gone && !movie.groupId && !rated && movie.createdBy === me && groups.length > 0
+  const justYours = !movie.groupId && !rated && movie.createdBy === me
+  const can = !gone && justYours && groups.length > 0
+  const inside = groups.find((g) => g.id === movie.groupId)
   return (
     <>
-      {can && (
+      {/* ⚠️ "just me" of no title that somebody else can see: they have rated it, or they added it */}
+      {groupsLoaded && !gone && (
         <p className="cz-move">
-          <span className="muted">Just me: it isn’t in a circuit.</span>{' '}
-          <button
-            type="button"
-            className="btn btn-ghost"
-            aria-disabled={moving}
-            onClick={() => {
-              if (!moving) show(true)
-            }}
-          >
-            {moving ? 'Moving…' : 'Move to circuit'}
-          </button>
+          <span className="muted">
+            {movie.groupId
+              ? inside
+                ? `In ${inside.name}.`
+                : 'In a circuit you’re not in.' +
+                  (unseen ? ' Its ratings can’t be seen from here.' : '')
+              : justYours
+                ? 'Just me: it isn’t in a circuit.'
+                : 'It isn’t in a circuit.'}
+          </span>
+          {can && (
+            <>
+              {' '}
+              <button
+                type="button"
+                className="btn btn-ghost"
+                aria-disabled={moving}
+                onClick={() => {
+                  if (!moving) show(true)
+                }}
+              >
+                {moving ? 'Moving…' : 'Move to circuit'}
+              </button>
+            </>
+          )}
         </p>
       )}
       {sheet && (

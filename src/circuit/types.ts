@@ -119,6 +119,8 @@ export interface MovieRating {
   /** They gave it a score, and it is not shown to you until you have given yours: see asSeen. ⚠️ For
    *  reading. It is put on where the board is drawn, and no row or save has it. */
   scoreHidden?: true
+  /** The same, of a note, a photo or a vibe they left with no score */
+  reviewHidden?: true
 }
 
 /**
@@ -259,6 +261,12 @@ export interface CircuitState {
    * boardLoad.ts. Absent on every board that loaded whole, and so on every board ever cached.
    */
   loadFailed?: string[]
+  /**
+   * This is the board this device kept from last time, with the one asked for still on its way. ⚠️ A
+   * rating on it can be an old one, and the rating dialog writes back all of what it was filled from, so
+   * Save waits. Never on the kept copy itself.
+   */
+  kept?: true
   /** Pools you own or are in. Optional so older cached boards deserialise unchanged. */
   pools?: Pool[]
   votes?: PoolVote[]

@@ -5,6 +5,7 @@ import { peekPersistedUserId } from '../../finance/auth'
 import type { Movie } from '../types'
 import { asSeen } from './asSeen'
 import { isForYou, type You } from './raters'
+import { scoreHsl } from './scoreWords'
 
 /**
  * Every review with everybody's scores folded back onto it.
@@ -26,7 +27,8 @@ import { isForYou, type You } from './raters'
  * from `{}` and the public board empties.
  *
  * ⚠️ AND SIGNED IN, ONLY THE ONES FOR YOU (`isForYou`), here because every screen that lists titles or
- * counts them goes through here.
+ * counts them goes through here. The pool's list of everything did not, and named to an admin what other
+ * people keep to themselves. It asks here which titles now, and takes no score from here.
  *
  * ⚠️ WITH OTHER PEOPLE'S SCORES LEFT OUT OF A TITLE YOU HAVE NOT RATED (`asSeen`), for the same reason: a
  * screen that has never heard of the rule keeps it. So these are to draw and to count, and never to save
@@ -79,16 +81,12 @@ export function useYou(myName?: string | null): You | null {
 }
 
 /**
- * Which circuit a new review joins, when nobody said.
+ * The circuit the Add dialog starts on when you are not looking at one: the one of yours with the most
+ * titles. It is where a title would go and not where one is put: the dialog says it, and you can change
+ * it. A pool's winner does not come here, since that asks which board.
  *
- * ⚠️ Lives here rather than in AddMovie.tsx because two screens now create reviews — the Add
- * dialog and "Rate it" on a pool's result — and a component file that also exports helpers
- * breaks fast refresh (see the same note atop visibilityLabels.ts).
- *
- * ⚠️ Reviews are still circuit-scoped while pools are not, so a pool shared with friends who
- * share no circuit files its review under YOUR usual circuit. That is the honest behaviour of
- * the current model rather than a decision made here; it goes away when the review board moves
- * to friends too.
+ * It is here and not in AddMovie.tsx because a component file that also exports helpers breaks fast
+ * refresh (see the same note atop visibilityLabels.ts).
  */
 export function defaultMovieGroup(): string | undefined {
   const st = circuitStore.getState()
@@ -110,16 +108,20 @@ export function defaultMovieGroup(): string | undefined {
 }
 
 /**
- * What to say of a title just added that the reviews will not be listing, or null when they will.
+ * Where a title just added went, or null when the page says it already: it is in the circuit being shown,
+ * or you are in one circuit and looking at everything.
  *
  * ⚠️ IT WAS SAVED, AND NOTHING ON THE PAGE CHANGED. The reviews can be showing one circuit, and a title
- * put anywhere else is not on them. One that looks lost is added again.
+ * put anywhere else is not on them. One that looks lost is added again. Showing them all it is there, and
+ * which of your circuits can see it is not.
  */
 export function wentTo(m: Movie, viewGroup: string): string | null {
   const groups = circuitStore.getState().groups ?? []
   /* the choice can name a circuit you have left, and then it is not followed: see Ratings.tsx */
-  if (m.groupId === viewGroup || !groups.some((g) => g.id === viewGroup)) return null
-  return `“${m.title}” is in ${groups.find((g) => g.id === m.groupId)?.name ?? 'Just me'}`
+  const one = groups.some((g) => g.id === viewGroup)
+  if (one ? m.groupId === viewGroup : groups.length < 2) return null
+  const into = groups.find((g) => g.id === m.groupId)
+  return into ? `“${m.title}” is in ${into.name}` : `“${m.title}” was added for just you`
 }
 
 export const MV_ICONS = [
@@ -179,5 +181,6 @@ export const TAG_PRESETS = [
 
 export function scoreColor(v: number | null | undefined): string {
   if (v == null) return 'var(--b1, rgba(127,127,127,0.2))'
-  return `hsl(${Math.round(v * 1.2)} 60% 42%)` // 0=red → 100=green
+  const { h, s, l } = scoreHsl(v)
+  return `hsl(${h} ${s}% ${l}%)`
 }

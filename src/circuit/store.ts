@@ -12,7 +12,7 @@ import { isBare, stepDay } from './sessions'
 import { useSyncExternalStore } from 'react'
 import type { CircuitAdapter } from './adapter'
 import { showToast } from './toast'
-import { isAuthDenial } from '../finance/auth'
+import { isAuthDenial, peekPersistedUserId } from '../finance/auth'
 import type {
   CircuitState,
   DayLog,
@@ -237,8 +237,16 @@ export function createCircuitStore(): CircuitStore {
    * real race, and the reason this outlives the promise resolving — it stops the row flickering
    * out and back. After a few seconds the server is simply right and we stop arguing with it.
    */
-  const recent = new Map<string, { op: Op; at: number }>()
+  const recent = new Map<string, { op: Op; at: number; out: boolean }>()
   const RECENT_MS = 4000
+  /**
+   * ⚠️ AND A TITLE OR A RATING WITH NO ANSWER YET IS NOT "AFTER A FEW SECONDS". On a slow phone an add
+   * took longer than that, a board landed without it, and the title just added went off the screen until
+   * the next one. So those two stay while they are out, and the few seconds start with the answer. Only
+   * those two: the adapter gives up on one after fifteen seconds, and the rest can wait for ever.
+   */
+  const held = ({ op, out }: { op: Op; out: boolean }) =>
+    out && (op.coll === 'movies' || op.coll === 'ratings')
   /** the refresh that is out, and the one to run after it — see refresh */
   let refreshing: Promise<void> | null = null
   let queued: Promise<void> | null = null
@@ -284,7 +292,10 @@ export function createCircuitStore(): CircuitStore {
     if (a)
       void a
         .load()
-        .then(replaceState)
+        .then((next) => {
+          /* somebody else's, when they have signed in since */
+          if (adapter === a) replaceState(next)
+        })
         .catch(() => undefined)
   }
   const clearHistory = () => {
@@ -327,7 +338,7 @@ export function createCircuitStore(): CircuitStore {
     let out = next
     // insertion order, so several edits to the same board replay in the order they were made
     for (const [key, entry] of recent) {
-      if (now - entry.at > RECENT_MS) {
+      if (!held(entry) && now - entry.at > RECENT_MS) {
         recent.delete(key)
         continue
       }
@@ -344,15 +355,34 @@ export function createCircuitStore(): CircuitStore {
    */
   const runOp = (op: Op, what: string, shown?: DayLog | null): Promise<boolean> => {
     const key = opKey(op)
-    recent.set(key, { op, at: Date.now() })
+    const mine = { op, at: Date.now(), out: true }
+    recent.set(key, mine)
     return persistOp(need(), op, shown).then(
-      () => true,
+      () => {
+        if (held(mine)) mine.at = Date.now()
+        mine.out = false
+        return true
+      },
       (err) => {
-        recent.delete(key)
+        /* and not a later write of the same thing, which may land */
+        if (recent.get(key) === mine) recent.delete(key)
         persistFailed(what, err)
         return false
       },
     )
+  }
+  /**
+   * The title a step would delete from under somebody else's rating of it, or null.
+   *
+   * ⚠️ UNDO HAS NO QUESTION IN FRONT OF IT. ✕ says what goes with a title; taking back "I added Fargo" is
+   * the same delete, a rating goes with its title, and it was somebody else's writing that went. Signed
+   * out there is nobody else's: the demo's undo is as it was.
+   */
+  const ratedByOthers = (op: Op): Movie | null => {
+    const me = peekPersistedUserId()
+    if (!me || op.kind !== 'delete' || op.coll !== 'movies') return null
+    if (!state.ratings?.some((r) => r.movieId === op.id && r.userId !== me)) return null
+    return state.movies.find((m) => m.id === op.id) ?? null
   }
   /** What most writes are: if it did not land that has been said, and nobody asks. */
   const dispatch = (op: Op, record: boolean, shown?: DayLog | null): Promise<void> =>
@@ -373,11 +403,15 @@ export function createCircuitStore(): CircuitStore {
   /** One entry taken back or put again, and kept for the other button. */
   const step = (entry: HistEntry, was: Op, to: Op, onto: HistEntry[], what: 'undo' | 'redo') => {
     const op = stepOp(state, was, to)
-    if (!op) {
-      /* the entry goes: it is about a number that is not there any more */
+    const rated = op && ratedByOthers(op)
+    if (!op || rated) {
+      /* the entry goes: it is about a number, or a title, that is not as it was any more */
       refreshHist()
       emit()
-      showToast(`Not ${what === 'undo' ? 'undone' : 'redone'} — that day has changed since`)
+      showToast(
+        `Not ${what === 'undo' ? 'undone' : 'redone'} — ` +
+          (rated ? `somebody else has rated “${rated.title}”` : 'that day has changed since'),
+      )
       return Promise.resolve()
     }
     const shown = dayShown(state, op)
@@ -403,10 +437,16 @@ export function createCircuitStore(): CircuitStore {
          succeeded — and the next cell typed on that day sent the wiped one back to its old value
          as if that had been typed (review, 10 Dec 2026). `recent` was cleared a line above, so
          all it can hold here is writes made on THIS adapter since. */
-      replaceState(withRecent(await a.load()))
+      const first = await a.load()
+      /* ⚠️ AND NOT ONCE ANOTHER HAS TAKEN OVER, here and below. Somebody signed out, or somebody else
+         signed in, while this was on its way: it was painted over theirs, and then listened to */
+      if (adapter !== a) return
+      replaceState(withRecent(first))
       // Every board from elsewhere lands straight away — including the echo of our own write,
       // which is why `recent` exists to put the last few seconds of our edits back on top.
-      unsub = a.subscribe((external) => adoptState(withRecent(external)))
+      unsub = a.subscribe((external) => {
+        if (adapter === a) adoptState(withRecent(external))
+      })
     },
     /**
      * ⚠️ THE CIRCUIT OPENING AGAIN FETCHES THE BOARD AGAIN (OPEN-DECISIONS §20b, Evan's answer of

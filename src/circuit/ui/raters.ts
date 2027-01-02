@@ -1,6 +1,6 @@
 // Who the ratings are listed for. Pure: it is handed the board and asks for nothing.
 import { itemsInGroup, peopleInGroup } from '../groupFilter'
-import type { Movie, Person } from '../types'
+import type { CircuitState, Movie, Person } from '../types'
 
 /** The signed-in viewer: their account, and the name to show where no person row has one. */
 export type You = { id: string; name: string }
@@ -23,6 +23,23 @@ type Title = Pick<Movie, 'groupId' | 'ratings'>
 export function isForYou(title: Title & Pick<Movie, 'createdBy'>, me: string): boolean {
   if (title.groupId || title.createdBy === undefined) return true
   return title.createdBy === me || me in title.ratings
+}
+
+/**
+ * Whether a title's ratings have not been sent to you, whatever there are: it is in a circuit you are not
+ * in, you did not add it and you have not rated it.
+ *
+ * ⚠️ ONLY AN ADMIN IS SENT SUCH A TITLE, and "Nobody has rated it yet" was said of all of them. Nor may
+ * they rate it: the server takes a rating only on a title that is theirs to see. Until the circuits are
+ * known nothing is said to be somebody else's.
+ */
+export function ratingsUnseen(
+  title: Title & Pick<Movie, 'createdBy'>,
+  me: string,
+  { groups, groupsLoaded }: Pick<CircuitState, 'groups' | 'groupsLoaded'>,
+): boolean {
+  if (!groupsLoaded || !title.groupId || groups?.some((g) => g.id === title.groupId)) return false
+  return title.createdBy !== me && !(me in title.ratings)
 }
 
 /**

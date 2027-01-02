@@ -100,20 +100,22 @@ describe("a review's detail with a keyboard", () => {
 
   it('Escape in the rating sheet closes the sheet and leaves the review open', () => {
     render(<MovieDetail movie={DUNE} onClose={closeDetail} />)
-    fireEvent.click(screen.getByRole('button', { name: 'Edit' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Edit your rating, 80 now' }))
     expect(screen.getAllByRole('dialog')).toHaveLength(2)
     fireEvent.keyDown(screen.getByRole('slider'), { key: 'Escape' })
     expect(screen.getAllByRole('dialog')).toHaveLength(1)
     expect(screen.getByRole('dialog', { name: /Dune/ })).toBeTruthy()
     expect(closeDetail).not.toHaveBeenCalled()
     /* and the next Escape is the review's own */
-    fireEvent.keyDown(screen.getByRole('button', { name: 'Edit' }), { key: 'Escape' })
+    fireEvent.keyDown(screen.getByRole('button', { name: 'Edit your rating, 80 now' }), {
+      key: 'Escape',
+    })
     expect(closeDetail).toHaveBeenCalledTimes(1)
   })
 
   it('Tab from the score in the rating sheet moves on instead of jumping to its ✕', () => {
     render(<MovieDetail movie={DUNE} onClose={closeDetail} />)
-    fireEvent.click(screen.getByRole('button', { name: 'Edit' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Edit your rating, 80 now' }))
     const score = screen.getByRole('slider')
     score.focus()
     /* true = nobody prevented it, so the browser takes focus to the next control by itself */

@@ -48,7 +48,7 @@ function write(verb: 'insert' | 'upsert', table: string, row: Row): { error: Ref
 }
 /** a write as supabase-js hands it over: it can be called off, and it is an answer once awaited */
 const asked = <T>(answer: T) => {
-  const q = Object.assign(Promise.resolve(answer), { abortSignal: () => q })
+  const q = Object.assign(Promise.resolve(answer), { abortSignal: () => q, select: () => q })
   return q
 }
 /** PostgREST's shape: nothing is sent until it is awaited, and then with every condition on it */
@@ -87,8 +87,7 @@ const fake = {
     delete: () => ({
       eq: (_col: string, id: string) => {
         sent.push(`delete ${table} ${id}`)
-        held[table].delete(id)
-        return asked({ error: null })
+        return asked({ data: held[table].delete(id) ? [{ id }] : [], error: null })
       },
     }),
   }),

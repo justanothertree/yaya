@@ -280,6 +280,8 @@ const rowToRating = (r: RatingRow): Rating => ({
 
 /** Postgres's unique_violation: a row with that id is already there */
 const DUPLICATE_KEY = '23505'
+/** and its foreign_key_violation: what this row is about is not there */
+const NO_SUCH_ROW = '23503'
 
 /**
  * A write, or a thrown error — never a quiet nothing.
@@ -767,6 +769,7 @@ export function createSupabaseAdapter(
 
   async function loadAll(): Promise<CircuitState> {
     const at = ++asked
+    const me = peekPersistedUserId()
     /**
      * ⚠️ CHRONICLE'S SESSIONS, ADDED INTO THE CELLS THEY BELONG TO. Four hundred days, the session
      * reader's own limit. ⚠️ A REFUSAL OF IT IS A FAILED LOAD, not "no sessions": it once was, for a
@@ -802,6 +805,10 @@ export function createSupabaseAdapter(
     ])
     const sessionRes = await sessionsCall
     const manualRes = await manualCall
+    /* ⚠️ WHOEVER ASKED FOR THIS HAS SIGNED OUT, and somebody else may be in. It was kept on the device
+       after the sign-out had wiped it, and painted for the next one to sign in there. It is no failure
+       of theirs either, so it is nobody's board and says nothing */
+    if (peekPersistedUserId() !== me) throw new Error('signed out while the board was on its way')
     /**
      * ⚠️ ASKED BEFORE ANY OF IT IS READ. Every `?? []` below turns a failure into "none", so a load
      * with a read missing goes no further: not shown, not cached, and `lastLogs` and `linked` stay
@@ -931,7 +938,7 @@ export function createSupabaseAdapter(
          * a 0. And with what is still out on it: the write that failed may have a save waiting
          * behind it.
          */
-        const board = shown({ ...cached, logs: [...lastLogs.values()] })
+        const board = { ...shown({ ...cached, logs: [...lastLogs.values()] }), kept: true as const }
         return unloaded.length ? { ...board, loadFailed: unloaded } : board
       }
       return loadAll()
@@ -1029,11 +1036,24 @@ export function createSupabaseAdapter(
     async saveMovie(m: Movie) {
       return inTurn(titleOut, m.id, () => saveTitle(m))
     },
+    /**
+     * ⚠️ NO ROW BACK IS NOT AN ERROR HERE EITHER. You are sent a title you once rated in a circuit you
+     * have left, and it is not yours to remove: the delete reached nothing, and it was taken off the
+     * screen as if it had gone. So when nothing was reached the title is looked for.
+     */
     async deleteMovie(id: ID) {
       return inTurn(titleOut, id, async () => {
-        await must(
-          answered((off) => sb.from('circuit_movies').delete().eq('id', id).abortSignal(off)),
+        const title = () => sb.from('circuit_movies')
+        const gone = await must(
+          answered((off) => title().delete().eq('id', id).select('id').abortSignal(off)),
         )
+        if (!gone.data?.length) {
+          const still = await must(
+            answered((off) => title().select('id').eq('id', id).abortSignal(off)),
+          )
+          if (still.data?.length)
+            throw new CellRefused('only people in its circuit, or whoever added it, can remove it')
+        }
         wroteItem('circuit_movies', id, false)
       })
     },
@@ -1121,24 +1141,27 @@ export function createSupabaseAdapter(
       const title = titleOut.get(r.movieId)
       return inTurn(ratingOut, ratingId(r.movieId, r.userId), async () => {
         await titleThere(r.movieId, title)
-        await must(
-          answered((off) =>
-            sb
-              .from('circuit_ratings')
-              .upsert(
-                {
-                  movie_id: r.movieId,
-                  user_id: r.userId,
-                  score: r.score,
-                  icons: r.icons ?? null,
-                  review: r.review ?? null,
-                  updated_at: new Date().toISOString(),
-                },
-                { onConflict: 'movie_id,user_id' },
-              )
-              .abortSignal(off),
-          ),
+        const { error } = await answered((off) =>
+          sb
+            .from('circuit_ratings')
+            .upsert(
+              {
+                movie_id: r.movieId,
+                user_id: r.userId,
+                score: r.score,
+                icons: r.icons ?? null,
+                review: r.review ?? null,
+                updated_at: new Date().toISOString(),
+              },
+              { onConflict: 'movie_id,user_id' },
+            )
+            .abortSignal(off),
         )
+        /* ⚠️ WHAT SOMEBODY ELSE DID MEANWHILE, and it was called "a bug here": the title was removed, or
+           you are not in its circuit now. The policy and the key it hangs on each say it in their way */
+        if (error && (error.code === NO_SUCH_ROW || /row-level security/i.test(error.message)))
+          throw new CellRefused('that title is gone, or isn’t yours to rate any more')
+        if (error) throw new Error(error.message)
       })
     },
     async deleteRating(id: ID) {

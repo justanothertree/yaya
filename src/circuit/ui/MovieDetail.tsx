@@ -14,8 +14,8 @@ import {
   useMoviesWithRatings,
   useYou,
 } from './movieMeta'
-import { ratersOf } from './raters'
-import { gaveScore, holdsBack } from './asSeen'
+import { ratersOf, ratingsUnseen } from './raters'
+import { countRatings, gaveScore, holdsBack, reviewOnly } from './asSeen'
 import { wordsFor } from './rateWords'
 import { useSeenPicture } from '../../pictures/seen'
 import { useBigPicture } from '../../pictures/useBigPicture'
@@ -38,7 +38,8 @@ export function MovieDetail({
   /** your display name, for your own card before any person row gives you one */
   myName?: string | null
 }) {
-  const { people, movies } = useCircuit()
+  const state = useCircuit()
+  const { people, movies } = state
   const you = useYou(myName)
   /**
    * ⚠️ THE TITLE AS IT IS NOW, not as it was when this opened. The board hands over a copy, so a
@@ -75,9 +76,18 @@ export function MovieDetail({
   const scores = raters.map((p) => movie.ratings[p.id]?.score).filter((s): s is number => s != null)
   const avg = scores.length ? scores.reduce((a, b) => a + b, 0) / scores.length : null
 
+  /** sent to an admin without them, and not theirs to rate: nothing is said of who has or has not */
+  const unseen = !!you && ratingsUnseen(movie, you.id, state)
+  /** the ones with no score in them, which are said to be there while they wait for yours */
+  const reviews = countRatings(movie).reviews - (you && reviewOnly(movie.ratings[you.id]) ? 1 : 0)
+  const reviewsWait = Object.values(movie.ratings).some((r) => r?.reviewHidden)
   /* yours to give, so `gave` is how many other people have. One that has gone is nobody's to rate */
   const me =
-    you && live && movie.ratings[you.id]?.score == null && raters.find((p) => p.id === you.id)
+    you &&
+    live &&
+    !unseen &&
+    movie.ratings[you.id]?.score == null &&
+    raters.find((p) => p.id === you.id)
   const toRate = !!me
   const ownRate = useRef<HTMLButtonElement>(null)
   const wasToRate = useRef(toRate)
@@ -90,6 +100,16 @@ export function MovieDetail({
       ownRate.current?.focus()
     wasToRate.current = toRate
   }, [toRate, editing])
+
+  /* ⚠️ EVERYBODY'S SCORES COME ON TO THE PAGE AT ONCE, and somebody who cannot see that was told nothing.
+     Said when they do, and not of a title that was whole when it was opened */
+  const held = holdsBack(movie)
+  const wasHeld = useRef(held)
+  const [aloud, setAloud] = useState('')
+  useEffect(() => {
+    if (wasHeld.current !== held) setAloud(held ? '' : 'Scores are showing now.')
+    wasHeld.current = held
+  }, [held])
 
   // Sentiment distribution across all raters
   const sentDist = [0, 0, 0, 0, 0]
@@ -160,16 +180,17 @@ export function MovieDetail({
               🍅 {movie.rt}
             </span>
           )}
-          <span className="muted" style={{ fontSize: '0.78rem' }}>
-            {gave} of {raters.length} rated
-          </span>
+          {!unseen && (
+            <span className="muted" style={{ fontSize: '0.78rem' }}>
+              {gave} of {raters.length} rated
+            </span>
+          )}
           {/**
            * ⚠️ THE CATEGORY WAS WRITE-ONCE, and that is why the board looked like it was only
-           * for films. A review has been "a rated thing with a kind" for a while — reviewKinds ships
-           * movie, food, beer, drink, restaurant, game, music and other, plus anything somebody
-           * types — but the only place a kind could ever be set was the Add sheet. So every review
-           * made before kinds existed, and every one where the chip was missed on the way in, was
-           * stuck reading as a movie for good, with nothing anywhere to change it.
+           * for films. A review has been "a rated thing with a kind" for a while — REVIEW_KINDS, and
+           * anything somebody types — but the only place a kind could ever be set was the Add sheet.
+           * So every review made before kinds existed, and every one where the chip was missed on the
+           * way in, was stuck reading as a movie for good, with nothing anywhere to change it.
            *
            * ⚠️ Signed-in only, and the database has the final word: this is one more write that
            * RLS decides on, and a refusal rolls the store back and toasts like any other.
@@ -207,18 +228,27 @@ export function MovieDetail({
               Rate it
             </button>
             <p className="muted">
-              {gave === 0
-                ? 'Nobody has rated it yet.'
-                : gave === 1
-                  ? '1 person has rated it.'
-                  : `${gave} people have rated it.`}
-              {holdsBack(movie) && ' Scores show once you’ve rated it.'}
+              {gave > 0
+                ? `${gave === 1 ? '1 person has' : `${gave} people have`} rated it.`
+                : reviews > 0
+                  ? `Nobody has given it a score yet. ${reviews === 1 ? '1 person' : `${reviews} people`} left a review without one.`
+                  : 'Nobody has rated it yet.'}
+              {held
+                ? ' Scores show once you’ve rated it.'
+                : reviewsWait &&
+                  (reviews === 1 ? ' It shows' : ' They show') + ' once you’ve rated it.'}
             </p>
           </div>
         )}
 
         {/* told when it is not on the board: the copy this opened with outlives a title that has gone */}
-        {you && <MoveTitle movie={movie} gone={!live} me={you.id} />}
+        {you && <MoveTitle movie={movie} gone={!live} me={you.id} unseen={unseen} />}
+        {/* always here, so a reader hears it change */}
+        {you && (
+          <span className="sr-only" role="status">
+            {aloud}
+          </span>
+        )}
 
         {/* Gut reactions */}
         {sentDist.some((c) => c > 0) && (
@@ -324,27 +354,36 @@ export function MovieDetail({
         )}
 
         {/* Per-rater cards */}
-        <div
-          className="muted"
-          style={{
-            fontSize: '0.7rem',
-            fontWeight: 700,
-            letterSpacing: '0.06em',
-            marginBottom: '0.5rem',
-          }}
-        >
-          RATINGS
-        </div>
+        {!unseen && (
+          <div
+            className="muted"
+            style={{
+              fontSize: '0.7rem',
+              fontWeight: 700,
+              letterSpacing: '0.06em',
+              marginBottom: '0.5rem',
+            }}
+          >
+            RATINGS
+          </div>
+        )}
         <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
-          {raters.map((p) => {
+          {(unseen ? [] : raters).map((p) => {
             const r = movie.ratings[p.id]
             const rv = r?.review
             const sentItem = rv?.sentiment != null ? SENTIMENT[rv.sentiment] : null
             const rewItem = rv?.rewatch != null ? REWATCH.find((x) => x.v === rv.rewatch) : null
             const recItem = rv?.rec ? REC.find((x) => x.v === rv.rec) : null
-            /* somebody with a note or a photo and no score has not rated it, and while that is not
-               shown to you either there is nothing else to say of them */
-            const unrated = !r || (!!me && p.id !== me.id && !gaveScore(r))
+            /* what there is to say when a card has nothing else in it. A note with no score is shown
+               like any other once you have rated it, and until then it is said to be there */
+            const word =
+              !r || (!!you && p.id !== you.id && !gaveScore(r) && !reviewOnly(r))
+                ? 'Not rated yet'
+                : r.scoreHidden
+                  ? 'Rated'
+                  : r.reviewHidden
+                    ? 'Review, no score'
+                    : null
             // stack repeated reactions multiplicatively: 🔥🔥🔥 → 🔥×3 (counted here, sized in JSX)
             const vibeCounts = new Map<string, number>()
             for (const id of r?.icons ?? []) {
@@ -455,6 +494,14 @@ export function MovieDetail({
                       <button
                         ref={you ? ownRate : undefined}
                         className="btn"
+                        /* there is one, and it is yours. Signed out everybody has one */
+                        aria-label={
+                          !you
+                            ? undefined
+                            : r?.score != null
+                              ? `Edit your rating, ${r.score} now`
+                              : `Rate ${movie.title}`
+                        }
                         style={{ fontSize: '0.7rem', padding: '2px 8px', minHeight: 24 }}
                         onClick={() => setEditing(p)}
                       >
@@ -511,9 +558,9 @@ export function MovieDetail({
                  * asked for the URL.
                  */}
                 <RatingPhoto id={r?.picture} who={p.name} onPhoto={bigPicture.open} />
-                {(unrated || r?.scoreHidden) && (
+                {word && (
                   <span className="muted" style={{ fontSize: '0.8rem' }}>
-                    {unrated ? 'Not rated yet' : 'Rated'}
+                    {word}
                   </span>
                 )}
               </div>

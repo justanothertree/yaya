@@ -5374,7 +5374,8 @@ select {
   display: block;
   margin: 0 auto;
   min-height: 28px;
-  padding: 2px 10px;
+  /* no wider than the column was with a number in it: the titles pay for every pixel on a phone */
+  padding: 2px 6px;
   font-size: 0.8rem;
   white-space: nowrap;
 }

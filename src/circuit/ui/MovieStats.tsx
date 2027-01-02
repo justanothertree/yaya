@@ -123,13 +123,15 @@ export function MovieStats({
 
     /* ⚠️ "VS ROOM" NEEDS A ROOM. With one rater, or several who have rated nothing in common, there
        is nobody to be generous beside, and the 0 that stands for that was drawn as a fact: you were
-       the most generous and the harshest, by +0.0. The same for the most prolific of nobody.
-       Signed out both are as they were: the demo is left alone. */
+       the most generous and the harshest, by +0.0. The same for the most prolific of nobody, or of
+       one, and for the average of somebody who has given no score: 0.0 is what the worst there could
+       be has given. Signed out all of it is as it was: the demo is left alone. */
     const versus = you ? raterAgg.filter((r) => r.compared) : raterAgg
     const counted = you ? raterAgg.filter((r) => r.n > 0) : raterAgg
     const mostGenerous = [...versus].sort((a, b) => b.generosity - a.generosity)[0]
     const harshest = [...versus].sort((a, b) => a.generosity - b.generosity)[0]
-    const prolific = [...counted].sort((a, b) => b.n - a.n)[0]
+    const prolific =
+      you && counted.length < 2 ? undefined : [...counted].sort((a, b) => b.n - a.n)[0]
 
     // pairwise agreement
     const pairs: { a: Person; b: Person; avgDiff: number; shared: number }[] = []
@@ -158,7 +160,7 @@ export function MovieStats({
       favorite,
       divisive,
       consensus,
-      raterAgg,
+      counted,
       mostGenerous,
       harshest,
       prolific,
@@ -257,9 +259,13 @@ export function MovieStats({
       </div>
 
       {/* per-rater average bars */}
-      <div style={{ fontWeight: 700, opacity: 0.75, marginBottom: '0.5rem' }}>Average score</div>
+      {stats.counted.length > 0 ? (
+        <div style={{ fontWeight: 700, opacity: 0.75, marginBottom: '0.5rem' }}>Average score</div>
+      ) : (
+        <p className="muted">Nobody has given a score yet.</p>
+      )}
       <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
-        {[...stats.raterAgg]
+        {[...stats.counted]
           .sort((a, b) => b.avg - a.avg)
           .map((r) => (
             <div key={r.p.id} style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>

@@ -46,6 +46,9 @@ export const NO_SCORE = 'No score yet'
 export const sayScore = (score: number | null): string =>
   score == null ? NO_SCORE : `${score}, ${scoreWord(score)}`
 
+/** the colour of a score, red at 0 to green at 100: here, on the board and on every chip */
+export const scoreHsl = (score: number) => ({ h: Math.round(score * 1.2), s: 60, l: 42 })
+
 /**
  * The board's own colour for a score (scoreColor), and the ink that can be read on it.
  *
@@ -53,6 +56,7 @@ export const sayScore = (score: number | null): string =>
  * green, and from 40 up white on it is 2.4 to 3.1 to 1. In here the lit number is the answer.
  */
 export function scoreInk(score: number): { fill: string; ink: string } {
-  const fill = hslToHex({ h: Math.round(score * 1.2), s: 0.6, l: 0.42 })
+  const { h, s, l } = scoreHsl(score)
+  const fill = hslToHex({ h, s: s / 100, l: l / 100 })
   return { fill, ink: readableOn(fill) }
 }

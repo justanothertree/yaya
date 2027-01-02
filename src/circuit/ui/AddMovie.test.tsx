@@ -104,6 +104,18 @@ describe('what it asks', () => {
       ['Date (optional)', ''],
     ])
   })
+
+  /* the box it was typed in is gone by then, and a beer with a Rotten Tomatoes score is on the board */
+  it('and what was typed when it was a film is not sent', () => {
+    open()
+    type('Title', 'Hazy IPA')
+    type(/Rotten Tomatoes/, '94%')
+    fireEvent.click(chip('🍺 Beer'))
+    add()
+    expect(sent).toHaveLength(1)
+    expect(sent[0]).toMatchObject({ title: 'Hazy IPA', kind: 'beer' })
+    expect(sent[0].rt).toBeUndefined()
+  })
 })
 
 describe('a category of your own', () => {
@@ -227,6 +239,22 @@ describe('where it goes', () => {
       groups: [CREW, CLUB],
       groupsLoaded: true,
       movies: [inGroup('a', 'g-crew'), inGroup('b', 'g-club'), inGroup('c', 'g-club')],
+    })
+    open()
+    addOne()
+    expect(went()).toEqual(['g-club'])
+  })
+
+  /* ⚠️ titles you rated stay on your board after you leave, and the server takes no new one there */
+  it('and never as one you have left, however many of its titles you still see', async () => {
+    await board({
+      groups: [CREW, CLUB],
+      groupsLoaded: true,
+      movies: [
+        ...['a', 'b', 'c'].map((id) => inGroup(id, 'g-left')),
+        ...['d', 'e'].map((id) => inGroup(id, 'g-club')),
+        inGroup('f', 'g-crew'),
+      ],
     })
     open()
     addOne()

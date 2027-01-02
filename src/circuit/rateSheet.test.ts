@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { extrasIn, mayRateSave, mustReseed, whatSaveDoes, type RateFields } from './rateSheet'
+import { afterLoad, extrasIn, mayRateSave, whatSaveDoes, type RateFields } from './rateSheet'
 
 /**
  * The rating sheet over a board that did not load.
@@ -10,8 +10,9 @@ import { extrasIn, mayRateSave, mustReseed, whatSaveDoes, type RateFields } from
  * write it as the rating (or, looking empty, delete the rating). Found in review, 28 Nov 2026.
  */
 describe('the rating sheet and a board that did not load', () => {
-  const blank = { fromLoadedBoard: false }
-  const real = { fromLoadedBoard: true }
+  const blank = { fromLoadedBoard: false, from: 'null', again: 0 }
+  const real = { fromLoadedBoard: true, from: 'null', again: 0 }
+  const saved = '{"score":80}'
 
   it('a form filled while the board was unloaded cannot save, even after a Retry loads the board', () => {
     expect(mayRateSave(blank, false)).toBe(false)
@@ -19,8 +20,16 @@ describe('the rating sheet and a board that did not load', () => {
   })
 
   it('such a form is filled again from the loaded board the moment it loads — and only then', () => {
-    expect(mustReseed(blank, false)).toBe(true)
-    expect(mustReseed(blank, true)).toBe(false)
+    expect(afterLoad(blank, true, saved)).toBeNull()
+    const then = afterLoad(blank, false, saved)!
+    expect(then).toEqual({ fromLoadedBoard: true, from: saved, again: 1 })
+    expect(mayRateSave(then, false)).toBe(true)
+  })
+
+  /* ⚠️ or what somebody typed in the second before the board came was thrown away for nothing */
+  it('and not when the board says what it was filled from: then it may save as it is', () => {
+    const from = { ...blank, from: saved }
+    expect(afterLoad(from, false, saved)).toEqual({ ...from, fromLoadedBoard: true })
   })
 
   it('a form filled from a loaded board saves, and stops while a later load has failed', () => {
@@ -29,8 +38,8 @@ describe('the rating sheet and a board that did not load', () => {
   })
 
   it('a form filled from a loaded board is never filled again — what the person typed stays', () => {
-    expect(mustReseed(real, false)).toBe(false)
-    expect(mustReseed(real, true)).toBe(false)
+    expect(afterLoad(real, false, saved)).toBeNull()
+    expect(afterLoad(real, true, saved)).toBeNull()
   })
 })
 

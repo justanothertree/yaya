@@ -3,6 +3,8 @@
 -- function's `pg_get_functiondef` md5 to be what it was, so the way back is a tested one. It refuses
 -- if the live function is not the draft's.
 --
+-- ⚠️ RUN IT WHOLE, IN ONE TRANSACTION (apply_migration, or psql -1).
+--
 -- ⚠️ ROLLING BACK OPENS IT AGAIN: whoever added a title can put it into a circuit they are not in,
 -- any member of two circuits can carry titles between them, and an app loaded before a move can put
 -- a title back. The app still offers only the one move. Nothing is lost by it: the draft writes no

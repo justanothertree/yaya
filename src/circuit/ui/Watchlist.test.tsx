@@ -95,12 +95,14 @@ it('a winner from a shared pool goes where it was said to go, filed as what it i
   const stop = subscribeToast((t) => said.push(t))
   try {
     for (const [view, board, groupId, words] of [
-      ['g-crew', 'Just me', null, ['“Andor” is in Just me']],
+      ['g-crew', 'Just me', null, ['“Andor” was added for just you']],
       ['g-crew', 'The Club', 'g-club', ['“Andor” is in The Club']],
       ['g-crew', 'The Crew', 'g-crew', []],
-      /* every circuit is being shown, which is what one you have left comes to as well */
-      ['', 'Just me', null, []],
-      ['g-left', 'Just me', null, []],
+      /* every circuit is being shown, which is what one you have left comes to as well: it will be there
+         to be seen, and which of them has it will not */
+      ['', 'Just me', null, ['“Andor” was added for just you']],
+      ['', 'The Club', 'g-club', ['“Andor” is in The Club']],
+      ['g-left', 'Just me', null, ['“Andor” was added for just you']],
     ] as const) {
       saveMovie.mockClear()
       said.length = 0

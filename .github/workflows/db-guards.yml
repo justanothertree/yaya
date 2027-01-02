@@ -11,7 +11,8 @@ name: db guards
 # rollback rehearsal, against a throwaway local database on every push.
 #
 # Between the Movies card and the public and demo Movies checks it also runs the title moves once
-# checks (a draft) and the Feed and new members checks (what production does now).
+# checks (a draft), the your own films checks (a draft) and the Feed and new members checks (what
+# production does now).
 #
 # ⚠️ NO PRODUCTION CREDENTIALS ARE USED OR WANTED HERE. The database this builds is created by
 # `supabase start`, lives for the length of the job and is thrown away. Giving Actions a
@@ -1088,11 +1089,12 @@ jobs:
       # somebody in no circuit who has rated films is told of none. As above there is no `db reset`: this
       # puts on the migration the draft was written on, checks that the function's md5 is then
       # production's, and takes it off again. Production's function is asked first: red for your own page
-      # (seven times as it happens, twice with Activity at "Only me") and for nothing else. Then the draft, which must refuse a function it was not written from and one that
-      # can be called signed out, and is green on production's, with no other function, policy or trigger
-      # touched. ⚠️ THE TEST PRINTS WHAT SIX PEOPLE ARE TOLD ABOUT SIX PAGES, whole, and the two sets are
-      # compared: three people's own number may differ, and nothing else at all. It runs AGAIN, which must
-      # refuse. Then wrong versions, each red for its own line, and the rollback, byte for byte.
+      # (seven times as it happens, twice with Activity at "Only me") and for nothing else. Then the
+      # draft, which must refuse a function it was not written from and one that can be called signed
+      # out, and is green on production's, with no other function, policy or trigger touched. ⚠️ THE TEST
+      # PRINTS WHAT SIX PEOPLE ARE TOLD ABOUT SIX PAGES, whole, and the two sets are compared: three
+      # people's own number may differ, and nothing else at all. It runs AGAIN, which must refuse. Then
+      # wrong versions, each red for its own line, and the rollback, byte for byte.
       - name: Run the your own films checks
         run: |
           DB_URL="$(supabase status -o env | grep '^DB_URL=' | cut -d= -f2- | tr -d '"')"

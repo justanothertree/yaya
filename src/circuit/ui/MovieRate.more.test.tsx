@@ -7,8 +7,9 @@ import { subscribeToast } from '../toast'
 /**
  * What the rating dialog folds away behind "Add more", and that folding loses none of it.
  *
- * ⚠️ 60 OF THE 549 SAVED RATINGS CARRY EXTRAS, AND 12 OF THOSE STACK A VIBE. Opening one and pressing
- * Save has to write back exactly what was there, whether or not anybody opened the fold.
+ * ⚠️ ABOUT ONE SAVED RATING IN NINE CARRIES EXTRAS, AND SOME OF THOSE STACK A VIBE (read 1 Jan 2027).
+ * Opening one and pressing Save has to write back exactly what was there, whether or not anybody opened
+ * the fold.
  *
  * The real photo control, over a stand-in for the upload: a photo on its way up is the one thing in
  * here that is not finished when the fold shuts.
@@ -424,6 +425,59 @@ describe('a board that did not load', () => {
     state = board([title(FULL)])
     ui.rerender(sheet(title()))
     expect(button().disabled).toBe(false)
+  })
+})
+
+/* the one this device kept, which is what every visit starts on */
+describe('a board that is on its way', () => {
+  const kept = (movies: Movie[]): CircuitState => ({ ...board(movies), kept: true })
+  const button = () => screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement
+
+  it('holds Save and says what for, and then keeps what was typed', async () => {
+    state = kept([title(FULL)])
+    const ui = open(FULL)
+    fireEvent.click(screen.getByRole('radio', { name: '3 out of 10' }))
+    expect([button().disabled, says()]).toEqual([true, 'Getting the latest ratings…'])
+    await save()
+    expect([write.save.mock.calls, closed.mock.calls]).toEqual([[], []])
+    state = board([title(FULL)])
+    ui.rerender(sheet(title(FULL)))
+    expect([button().disabled, says()]).toEqual([false, ''])
+    await save()
+    expect(write.save).toHaveBeenCalledWith(expect.objectContaining({ score: 30 }))
+    /* nothing about the photo, which has not changed */
+    expect(write.picture).not.toHaveBeenCalled()
+  })
+
+  it('and is filled in from it when it says something else, whatever was typed', async () => {
+    for (const was of [undefined, { score: 50 }]) {
+      state = kept([title(was)])
+      const ui = open(was)
+      fireEvent.click(screen.getByRole('radio', { name: '3 out of 10' }))
+      state = board([title(FULL)])
+      ui.rerender(sheet(title(FULL)))
+      expect(says()).toBe('Filled in again from what is saved.')
+      await save()
+      expect(write.save).toHaveBeenCalledWith(
+        expect.objectContaining({ score: 82, icons: FULL.icons, review: FULL.review }),
+      )
+      cleanup()
+      write.save.mockClear()
+    }
+  })
+
+  /* a write that failed fetches the board again, and what is drawn meanwhile is the kept one */
+  it('a dialog already filled from a real one waits too, and is not filled again', () => {
+    state = board([title(FULL)])
+    const ui = open(FULL)
+    fireEvent.click(screen.getByRole('radio', { name: '3 out of 10' }))
+    state = kept([title({ score: 50 })])
+    ui.rerender(sheet(title({ score: 50 })))
+    expect(button().disabled).toBe(true)
+    state = board([title({ score: 50 })])
+    ui.rerender(sheet(title({ score: 50 })))
+    expect([button().disabled, says()]).toEqual([false, ''])
+    expect((screen.getByRole('spinbutton') as HTMLInputElement).value).toBe('30')
   })
 })
 

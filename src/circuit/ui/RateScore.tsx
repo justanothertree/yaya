@@ -121,6 +121,11 @@ export function RateScore({
             onScore(e.target.value === '' ? null : wholeScore(Number(e.target.value)))
           }
         />
+        {/* ⚠️ RIGHT UNDER A ROW THAT GOES TO 10, and an 8 typed here is 8 out of 100, "really bad". The
+            box's own name says it to a screen reader */}
+        <span className="rate-of" aria-hidden>
+          / 100
+        </span>
         <span id={wordsId} className={'rate-word' + (score == null ? ' is-unset' : '')}>
           {score == null ? NO_SCORE : scoreWord(score)}
         </span>

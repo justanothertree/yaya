@@ -136,9 +136,12 @@ const clientFor = (who: string) => ({
     delete: () =>
       asking(
         (where) => `delete ${String(where.id)}`,
+        /* ⚠️ one that is not theirs to remove reaches nothing, and that is no error */
         (where) => {
-          titles.delete(String(where.id))
-          return { data: null, error: null }
+          const title = titles.get(String(where.id))
+          if (!title || !canEdit(who, title)) return { data: [], error: null }
+          titles.delete(String(title.id))
+          return { data: [{ id: title.id }], error: null }
         },
         () => slow,
       ),

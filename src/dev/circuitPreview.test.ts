@@ -163,8 +163,8 @@ describe('the preview board with a server that takes time', () => {
     expect(holds()).toEqual({ 'pv-ex-quad': 12 })
   })
 
-  /* a review and a pool are added by an insert and edited by an upsert (saveNew), and either is a
-     write like a day's: answered when the lag says */
+  /* a review and a pool are added by an insert; a pool is edited by an upsert and a review by an update.
+     Each is a write like a day's: answered when the lag says */
   it('takes a new review and a new pool, and an edit of each, at the pace of any other write', async () => {
     const a = createPreviewCircuitAdapter()
     await a.load()
@@ -198,6 +198,8 @@ describe('the preview board with a server that takes time', () => {
     expect((await a.reload!()).ratings).toMatchObject([{ movieId: 'm-2', score: 70 }])
     await a.deleteMovie('m-2')
     expect(await now()).toBeUndefined()
+    /* and its ratings go with it, as the server's do */
+    expect((await a.reload!()).ratings).toEqual([])
     /* another device has it open still, which here is another adapter told of it before */
     const b = createPreviewCircuitAdapter()
     await b.saveMovie(film)

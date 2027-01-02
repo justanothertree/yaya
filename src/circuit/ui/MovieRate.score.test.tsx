@@ -301,6 +301,13 @@ describe('no score', () => {
   })
 })
 
+/* ⚠️ it is right under a row of ten, and somebody typed 8 for a great film and was told "really bad" */
+it('the box says what it is out of, to whoever can see it: its name says it to the rest', () => {
+  open()
+  const of = box().nextElementSibling!
+  expect([of.textContent, of.getAttribute('aria-hidden')]).toEqual(['/ 100', 'true'])
+})
+
 describe('where it ranks', () => {
   const other = (id: string, score: number): Movie => ({
     id,
@@ -308,7 +315,7 @@ describe('where it ranks', () => {
     ratings: { [ME]: { score }, ann: { score: 99 } },
   })
   const places = () =>
-    [...document.querySelectorAll('[role=dialog] span')]
+    [...document.querySelectorAll('[role=dialog] span:not(.rate-of)')]
       .map((s) => s.textContent)
       .join('|')
       .match(/\d+\|[a-z]+(?: \(this\))?\|\d+/gi)

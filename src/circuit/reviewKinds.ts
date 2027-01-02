@@ -38,10 +38,11 @@ const BY_NAME = new Map(
  * movie, so it still reads as one. An unrecognised STRING is somebody's own category, and gets
  * its own label rather than being mislabelled a film.
  *
- * ⚠️ A BUILT-IN'S OWN NAME IS THE BUILT-IN, HOWEVER IT WAS TYPED. TV show came after people had filed
- * things under "tv" and "TV" by hand, and matched letter for letter those were two chips beside it
- * for one thing. So what is saved is not what a category IS: compare `kindOf(x).id`, never the
- * saved text. "T.V." is nobody's name for a built-in, and stays its own.
+ * ⚠️ A BUILT-IN'S OWN NAME IS THE BUILT-IN, HOWEVER IT WAS TYPED. "TV" typed by hand, which was the only
+ * way to say it before there was a TV show, would be a second chip beside it for one thing if it were
+ * matched letter for letter. So what is saved is not what a category IS: compare `kindOf(x).id`, never
+ * the saved text. "T.V." is nobody's name for a built-in, and stays its own: one title was filed under
+ * it when this was written (1 Jan 2027), and none under "TV".
  */
 export const kindOf = (id?: string | null): ReviewKind => {
   const raw = (id ?? '').trim()

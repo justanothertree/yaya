@@ -8,13 +8,22 @@
  * stayed unloaded was not enough: a Retry inside the sheet loaded the board and turned Save back
  * on over that same blank form (found in review, 28 Nov 2026).
  *
- * So the form remembers what it was filled from. One filled from a board that had not loaded is
- * filled again, from the loaded board, the moment it loads — and cannot save until it has been.
- * One filled from a loaded board is never refilled, so nothing the person typed is replaced.
+ * ⚠️ AND THE BOARD THIS DEVICE KEPT IS ONE THAT HAS NOT LOADED. It is drawn first on every visit while
+ * the real one is on its way, and it counted as loaded: a rating given on a phone since was not on it,
+ * and Save wrote the old one back over it (review, 2 Jan 2027).
+ *
+ * So the form remembers what it was filled from, and cannot save until a board has loaded. If the rating
+ * is the same there, the form is as good as if it had been filled from that, and keeps what was typed.
+ * If not it is filled again. One filled from a loaded board is never refilled, so nothing the person
+ * typed is replaced.
  */
 export type RateSeed = {
-  /** the form's fields came from a board that had loaded */
+  /** the form's fields came from a board that had loaded, or that says the same of this rating */
   fromLoadedBoard: boolean
+  /** the rating they came from, as text */
+  from: string
+  /** how many times it has been filled again */
+  again: number
 }
 
 /** Save is open for a form filled from a loaded board, while the board is loaded. */
@@ -22,9 +31,14 @@ export function mayRateSave(seed: RateSeed, unloadedNow: boolean): boolean {
   return seed.fromLoadedBoard && !unloadedNow
 }
 
-/** A form filled from an unloaded board is filled again once the board has loaded. */
-export function mustReseed(seed: RateSeed, unloadedNow: boolean): boolean {
-  return !seed.fromLoadedBoard && !unloadedNow
+/** What a form not filled from a loaded board is, now one has loaded with `saved` on it; or null. */
+export function afterLoad(seed: RateSeed, unloadedNow: boolean, saved: string): RateSeed | null {
+  if (seed.fromLoadedBoard || unloadedNow) return null
+  return {
+    fromLoadedBoard: true,
+    from: saved,
+    again: seed.again + (saved === seed.from ? 0 : 1),
+  }
 }
 
 /** What is in the form, as Save would write it. */
