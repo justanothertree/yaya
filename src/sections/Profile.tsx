@@ -45,6 +45,7 @@ import { CouldNotLoad } from '../ui/CouldNotLoad'
 import { useFriendRoster } from '../components/friendRoster'
 import { ProfileChallenge, ProfileChallengeButton } from '../lab/matches/ProfileChallenge'
 import { isBlockEmpty } from '../profile/blockEmpty'
+import { sectionOf } from '../nav/places'
 
 /**
  * A member's profile — the page behind every name on the site.
@@ -341,10 +342,44 @@ function StrangerNote({ empty, feedAsYouSee }: { empty: boolean; feedAsYouSee: b
  * first and both would change subject together — which is exactly the behaviour that made
  * "another profile window" impossible. A pinned window ignores the hash entirely; the page and
  * the nav's own Profile window leave it off and keep following it as before.
+ *
+ * `myName` is the reader's own handle (App reads it), for an address that names nobody: a typed
+ * /profile (public/profile.html), or a `#profile` with nothing after it. `myNameReading` and
+ * `myNameFailed` say how that read is going, for while there is no handle to show a page for.
  */
-export function Profile({ authed, username }: { authed: boolean; username?: string }) {
+export function Profile({
+  authed,
+  username,
+  myName,
+  myNameReading = false,
+  myNameFailed,
+}: {
+  authed: boolean
+  username?: string
+  myName?: string | null
+  myNameReading?: boolean
+  myNameFailed?: { retry: () => void; retrying: boolean }
+}) {
   const pinned = username != null
-  const [u, setU] = useState(() => username ?? userFromHash())
+  /** who this page was asked for: '' when the address names nobody */
+  const [asked, setAsked] = useState(() => username ?? userFromHash())
+  /**
+   * ⚠️ FOLLOWS THE HASH, exactly like `u` does, and for the same reason: a hash change does not
+   * remount this component. Fixed at mount it stuck — walking from the demo to a real profile
+   * kept showing the demo, or its empty state, for whoever you clicked next.
+   *
+   * It was fixed at mount on a safety argument that does not survive contact: the flag only
+   * chooses WHICH function to call, and the demo one takes no argument, so the server decides
+   * what the demo is no matter what this says. The boundary is over there, not here.
+   */
+  const [demo, setDemo] = useState(demoFromHash)
+  /**
+   * Whose page this is. ⚠️ A MEMBER AT A PLAIN `#profile` GETS THEIR OWN: it said "No one to show"
+   * to somebody who had typed the address of their own page (1 Jan 2027). Signed out there is no
+   * such page, so `myName` is not looked at and the sign-in line stays; and the demo is somebody
+   * else's. The address is left as it was typed, so there is no old name in it after a rename.
+   */
+  const u = asked || (authed && !demo && myName) || ''
   const [people, setPeople] = useState<Person[]>([])
   /** ⚠️ the directory's read — a failure used to leave the People card out with nothing said */
   const [peopleRead, setPeopleRead] = useState<'loading' | 'ok' | 'failed'>('loading')
@@ -496,16 +531,6 @@ export function Profile({ authed, username }: { authed: boolean; username?: stri
   /* each public-activity ask takes a number; only the latest may land */
   const publicAsk = useRef(0)
   /**
-   * ⚠️ FOLLOWS THE HASH, exactly like `u` does, and for the same reason: a hash change does not
-   * remount this component. Fixed at mount it stuck — walking from the demo to a real profile
-   * kept showing the demo, or its empty state, for whoever you clicked next.
-   *
-   * It was fixed at mount on a safety argument that does not survive contact: the flag only
-   * chooses WHICH function to call, and the demo one takes no argument, so the server decides
-   * what the demo is no matter what this says. The boundary is over there, not here.
-   */
-  const [demo, setDemo] = useState(demoFromHash)
-  /**
    * ⚠️ "👁 View as others see it" DID NOT DO THAT. It left edit mode and showed you your own
    * page — every private block, the guestbook's contents, the activity feed — because the server
    * sends an owner all of their own blocks and nothing downstream filtered them again. The label
@@ -630,7 +655,15 @@ export function Profile({ authed, username }: { authed: boolean; username?: stri
    *
    * ⚠️ It cannot be decided at mount: `is_me` arrives with the profile, so the initial state is
    * the hash and nothing else. Keyed on the username so switching between profiles re-applies
-   * it, and applied once per profile so it never overrules the toggle while you are working.
+   * it, and applied once per arrival so it never overrules the toggle while you are working.
+   *
+   * ⚠️ `edit=look` IS ASKED HERE TOO, NOT ONLY LEFT ALONE. Arriving on a page clears `editing` (see
+   * the effect that empties the blocks), so an address that asked for the editor was given the
+   * read view, and the same address without it was given the editor.
+   *
+   * ⚠️ AND THE SAME EFFECT FORGETS WHO THIS WAS. It went on holding your name while you were on
+   * somebody else's page, so coming back to yours gave the read view, whatever the address or your
+   * own choice said.
    */
   const openedFor = useRef<string | null>(null)
   useEffect(() => {
@@ -638,7 +671,7 @@ export function Profile({ authed, username }: { authed: boolean; username?: stri
     const who = state.p.username ?? ''
     if (openedFor.current === who) return
     openedFor.current = who
-    if (!editFromHash()) setEditing(opensInEdit())
+    setEditing(editFromHash() || opensInEdit())
   }, [state])
   /**
    * Whether to wear other people's looks at all.
@@ -682,16 +715,20 @@ export function Profile({ authed, username }: { authed: boolean; username?: stri
   // a pinned window follows its prop instead of the hash — and the prop can change if the same
   // window is reused for a different person
   useEffect(() => {
-    if (username != null) setU(username)
+    if (username != null) setAsked(username)
   }, [username])
 
   // moving between profiles changes only the ?u= — the section stays 'profile', so App
   // won't remount us; track the hash ourselves. Pinned windows sit this out, or every open
   // profile would jump to whoever you clicked last.
+  // ⚠️ And an address for ANOTHER room says nothing about this one. On the canvas this window
+  // stays open while you press Chat, and `#chat` names nobody, which now means your own page:
+  // without the check, every press elsewhere would swap the page you left open for yours.
   useEffect(() => {
     if (pinned) return
     const onHash = () => {
-      setU(userFromHash())
+      if (sectionOf(window.location.hash) !== 'profile') return
+      setAsked(userFromHash())
       setDemo(demoFromHash())
       if (editFromHash()) setEditing(true)
     }
@@ -721,6 +758,7 @@ export function Profile({ authed, username }: { authed: boolean; username?: stri
   useEffect(() => {
     if (!authed || !u) return
     setEditing(false)
+    openedFor.current = null
     setBlocks([])
     setActivity([])
     setTrophies([])
@@ -1229,15 +1267,26 @@ export function Profile({ authed, username }: { authed: boolean; username?: stri
         Loading profile…
       </div>
     )
-  if (!u && !demo)
+  /* ⚠️ A plain `#profile`, signed in, needs your own handle first. While it is being read this is
+     loading, and a read that failed says so: "No one to show" is for an account with no handle. */
+  const noName = !u && !demo
+  if (noName && !myNameReading)
     return (
       <div>
         <h2 className="section-title">Profile</h2>
-        <p className="muted">No one to show — open a profile from a member&apos;s name.</p>
+        {myNameFailed ? (
+          <CouldNotLoad
+            what="your profile"
+            onRetry={myNameFailed.retry}
+            retrying={myNameFailed.retrying}
+          />
+        ) : (
+          <p className="muted">No one to show — open a profile from a member&apos;s name.</p>
+        )}
       </div>
     )
 
-  if (state.kind === 'loading')
+  if (noName || state.kind === 'loading')
     return (
       <div className="card" aria-busy>
         Loading profile…

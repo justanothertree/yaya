@@ -8,9 +8,10 @@ import { read } from '../lib/read'
 
 export type Me = { name: string | null; email: string | null; username: string | null }
 
-/** what was read; `name` is worked out from it on the way out, see below */
-type Known = { full: string | null; email: string | null; username: string | null }
-const NOBODY: Known = { full: null, email: null, username: null }
+/** what was read; `name` is worked out from it on the way out, see below. ⚠️ An undefined
+    `username` is not read yet; null is the answer that this account has none */
+type Known = { full: string | null; email: string | null; username: string | null | undefined }
+const NOBODY: Known = { full: null, email: null, username: undefined }
 
 /**
  * Who the cog menu greets, and the handle every link to your own page is built from.
@@ -26,6 +27,9 @@ export function useMe(authed: boolean) {
   const [known, setKnown] = useState<Known>(NOBODY)
   /** your profile's read failed — the menu says so where "My profile" would be */
   const [failed, setFailed] = useState(false)
+  /** Retry was pressed and has not been answered. ⚠️ A second press ends the read that is out and
+      starts another, so on a slow line somebody pressing it would never be answered */
+  const [retrying, setRetrying] = useState(false)
   const [tries, setTries] = useState(0)
   /** whose session `known` was read under — undefined until a read has asked */
   const readFor = useRef<string | null | undefined>(undefined)
@@ -38,6 +42,7 @@ export function useMe(authed: boolean) {
       readFor.current = undefined
       setKnown(NOBODY)
       setFailed(false)
+      setRetrying(false)
       return
     }
     let live = true
@@ -51,6 +56,7 @@ export function useMe(authed: boolean) {
       const r = await read(getSupabaseClient().rpc('get_my_profile'))
       if (!live) return
       setFailed(!r.ok)
+      setRetrying(false)
       if (!r.ok) return
       const row = (Array.isArray(r.data) ? r.data[0] : r.data) as {
         username?: string | null
@@ -58,7 +64,7 @@ export function useMe(authed: boolean) {
         last_name?: string | null
       } | null
       // no profile row (not a member yet) — the email still greets them
-      if (!row) return
+      if (!row) return setKnown((k) => ({ ...k, username: k.username ?? null }))
       const full = [row.first_name, row.last_name].filter(Boolean).join(' ')
       setKnown((k) => ({ ...k, full: full || null, username: row.username ?? null }))
     })()
@@ -110,7 +116,10 @@ export function useMe(authed: boolean) {
     }
   }, [])
 
-  const retry = useCallback(() => setTries((n) => n + 1), [])
+  const retry = useCallback(() => {
+    setRetrying(true)
+    setTries((n) => n + 1)
+  }, [])
 
   /**
    * ⚠️ A RENAME ON THE ACCOUNT PAGE, TAKEN AS IT CAME. The handle row calls back with the handle
@@ -137,9 +146,11 @@ export function useMe(authed: boolean) {
     () => ({
       name: known.full || known.username || null,
       email: known.email,
-      username: known.username,
+      username: known.username ?? null,
     }),
     [known],
   )
-  return { me, failed, retry, renamed }
+  /** signed in, and your handle is not known yet: a plain `#profile` waits for it */
+  const reading = authed && !failed && known.username === undefined
+  return { me, reading, failed, retrying, retry, renamed }
 }

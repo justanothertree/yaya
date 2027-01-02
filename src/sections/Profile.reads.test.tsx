@@ -2365,3 +2365,237 @@ describe('the Movies card', () => {
     expect(screen.queryByText(/in your shared circuits/)).toBeNull()
   })
 })
+
+/**
+ * A plain `#profile`, which is where a typed /profile lands (public/profile.html) and what an old
+ * bookmark of the room holds. Asked by what the server is asked for, because the queue above answers
+ * any name alike.
+ */
+describe('an address that names nobody', () => {
+  const ME = { ...BO_FIELDS(), is_me: true }
+  const noOne = () => screen.queryByText(/No one to show/)
+  const loading = () => screen.queryByText('Loading profile…')
+  const editor = () => screen.queryAllByRole('button', { name: /Done editing/ }).length > 0
+  /** whose pages were read, in order, by the three ways there are to read one */
+  const pagesRead = () =>
+    asked
+      .filter((a) => /^(get_member_profile|get_public_profile|get_demo_profile)$/.test(a.fn))
+      .map((a) => `${a.fn}:${a.args?.p_username ?? ''}`)
+  /* ⚠️ the page hears of it once, as from a link. happy-dom says so a moment later, and an event of
+     our own beside it would turn the editor on by another way */
+  const goTo = async (hash: string) => {
+    window.location.hash = hash
+    await act(() => new Promise<void>((r) => setTimeout(r)))
+    await settle()
+  }
+
+  it('is your own page when you are signed in', async () => {
+    window.location.hash = '#profile'
+    answers.get_member_profile = [ok(ME)]
+    render(<Profile authed myName="bo" />)
+    await settle()
+    expect(pagesRead()).toEqual(['get_member_profile:bo'])
+    expect(noOne()).toBeNull()
+    expect(screen.getByText('Nothing to show yet.')).toBeTruthy()
+    /* the address is left as it was typed */
+    expect(window.location.hash).toBe('#profile')
+  })
+
+  it('waits for your handle, which arrives after the page does', async () => {
+    window.location.hash = '#profile'
+    answers.get_member_profile = [ok(ME)]
+    const view = render(<Profile authed myName={null} myNameReading />)
+    await settle()
+    expect(pagesRead()).toEqual([])
+    expect(loading()).toBeTruthy()
+    expect(noOne()).toBeNull()
+    view.rerender(<Profile authed myName="bo" />)
+    await settle()
+    expect(pagesRead()).toEqual(['get_member_profile:bo'])
+    expect(loading()).toBeNull()
+    expect(noOne()).toBeNull()
+  })
+
+  it('a handle that could not be read is said, with Retry, and only where it was needed', async () => {
+    window.location.hash = '#profile'
+    const retry = vi.fn()
+    const failed = (retrying: boolean) => (
+      <Profile authed myName={null} myNameFailed={{ retry, retrying }} />
+    )
+    const view = render(failed(false))
+    await settle()
+    expect(screen.getByRole('alert').textContent).toContain('Couldn’t load your profile.')
+    expect(noOne()).toBeNull()
+    expect(loading()).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    expect(retry).toHaveBeenCalledTimes(1)
+    /* and while that is out it says so, and a second press cannot throw the answer away */
+    view.rerender(failed(true))
+    const button = screen.getByRole('button', { name: 'Retrying…' }) as HTMLButtonElement
+    expect(button.disabled).toBe(true)
+    /* a page that names somebody never needed it */
+    answers.get_member_profile = [ok(CY)]
+    await goTo('#profile?u=cy')
+    expect(pagesRead()).toEqual(['get_member_profile:cy'])
+    expect(screen.queryByText(/your profile/)).toBeNull()
+  })
+
+  it('an account with no handle is told so, and does not load for ever', async () => {
+    window.location.hash = '#profile'
+    render(<Profile authed myName={null} />)
+    await settle()
+    expect(noOne()).toBeTruthy()
+    expect(loading()).toBeNull()
+    expect(pagesRead()).toEqual([])
+  })
+
+  /* the read view is what `beforeEach` set as this member's choice, so only the address asks for it */
+  it('opens in the editor when the address asks for it, named or not', async () => {
+    answers.get_member_profile = [ok(ME)]
+    for (const [hash, opens] of [
+      ['#profile', false],
+      ['#profile?edit=look', true],
+      ['#profile?u=bo&edit=look', true],
+    ] as const) {
+      window.location.hash = hash
+      /* ⚠️ let the change be announced before the page is there to hear it: a page that is arrived
+         on hears nothing, and hearing it turns the editor on by another way */
+      await new Promise((r) => setTimeout(r))
+      const view = render(<Profile authed myName="bo" />)
+      await settle()
+      expect(editor(), hash).toBe(opens)
+      view.unmount()
+    }
+  })
+
+  /* ⚠️ THE PAGE STAYS MOUNTED HERE, which the test above cannot ask about: it went on remembering
+     whose page it had opened last, so coming back to yours from Cy's gave the read view */
+  it('and again each time you come back to it from somebody else’s', async () => {
+    window.location.hash = '#profile'
+    answers.get_member_profile = [ok(ME), ok(CY), ok(ME), ok(CY), ok(ME), ok(CY), ok(ME)]
+    render(<Profile authed myName="bo" />)
+    await settle()
+    expect(editor()).toBe(false)
+    await goTo('#profile?u=cy')
+    await goTo('#profile?u=bo&edit=look')
+    expect(editor()).toBe(true)
+    /* it was the address that asked, so it is not carried to the next page, or to yours without it */
+    await goTo('#profile?u=cy')
+    expect(editor()).toBe(false)
+    await goTo('#profile')
+    expect(editor()).toBe(false)
+    /* and a member whose page opens in the editor, which is how everybody's starts */
+    localStorage.setItem('profile_open_in_edit_v1', 'edit')
+    await goTo('#profile?u=cy')
+    await goTo('#profile')
+    expect(editor()).toBe(true)
+    expect(pagesRead().map((p) => p.split(':')[1])).toEqual([
+      'bo',
+      'cy',
+      'bo',
+      'cy',
+      'bo',
+      'cy',
+      'bo',
+    ])
+  })
+
+  it('a name in the address wins, and taking it away comes back to you', async () => {
+    window.location.hash = '#profile'
+    answers.get_member_profile = [ok(ME), ok(CY), ok(ME)]
+    render(<Profile authed myName="bo" />)
+    await settle()
+    await goTo('#profile?u=cy')
+    await goTo('#profile')
+    expect(pagesRead()).toEqual([
+      'get_member_profile:bo',
+      'get_member_profile:cy',
+      'get_member_profile:bo',
+    ])
+  })
+
+  it('follows a new handle, and a different member signing in over you', async () => {
+    window.location.hash = '#profile'
+    answers.get_member_profile = [ok(ME)]
+    const view = render(<Profile authed myName="bo" />)
+    await settle()
+    view.rerender(<Profile authed myName="bobby" />) // renamed on the Account page
+    await settle()
+    /* useMe drops the old handle at once, and reads the new one */
+    view.rerender(<Profile authed myName={null} myNameReading />)
+    await settle()
+    expect(loading()).toBeTruthy()
+    expect(screen.queryByText('Bo')).toBeNull()
+    view.rerender(<Profile authed myName="cy" />)
+    await settle()
+    expect(pagesRead()).toEqual([
+      'get_member_profile:bo',
+      'get_member_profile:bobby',
+      'get_member_profile:cy',
+    ])
+  })
+
+  /* on the canvas the Profile window stays open while another room is pressed, and App writes that
+     room's name in the address */
+  it('another room’s address leaves the page that is open alone', async () => {
+    answers.get_member_profile = [ok(CY)]
+    window.location.hash = '#profile?u=cy'
+    render(<Profile authed myName="bo" />)
+    await settle()
+    await goTo('#chat')
+    await goTo('#games?play=park')
+    expect(pagesRead()).toEqual(['get_member_profile:cy'])
+    expect(screen.getAllByText('Cy').length).toBeGreaterThan(0)
+  })
+
+  it('the demo and a window of its own are not yours', async () => {
+    window.location.hash = '#profile?demo=1'
+    answers.get_demo_profile = [ok({ ...CY, blocks: [] })]
+    const demo = render(<Profile authed myName="bo" />)
+    await settle()
+    expect(pagesRead()).toEqual(['get_demo_profile:'])
+    demo.unmount()
+    asked.length = 0
+    window.location.hash = '#profile'
+    answers.get_member_profile = [ok(CY)]
+    render(<Profile authed username="cy" myName="bo" />)
+    await settle()
+    expect(pagesRead()).toEqual(['get_member_profile:cy'])
+  })
+
+  /* ⚠️ A HANDLE LEFT OVER FROM A SESSION MUST NOT BE ASKED ABOUT WITHOUT ONE: it would try the
+     published page of whoever used this browser last */
+  it('signed out, it is the sign-in line, and nobody is asked about', async () => {
+    window.location.hash = '#profile'
+    render(<Profile authed={false} myName="bo" />)
+    await settle()
+    expect(screen.getByText(/Profiles are for members/)).toBeTruthy()
+    expect(screen.getByRole('link', { name: 'sign in' }).getAttribute('href')).toBe('#signin')
+    expect(asked).toEqual([])
+  })
+})
+
+/* /profile?u=somebody can be tried by anybody, with any name. The server gives a page that is not
+   published and a name nobody has the same null (docs/2026-09-15-a-page-you-can-link.sql), and the
+   page must not tell them apart either, nor tell either from a call that failed. */
+describe('a name a stranger tries', () => {
+  it('reads the same whether there is no such member, no published page, or no answer', async () => {
+    const said: string[] = []
+    for (const [who, answer] of [
+      ['nobody-has-this', ok(null)],
+      ['bo', ok(null)],
+      ['bo', refused],
+    ] as const) {
+      asked.length = 0
+      window.location.hash = '#profile?u=' + who
+      answers.get_public_profile = [answer]
+      const view = render(<Profile authed={false} />)
+      await settle()
+      expect(asked).toEqual([{ fn: 'get_public_profile', args: { p_username: who } }])
+      said.push(view.container.innerHTML)
+      view.unmount()
+    }
+    expect(said[0]).toMatch(/This page is not published/)
+    expect(new Set(said).size).toBe(1)
+  })
+})
