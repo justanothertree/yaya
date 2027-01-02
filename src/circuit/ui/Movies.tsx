@@ -13,7 +13,7 @@ import { MovieDetail } from './MovieDetail'
 import { Modal } from './Modal'
 import { MovieStats } from './MovieStats'
 import { canRateAs, scoreColor, useMoviesWithRatings, useYou } from './movieMeta'
-import { ratersIn, withYou } from './raters'
+import { ratersOver } from './raters'
 import { kindEmoji, kindOf, kindsPresent } from '../reviewKinds'
 import { personInk } from '../personInk'
 import { readableOn } from '../../theme/customTheme'
@@ -107,28 +107,20 @@ export function Movies({
         if (r?.score != null) present.add(id)
       }),
     )
-    const circle = ratersIn(state.people, viewGroup)
-    const order = (id: string) => {
-      const i = circle.findIndex((p) => p.id === id)
-      return i === -1 ? circle.length : i
-    }
     /**
      * ⚠️ FILTER THE ACCOUNT-KEYED LIST, NOT THE RAW PEOPLE. `present` is built from
      * `movie.ratings`, whose keys became ACCOUNT ids when ratings became rows — while
      * `state.people[].id` is still the circuit_people id. The two never match, so this returned
      * an empty list for everyone: no rater columns, nothing to rate in, and a Columns button that
-     * opened onto nothing. ratersIn already does the swap; it was only being used for ordering.
+     * opened onto nothing. raters.ts does the swap.
      *
      * ⚠️ And YOU are always here, rated or not. Every candidate had to have a score already,
      * which cannot heal: with no column to rate in you never get a rating, so the board stays
      * empty for a circuit that has not started yet. Your own column appears whether or not you
-     * have used it, and whether or not you are on anybody's board: see withYou.
+     * have used it, and whether or not you are on anybody's board.
      */
-    const keep = ratersIn(state.people, '').filter((p) => present.has(p.id))
-    return withYou(
-      keep.sort((a, b) => order(a.id) - order(b.id)),
-      state.people,
-      you,
+    return ratersOver(state.people, inGroup, you, viewGroup).filter(
+      (p) => present.has(p.id) || p.id === you?.id,
     )
   }, [inGroup, state.people, viewGroup, you])
 

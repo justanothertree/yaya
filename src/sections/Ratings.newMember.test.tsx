@@ -291,42 +291,45 @@ describe('a member in no circuit', () => {
   })
 })
 
+const person = (id: string, name: string, owner: string, visibility = 'private'): Row => ({
+  id,
+  name,
+  color: '#c33333',
+  goal: 40,
+  exercises: [],
+  col_labels: [],
+  owner_user_id: owner,
+  visibility,
+})
+/** Al and you, in The Crew, which has Heat in it. Al has rated it */
+function crew() {
+  server.mine = [{ id: 'g-crew', name: 'The Crew' }]
+  server.people = [person('p-al', 'Al', 'acct-al'), person('p-zed', 'Zeddy', ME)]
+  server.personGroups = [
+    { person_id: 'p-al', group_id: 'g-crew' },
+    { person_id: 'p-zed', group_id: 'g-crew' },
+  ]
+  server.movies.set('m-heat', {
+    id: 'm-heat',
+    title: 'Heat',
+    kind: 'movie',
+    date: '2026-11-02',
+    rt: '83%',
+    group_id: 'g-crew',
+    created_by: 'acct-al',
+  })
+  server.ratings.set(key('m-heat', 'acct-al'), {
+    movie_id: 'm-heat',
+    user_id: 'acct-al',
+    score: 91,
+    icons: ['fire'],
+    review: { sentiment: 4 },
+    picture: null,
+  })
+}
+
 describe('a member with a place on a board already', () => {
-  const person = (id: string, name: string, owner: string): Row => ({
-    id,
-    name,
-    color: '#c33333',
-    goal: 40,
-    exercises: [],
-    col_labels: [],
-    owner_user_id: owner,
-    visibility: 'private',
-  })
-  beforeEach(() => {
-    server.mine = [{ id: 'g-crew', name: 'The Crew' }]
-    server.people = [person('p-al', 'Al', 'acct-al'), person('p-zed', 'Zeddy', ME)]
-    server.personGroups = [
-      { person_id: 'p-al', group_id: 'g-crew' },
-      { person_id: 'p-zed', group_id: 'g-crew' },
-    ]
-    server.movies.set('m-heat', {
-      id: 'm-heat',
-      title: 'Heat',
-      kind: 'movie',
-      date: '2026-11-02',
-      rt: '83%',
-      group_id: 'g-crew',
-      created_by: 'acct-al',
-    })
-    server.ratings.set(key('m-heat', 'acct-al'), {
-      movie_id: 'm-heat',
-      user_id: 'acct-al',
-      score: 91,
-      icons: ['fire'],
-      review: { sentiment: 4 },
-      picture: null,
-    })
-  })
+  beforeEach(crew)
 
   it('goes by the name on it, once, and first', async () => {
     await open()
@@ -352,6 +355,171 @@ describe('a member with a place on a board already', () => {
     expect(dialog.textContent).toContain('2 of 2 rated')
     expect(theRatings()).toContainEqual(['m-heat', ME, 60])
     nothingRefused()
+  })
+})
+
+/**
+ * ⚠️ EVERYBODY WHOSE FITNESS BOARD YOU CAN SEE WAS SOMEBODY WHO RATES. A board can be open to all
+ * members or to anybody, so its person row is on your device, and with no circuit to go by every one
+ * of them was listed: under a title only you can see, and through the stats of the whole board.
+ */
+describe('people you share no circuit with', () => {
+  const STRANGERS = /Pat|Mo\b/
+  /** a rating already on the server when you arrive */
+  const rated = (movie: string, user: string, score: number) =>
+    server.ratings.set(key(movie, user), {
+      movie_id: movie,
+      user_id: user,
+      score,
+      icons: ['fire'],
+      review: { sentiment: 2 },
+      picture: null,
+    })
+  const inCrew = (id: string, title: string) =>
+    server.movies.set(id, {
+      id,
+      title,
+      kind: 'movie',
+      date: '2026-12-02',
+      rt: '71%',
+      group_id: 'g-crew',
+      created_by: 'acct-al',
+    })
+  /* a link between a person and a circuit reaches only that circuit's members, so a stranger's row
+     arrives with no circuit on it, whatever they are in */
+  const strangers = () =>
+    server.people.push(
+      person('p-pat', 'Pat', 'acct-pat', 'public'),
+      person('p-mo', 'Mo', 'acct-mo', 'members'),
+    )
+  const pane = () => document.querySelector('.cz-pane')!.textContent!
+  const cards = (dialog: HTMLElement) =>
+    within(dialog)
+      .getAllByTitle(/rating stats/)
+      .map((b) => b.textContent)
+  const openTitle = (title: string) => {
+    press(`${title} — see all ratings`)
+    return screen.getByRole('dialog', { name: new RegExp(title) })
+  }
+
+  it('are nowhere for a title in no circuit: not listed, counted, in a column or in the stats', async () => {
+    strangers()
+    await open()
+    await add('Fargo')
+    expect(circuitStore.getState().people.map((p) => p.name)).toEqual(['Pat', 'Mo'])
+    expect(columns()).toEqual(['#', 'Movie', 'Zed📊', 'Avg', 'RT%'])
+    const dialog = openTitle('Fargo')
+    expect(dialog.textContent).toContain('0 of 1 rated')
+    press('Rate', dialog)
+    await give('82', 'Zed · Fargo')
+    expect(dialog.textContent).toContain('1 of 1 rated')
+    expect(dialog.textContent).not.toMatch(STRANGERS)
+    press('📊 Stats')
+    expect(pane()).not.toMatch(STRANGERS)
+    /* and one rater is compared with nobody, so nothing here says how they compare */
+    expect(pane()).not.toContain('vs room')
+    expect(pane()).toContain('Most prolificZed1 rated')
+    nothingRefused()
+  })
+
+  it('nor for the whole board, where the circuit’s own people still are', async () => {
+    crew()
+    strangers()
+    await open()
+    await add('Fargo')
+    expect(columns()).toEqual(['#', 'Movie', 'Zeddy📊', 'Al📊', 'Avg', 'RT%'])
+    press('📊 Stats')
+    expect(pane()).not.toMatch(STRANGERS)
+    expect(pane().split('Average score')[1]).toBe('Al91.0 · 1Zeddy0.0 · 0')
+  })
+
+  it('a circuit’s title lists its people and you, rated or not', async () => {
+    crew()
+    server.people.push(person('p-cy', 'Cy', 'acct-cy'))
+    server.personGroups.push({ person_id: 'p-cy', group_id: 'g-crew' })
+    strangers()
+    await open()
+    const dialog = openTitle('Heat')
+    expect(dialog.textContent).toContain('1 of 3 rated')
+    expect(cards(dialog)).toEqual(['Zeddy', 'Al', 'Cy'])
+  })
+
+  /* in a circuit and on no board of it, or gone from it since: nothing here has their name */
+  it('but whoever has rated it is listed and counted, as a member when there is no name', async () => {
+    crew()
+    strangers()
+    rated('m-heat', 'acct-gone', 40)
+    await open()
+    expect(columns()).toEqual(['#', 'Movie', 'Zeddy📊', 'Al📊', 'A member📊', 'Avg', 'RT%'])
+    /* nobody rates as them, as with anybody else's column */
+    expect(screen.queryByRole('button', { name: /as A member/ })).toBeNull()
+    const dialog = openTitle('Heat')
+    expect(dialog.textContent).toContain('2 of 3 rated')
+    /* (91 + 40) / 2, which is what the board says too */
+    expect(dialog.textContent).toContain('65.5')
+    expect(cards(dialog)).toEqual(['Zeddy', 'Al', 'A member'])
+    press('📊 Stats')
+    expect(pane().split('Average score')[1]).toBe('Al91.0 · 1A member40.0 · 1Zeddy0.0 · 0')
+  })
+
+  /* a public board's owner who did rate it is somebody you know the name of */
+  it('and by their name when there is one', async () => {
+    crew()
+    strangers()
+    rated('m-heat', 'acct-mo', 55)
+    await open()
+    expect(columns()).toEqual(['#', 'Movie', 'Zeddy📊', 'Al📊', 'Mo📊', 'Avg', 'RT%'])
+    expect(cards(openTitle('Heat'))).toEqual(['Zeddy', 'Al', 'Mo'])
+  })
+
+  it('a match in taste is never named by an account id', async () => {
+    crew()
+    inCrew('m-two', 'Ronin')
+    inCrew('m-three', 'Sicario')
+    for (const [movie, mine, theirs] of [
+      ['m-heat', 80, 83],
+      ['m-two', 60, 58],
+      ['m-three', 71, 75],
+    ] as const) {
+      rated(movie, ME, mine)
+      rated(movie, 'acct-gone', theirs)
+    }
+    await open()
+    fireEvent.click(screen.getByTitle("Zeddy's rating stats"))
+    const mine = screen.getByRole('dialog', { name: 'Zeddy' }).textContent!
+    expect(mine).toContain('Closest to A member (avg 3.0 apart, 3 shared)')
+    expect(mine).not.toContain('acct-')
+  })
+})
+
+describe('the stats compare a person with the room only where there is one', () => {
+  const facts = () => document.querySelector('.cz-pane')!.textContent!.split('Average score')[0]
+
+  it('two people who have rated nothing in common are not compared', async () => {
+    crew()
+    await open()
+    await add('Fargo')
+    press('Rate Fargo as Zeddy')
+    await give('82', 'Zeddy · Fargo')
+    press('📊 Stats')
+    expect(facts()).not.toContain('vs room')
+  })
+
+  it('two who have, are', async () => {
+    crew()
+    await open()
+    press('Rate Heat as Zeddy')
+    await give('60', 'Zeddy · Heat')
+    press('📊 Stats')
+    expect(facts()).toContain('Most generousAl+31.0 vs room')
+    expect(facts()).toContain('Harshest criticZeddy-31.0 vs room')
+  })
+
+  it('and nobody has rated the most when nobody has rated anything', async () => {
+    await open()
+    await add('Fargo')
+    press('📊 Stats')
+    expect(facts()).not.toContain('Most prolific')
   })
 })
 

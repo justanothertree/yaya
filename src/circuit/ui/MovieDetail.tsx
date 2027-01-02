@@ -14,7 +14,7 @@ import {
   useMoviesWithRatings,
   useYou,
 } from './movieMeta'
-import { ratersIn, withYou } from './raters'
+import { ratersOf } from './raters'
 import { useSeenPicture } from '../../pictures/seen'
 import { useBigPicture } from '../../pictures/useBigPicture'
 import { MovieRate } from './MovieRate'
@@ -49,31 +49,11 @@ export function MovieDetail({
   const [editing, setEditing] = useState<Person | null>(null)
   const [personProfile, setPersonProfile] = useState<Person | null>(null)
 
-  // Raters = people you can see who are either movie-raters or have actually rated this film —
-  // not a hardcoded crew list, so a member viewing from another circuit still sees real names.
-  const raters = useMemo(() => {
-    /* WARNING the movie's OWN circuit, not the one you happen to be filtered to. A film belongs
-       to the circle that rated it, so opening it from "all circuits" must still offer that
-       circle's people — and anyone who has already rated it is kept whatever their membership
-       says now, or leaving a circuit would erase your scores from view. */
-    const circle = ratersIn(people, movie.groupId)
-    const ids = new Set<string>(circle.map((p) => p.id))
-    Object.keys(movie.ratings).forEach((id) => ids.add(id))
-    const order = (id: string) => {
-      const i = circle.findIndex((p) => p.id === id)
-      return i === -1 ? circle.length : i
-    }
-    /* ⚠️ the same account-vs-person id mismatch the board had: `ids` is account-keyed (from
-       ratersIn and from movie.ratings), while people[].id is the circuit_people id, so filtering
-       the raw list matched nobody and the detail view showed an average with no raters under it.
-       ratersIn('') is every person, account-keyed — the right pool to filter. */
-    const listed = ratersIn(people, '').filter((p) => ids.has(p.id))
-    return withYou(
-      listed.sort((a, b) => order(a.id) - order(b.id)),
-      people,
-      you,
-    )
-  }, [people, movie.ratings, movie.groupId, you])
+  /* WARNING the movie's OWN circuit, not the one you happen to be filtered to. A film belongs
+     to the circle that rated it, so opening it from "all circuits" must still offer that
+     circle's people — and anyone who has already rated it is kept whatever their membership
+     says now, or leaving a circuit would erase your scores from view. */
+  const raters = useMemo(() => ratersOf(people, movie, you), [people, movie, you])
 
   /* only a signed-in member can retag; the demo sandbox has no account to attribute it to */
   const canEdit = !!you

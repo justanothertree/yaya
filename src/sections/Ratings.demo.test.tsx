@@ -5,7 +5,7 @@ import type { CircuitState, Movie, Person } from '../circuit/types'
 
 /**
  * Ratings signed out: everybody on the demo board is listed, with or without a score, and anybody's
- * rating can be changed (2 Jan 2027).
+ * rating can be changed (1 Jan 2027).
  *
  * ⚠️ THE EXPECTATIONS WERE READ OFF THE PAGE AS IT WAS, before who is listed was narrowed for
  * signed-in members (src/circuit/ui/raters.ts). Nobody signed out has an account, so none of that is
