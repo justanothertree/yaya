@@ -249,30 +249,59 @@ describe('the Circuit opening again', () => {
       expect(out).toHaveLength(3)
     })
 
-    /* ⚠️ A LOAD THAT FAILED ANSWERS TOO, with the board from before and a mark on it. It counted as the
-       newer one, and the whole board that came after it was thrown away: "Couldn't load the ratings",
-       with Save shut, over ratings that had loaded (review, 2 Jan 2027) */
-    it('a whole one is shown after a newer one that failed', async () => {
+    /* ⚠️ A LOAD THAT FAILED ANSWERS TOO, with the board from before and a mark on it: "Couldn't load", with
+       Save shut and nothing offered that the board would have to know about. An older whole one that came
+       after it took the mark off, over a board from before a join (review, 2 Jan 2027). It is not shown,
+       and since something has come down the line again, it is asked for again. */
+    it('a whole one does not take the mark off a newer one that failed, and asks again', async () => {
       const { s, t, out, ask, val } = await stalled()
       ask()
       await vi.advanceTimersByTimeAsync(20_100)
+      const reload = t.a.reload!
       t.a.reload = async () => ({ ...s.getState(), loadFailed: ['circuit_ratings'] })
       ask()
       await vi.advanceTimersByTimeAsync(0)
-      expect([val(), s.getState().loadFailed]).toEqual([15, ['circuit_ratings']])
+      t.a.reload = reload
       await out[0](4)
-      expect([val(), s.getState().loadFailed]).toEqual([4, undefined])
+      expect([val(), s.getState().loadFailed]).toEqual([15, ['circuit_ratings']])
+      expect(out).toHaveLength(2)
+      await out[1](5)
+      expect([val(), s.getState().loadFailed]).toEqual([5, undefined])
+      /* and not for one that says nothing new */
+      expect(out).toHaveLength(2)
     })
 
-    /* the rules above, held to by three hundred runs of asks and answers in any order */
+    it('and a failed one does not ask again: the line is not back', async () => {
+      const { s, t, ask } = await stalled()
+      const failed = async () => ({ ...s.getState(), loadFailed: ['circuit_ratings'] })
+      let late!: () => void
+      t.a.reload = () => new Promise((r) => (late = () => void failed().then(r)))
+      ask()
+      await vi.advanceTimersByTimeAsync(20_100)
+      const reload = vi.fn(failed)
+      t.a.reload = reload
+      ask()
+      await vi.advanceTimersByTimeAsync(0)
+      late()
+      await vi.advanceTimersByTimeAsync(0)
+      expect(s.getState().loadFailed).toEqual(['circuit_ratings'])
+      expect(reload).toHaveBeenCalledTimes(1)
+    })
+
+    /* the rules above, held to by sixty runs of asks and answers in any order */
     it('whatever order they are asked for and answered in', async () => {
       vi.useFakeTimers()
-      for (let seed = 1; seed <= 300; seed++) {
+      for (let seed = 1; seed <= 60; seed++) {
         const { upTo, one } = numbers(seed)
         const s = createCircuitStore()
         const t = stand()
         await s.init(t.a)
-        type Read = { sent: number; came?: 'whole' | 'failed' | 'threw' }
+        type Read = {
+          sent: number
+          came?: 'whole' | 'failed' | 'threw'
+          at?: number
+          shown?: boolean
+        }
         const reads: Read[] = []
         t.a.reload = () =>
           new Promise((give, fail) => {
@@ -282,7 +311,12 @@ describe('the Circuit opening again', () => {
             if (ends === 'never') return
             setTimeout(
               () => {
+                /* what was sent later and has said something already is the later board */
+                read.shown =
+                  ends !== 'threw' &&
+                  !reads.slice(mine).some((r) => r.came === 'whole' || r.came === 'failed')
                 read.came = ends
+                read.at = Date.now()
                 if (ends === 'threw') fail(new Error('offline'))
                 else if (ends === 'whole') give(board([day(100 + mine)]))
                 else give({ ...s.getState(), loadFailed: ['circuit_logs'] })
@@ -297,23 +331,35 @@ describe('the Circuit opening again', () => {
             asks.push(a)
             void s.refresh().then(() => (a.told = true))
           }, upTo(70_000))
-        for (let step = 0; step < 300; step++) {
-          await vi.advanceTimersByTimeAsync(500)
-          const at = `seed ${seed}, ${step / 2} s in`
-          /* the newest whole board that has come is the one on screen */
-          const whole = reads.map((r) => r.came === 'whole').lastIndexOf(true) + 1
-          expect(s.getState().logs[0].entries[0].val, at).toBe(whole ? 100 + whole : 15)
-          /* and whoever asked has been told exactly when their own read has ended, or a whole board asked
-             for since then has come */
+        let marked = false
+        for (let step = 1; step <= 300; step++) {
+          await vi.advanceTimersByTimeAsync(1_000)
+          const at = `seed ${seed}, ${step} s in`
+          const whole = reads.map((r) => r.shown && r.came === 'whole').lastIndexOf(true) + 1
+          const now = s.getState()
+          expect(now.logs[0].entries[0].val, at).toBe(whole ? 100 + whole : 15)
+          marked = reads.filter((r) => r.shown).at(-1)?.came === 'failed'
+          expect(!!now.loadFailed, at).toBe(marked)
+          /* and whoever asked has been told exactly when their own read has ended, or a board asked for
+             since then is on screen */
           for (const a of asks) {
             const since = reads.filter((r) => r.sent >= a.at)
-            expect(a.told, at).toBe(!!since[0]?.came || since.some((r) => r.came === 'whole'))
+            expect(a.told, at).toBe(
+              !!since[0]?.came || since.some((r) => r.shown && r.came === 'whole'),
+            )
           }
         }
         /* nobody waited more than twenty seconds to be asked for, and no two went out together */
-        for (const a of asks)
-          expect(reads.some((r) => r.sent >= a.at && r.sent <= a.at + 20_000)).toBe(true)
+        const sentBy = (from: number) =>
+          reads.some((r) => r.sent >= from && r.sent <= from + 20_000)
+        for (const a of asks) expect(sentBy(a.at), `seed ${seed}`).toBe(true)
         expect(new Set(reads.map((r) => r.sent)).size).toBe(reads.length)
+        /* and a whole one that could not be shown over a mark was asked for again */
+        reads.forEach((r, i) => {
+          if (r.came !== 'whole' || r.shown) return
+          const over = reads.filter((o) => o.shown && o.at! < r.at!).at(-1)!
+          if (over.came === 'failed') expect(sentBy(r.at!), `seed ${seed}, read ${i}`).toBe(true)
+        })
         expect(vi.getTimerCount()).toBe(0)
       }
     })

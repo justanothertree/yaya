@@ -55,44 +55,71 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
+const SAM = {
+  id: 'p-sam',
+  name: 'Sam',
+  color: '#7c6af7',
+  exercises: [],
+  colLabels: [],
+  ownerUserId: null,
+  groupIds: ['g1'],
+}
 describe('➕ Add me, after joining on a slow line', () => {
-  it('waits for as long as the board does', async () => {
+  const wait = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)))
+  const addMe = () => screen.queryByRole('button', { name: '➕ Add me' }) as HTMLButtonElement
+  const asked = () => screen.queryByText('Waiting for an admin to confirm you are Sam')
+  /** every read of the board, in the order they were sent */
+  let out: ((board: CircuitState) => void)[] = []
+  const open = async () => {
     vi.useFakeTimers()
-    const wait = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)))
-    let land!: (board: CircuitState) => void
+    out = []
     await circuitStore.init({
       load: async () => NOBODY,
-      reload: () => new Promise((r) => (land = r)),
+      reload: () => new Promise((r) => void out.push(r)),
       subscribe: () => () => undefined,
     } as unknown as CircuitAdapter)
     render(<CircuitsPanel />)
     await wait(0)
-    const addMe = () => screen.queryByRole('button', { name: '➕ Add me' }) as HTMLButtonElement
     expect(addMe().disabled).toBe(false)
+  }
+  const join = async () => {
     fireEvent.change(screen.getByPlaceholderText('Paste a join code'), {
       target: { value: 'ABC123' },
     })
     fireEvent.click(screen.getByRole('button', { name: 'Join' }))
     await wait(0)
     expect(addMe().disabled).toBe(true)
+  }
+
+  it('waits for as long as the board does', async () => {
+    await open()
+    await join()
     await wait(60_000)
     expect(addMe().disabled).toBe(true)
-    land({
-      ...NOBODY,
-      people: [
-        {
-          id: 'p-sam',
-          name: 'Sam',
-          color: '#7c6af7',
-          exercises: [],
-          colLabels: [],
-          ownerUserId: null,
-          groupIds: ['g1'],
-        },
-      ],
-    })
+    out[0]({ ...NOBODY, people: [SAM] })
     await wait(0)
-    expect(screen.getByText('Waiting for an admin to confirm you are Sam')).toBeTruthy()
+    expect(asked()).toBeTruthy()
+    expect(addMe()).toBeNull()
+  })
+
+  /* ⚠️ THE ROOM'S OWN READ WAS OUT BEFORE THE JOIN, and came last, whole, and without the claim's person */
+  it('and is not given back by a board from before the join', async () => {
+    await open()
+    void circuitStore.refresh()
+    await join()
+    await wait(20_100)
+    expect(out).toHaveLength(2)
+    out[1]({ ...NOBODY, loadFailed: ['circuit_logs'] })
+    await wait(0)
+    expect(addMe()).toBeNull()
+    out[0](NOBODY)
+    await wait(0)
+    expect(screen.getByRole('alert').textContent).toContain('Couldn’t load the board.')
+    expect(addMe()).toBeNull()
+    out[2]({ ...NOBODY, people: [SAM] })
+    await wait(0)
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(asked()).toBeTruthy()
     expect(addMe()).toBeNull()
   })
 })

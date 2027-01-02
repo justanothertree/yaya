@@ -496,11 +496,14 @@ export function createCircuitStore(): CircuitStore {
           const next = await reload()
           /* not over the answer to one asked for since, when it comes after it */
           if (adapter === a && mine > shown) {
-            /* ⚠️ A READ THAT FAILED ANSWERS TOO, with the board from before and a mark on it. An earlier
-               one that loaded whole is still better than that */
+            shown = mine
             whole = !next.loadFailed?.length
-            if (whole) shown = mine
             adoptState(withRecent(next))
+          } else if (adapter === a && !next.loadFailed?.length && state.loadFailed?.length) {
+            /* ⚠️ NOR OVER ONE THAT FAILED, which has the board from before with a mark on it, and the mark
+               is what keeps Save and Add me shut. This one is whole, and from before whatever the later
+               was asked for: a join, or a rating. But the line is back, so ask for the board again */
+            void refresh()
           }
         } catch {
           /* the board on screen stays; the next change or reload brings the rest */

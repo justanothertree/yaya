@@ -610,6 +610,37 @@ describe('a board that is on its way', () => {
     expect(says()).toBe('Filled in again from what is saved.')
   })
 
+  /* ⚠️ THE THUMB IS DOWN ON THE SLIDER TO SCROLL, AND THE BOARD LANDS BEFORE THE BROWSER KNOWS. What was put
+     back was the score from before both, and Save wrote that over the newer one, or took the rating
+     away when there had been none here (review, 2 Jan 2027) */
+  it('a scroll from on top of the slider puts back the score that has landed since', async () => {
+    const scroll = (ui: ReturnType<typeof render>, rating: MovieRating) => {
+      const slider = screen.getByRole('slider')
+      fireEvent.pointerDown(slider, { clientX: 390 })
+      fireEvent.change(slider, { target: { value: '88' } })
+      land(ui, rating)
+      expect(box().value).toBe('88')
+      fireEvent.pointerCancel(slider)
+    }
+    for (const was of [{ score: 64 }, undefined]) {
+      state = kept([title(was)])
+      scroll(open(was), { score: 72 })
+      expect([box().value, says()]).toEqual(['72', 'Filled in again from what is saved.'])
+      cleanup()
+    }
+    /* but one that was chosen here is still the one chosen here */
+    state = kept([title({ score: 64 })])
+    const ui = open({ score: 64 })
+    fireEvent.click(screen.getByRole('radio', { name: '3 out of 10' }))
+    scroll(ui, { score: 72 })
+    expect([box().value, says()]).toEqual([
+      '30',
+      'Your saved rating had changed. What you filled in here is kept.',
+    ])
+    await save()
+    expect(write.save).toHaveBeenCalledWith(expect.objectContaining({ score: 30 }))
+  })
+
   it('a tag half typed is still there, and is said to be', async () => {
     state = kept([title({ score: 50 })])
     const ui = open({ score: 50 })

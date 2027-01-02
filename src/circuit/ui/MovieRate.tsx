@@ -202,8 +202,15 @@ function RateForm({
      back, rather than going from under the finger with the focus in it */
   const [cameWith, setCameWith] = useState({ tips, tags })
   const [typedTags, setTypedTags] = useState<string[]>([])
+  /** whether this says what is saved, as Save would write it: a note of one line break is no note */
+  const saysTheSame = (f: RateFields, saved: RateFields) =>
+    !customTag.trim() &&
+    JSON.stringify({ ...f, note: f.note.trim() }) ===
+      JSON.stringify({ ...saved, note: saved.note.trim() })
   /** what was said when it was filled in again */
   const [refill, setRefill] = useState('')
+  /* and what was kept can have been taken back since: a press that turned out to be a scroll */
+  const filled = refill && saysTheSame(form, from.fields) ? REFILLED : refill
   const [more, setMore] = useState(false)
   const moreId = useId()
   /**
@@ -222,11 +229,7 @@ function RateForm({
       tips: [...cameWith.tips, ...now.fields.tips],
       tags: [...cameWith.tags, ...now.fields.tags],
     })
-    /* as Save would write it: a note of one line break is no note */
-    const asWritten = (f: RateFields) => JSON.stringify({ ...f, note: f.note.trim() })
-    setRefill(
-      !customTag.trim() && asWritten(next) === asWritten(now.fields) ? REFILLED : KEPT_YOURS,
-    )
+    setRefill(saysTheSame(next, now.fields) ? REFILLED : KEPT_YOURS)
   }
   const shot = useSeenPicture(picture)
   const bigPicture = useBigPicture()
@@ -244,12 +247,12 @@ function RateForm({
   useEffect(() => {
     const was = drawn.current
     drawn.current = { again, canSave, at: photo.at, showsPhoto }
-    const filled = was.again !== again || was.canSave !== canSave
+    const arrived = was.again !== again || was.canSave !== canSave
     /* and nothing on opening: where the focus starts is the dialog's own to say */
-    if (!filled && was.at === photo.at && was.showsPhoto === showsPhoto) return
+    if (!arrived && was.at === photo.at && was.showsPhoto === showsPhoto) return
     const at = document.activeElement
     if (focusIsLoose(at, document.body, !!at?.closest('[hidden], :disabled')))
-      (filled ? moreButton : foot).current?.focus({ preventScroll: true })
+      (arrived ? moreButton : foot).current?.focus({ preventScroll: true })
   }, [again, canSave, photo.at, showsPhoto])
   /** Save was pressed with a photo still on its way up */
   const [waiting, setWaiting] = useState(false)
@@ -411,7 +414,7 @@ function RateForm({
           <p className="rate-says" role="status">
             {coming
               ? 'Getting the latest ratings…'
-              : [refill, photoSays(photo, waiting), SAVE_SAYS[willDo]].filter(Boolean).join(' ')}
+              : [filled, photoSays(photo, waiting), SAVE_SAYS[willDo]].filter(Boolean).join(' ')}
           </p>
           <div className="rate-do">
             {/* ⚠️ A WAY PAST A PHOTO THAT WILL NOT LAND. An upload has no time limit, and both of the
@@ -432,7 +435,7 @@ function RateForm({
         </div>
       }
     >
-      <RateScore score={score} onScore={(score) => put({ score })} />
+      <RateScore score={score} saved={from.fields.score} onScore={(score) => put({ score })} />
 
       {/* live ranking context: where this score lands among this person's other movies */}
       {ranked.length > 0 &&

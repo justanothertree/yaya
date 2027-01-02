@@ -32,9 +32,12 @@ const onHandle = (e: PointerEvent<HTMLInputElement>): boolean => {
  */
 export function RateScore({
   score,
+  saved,
   onScore: tell,
 }: {
   score: number | null
+  /** the one this was filled from, which can change under a press */
+  saved: number | null
   onScore: (score: number | null) => void
 }) {
   const wordsId = useId()
@@ -43,7 +46,7 @@ export function RateScore({
   const held = useRef(false)
   /** a press is on the slider, and the score from before it, once it has changed that */
   const pressed = useRef(false)
-  const before = useRef<{ score: number | null } | null>(null)
+  const before = useRef<{ score: number | null; saved: number | null } | null>(null)
   const letGo = () => {
     held.current = false
     pressed.current = false
@@ -121,7 +124,7 @@ export function RateScore({
         aria-label="Score out of 100"
         aria-valuetext={sayScore(score)}
         onChange={(e) => {
-          if (pressed.current) before.current ??= { score }
+          if (pressed.current) before.current ??= { score, saved }
           onScore(Number(e.target.value))
         }}
         /* a press on the waiting handle moves nothing, so the browser reports no change. The pointer
@@ -136,9 +139,11 @@ export function RateScore({
         }}
         /* ⚠️ "CANCEL" IS THE BROWSER TAKING THE PRESS FOR A SCROLL. It moves the handle to where a thumb
            lands before it knows, so scrolling the sheet from on top of the slider gave a score nobody
-           chose, out of sight by then, and Save wrote it. */
+           chose, out of sight by then, and Save wrote it. One that was as saved goes back to what is saved
+           by now, and not to what was. */
         onPointerCancel={() => {
-          if (before.current) onScore(before.current.score)
+          const was = before.current
+          if (was) onScore(was.score === was.saved ? saved : was.score)
           letGo()
         }}
         onPointerLeave={letGo}

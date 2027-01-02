@@ -80,6 +80,9 @@ describe('the rating dialog, under a thumb', () => {
     )
     const box = site.filter((r) => r.selectors.includes('.pics-add') && !r.when)
     expect(box.map((r) => r.body).join()).toMatch(/position:\s*relative/)
+    /* and the focus is on a pixel nobody can see, so the button round it shows it */
+    const ring = site.find((r) => r.selectors.includes('.pics-pick:has(input:focus-visible)'))
+    expect(ring?.body).toMatch(/outline:\s*2px solid/)
     const control = readFileSync(join('src', 'pictures', 'AddPicture.tsx'), 'utf8')
     const drawn = control.slice(control.lastIndexOf('\n  return ('))
     expect(drawn).toMatch(/^\n {2}return \(\n {4}<div className="pics-add">/)
