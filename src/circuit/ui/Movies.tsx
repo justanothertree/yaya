@@ -2,7 +2,7 @@
 // were first, but a soda or a restaurant works the same way. RT% is only for what is watched, so
 // that column hides itself whenever you aren't looking at films or shows.
 // (Detail modal / reviews / stats / watchlist from the standalone come later.)
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { circuitStore, useCircuit } from '../store'
 import { moviesInGroup } from '../groupFilter'
 import type { Movie, Person } from '../types'
@@ -12,10 +12,13 @@ import { MoviePersonProfile } from './MoviePersonProfile'
 import { MovieDetail } from './MovieDetail'
 import { Modal } from './Modal'
 import { MovieStats } from './MovieStats'
-import { canRateAs, scoreColor, useMoviesWithRatings, useYou } from './movieMeta'
+import { BoardLoad } from './BoardLoad'
+import { canRateAs, scoreColor, useMoviesWithRatings, useYou, wentTo } from './movieMeta'
 import { ratersOver } from './raters'
 import { kindEmoji, kindOf, kindsPresent } from '../reviewKinds'
 import { personInk } from '../personInk'
+import { showToast } from '../toast'
+import { focusIsLoose } from '../../ui/dialogContract'
 import { readableOn } from '../../theme/customTheme'
 
 type SortKey = 'avg' | 'alpha' | 'rt' | 'date'
@@ -51,6 +54,15 @@ export function Movies({
   const [detail, setDetail] = useState<Movie | null>(null)
   const [confirmDel, setConfirmDel] = useState<Movie | null>(null)
   const [view, setView] = useState<'board' | 'stats'>('board')
+  const addButton = useRef<HTMLButtonElement>(null)
+  /* the dialog gives the focus back to the button that opened it, and that one goes with the empty board:
+     the first title, added from the keyboard, left the focus on the page */
+  const wasAdding = useRef(false)
+  useEffect(() => {
+    if (wasAdding.current && !adding && focusIsLoose(document.activeElement, document.body, false))
+      addButton.current?.focus()
+    wasAdding.current = adding
+  }, [adding])
 
   /* ⚠️ The merge lives in movieMeta now, because three other files needed it and were
      quietly reading the unmerged list instead. This used to be its only home. */
@@ -69,6 +81,9 @@ export function Movies({
   }, [inGroup])
   const multiKind = kindCounts.size > 1
   const [kindFilter, setKindFilter] = useState('')
+  /* ⚠️ the last one of a kind going left "Nothing rated yet" over a board with titles on it, and no chip
+     to take the filter off */
+  if (kindFilter && !kindCounts.has(kindFilter)) setKindFilter('')
   /**
    * What the first column is called.
    *
@@ -203,30 +218,49 @@ export function Movies({
   /* ⚠️ ONE, KEYED, FOR BOTH BOARDS BELOW. A title coming in turns the empty one into the other, and the
      dialog open over it was taken down with it, and put up again with nothing typed in it */
   const add = adding && (
-    <AddMovie key="add" onClose={() => setAdding(false)} viewGroup={viewGroup} />
+    <AddMovie
+      key="add"
+      onClose={() => setAdding(false)}
+      onAdded={(m) => {
+        const kind = kindOf(m.kind)
+        const said =
+          wentTo(m, viewGroup) ??
+          (kindFilter && kindFilter !== kind.id ? `“${m.title}” is under ${kind.plural}` : null)
+        if (said) showToast(said)
+      }}
+      viewGroup={viewGroup}
+    />
   )
+  /**
+   * ⚠️ THE NOTICE OF A LOAD THAT FAILED IS IN HERE, AND THE DIALOGS ARE NOT IN IT. Around all of this, as
+   * it was, a failed load took down whatever was open: the Add dialog with a title typed in it, which
+   * waits for the very load that failed, and a rating half given.
+   */
   if (movies.length === 0)
     return (
       <div>
-        <button className="btn" onClick={() => setAdding(true)}>
-          ＋ Add a review
-        </button>
-        <p className="muted" style={{ marginTop: '0.75rem' }}>
-          {viewGroup ? 'Nothing rated in this circuit yet.' : 'Nothing rated yet.'} Rate a movie, a
-          meal, a beer — anything you want to compare.
-        </p>
+        <BoardLoad what="the ratings">
+          <button className="btn" ref={addButton} onClick={() => setAdding(true)}>
+            ＋ Add a review
+          </button>
+          <p className="muted" style={{ marginTop: '0.75rem' }}>
+            {viewGroup ? 'Nothing rated in this circuit yet.' : 'Nothing rated yet.'} Rate a movie,
+            a meal, a beer — anything you want to compare.
+          </p>
+        </BoardLoad>
         {add}
       </div>
     )
 
   return (
     <div>
+      <BoardLoad what="the ratings" />
       <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
         <h3 style={{ margin: 0 }}>Reviews</h3>
         <span className="muted" style={{ fontSize: '0.85rem' }}>
           {movies.length} rated
         </span>
-        <button className="btn" onClick={() => setAdding(true)}>
+        <button className="btn" ref={addButton} onClick={() => setAdding(true)}>
           ＋ Add
         </button>
         {/* ⚠️ No marginLeft:auto. Pushed right it left a hole beside the title on a phone and

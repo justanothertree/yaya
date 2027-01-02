@@ -181,8 +181,8 @@ export function MovieDetail({
           )}
         </div>
 
-        {/* only while it is on the board: the copy this opened with outlives a title that has gone */}
-        {you && live && <MoveTitle movie={live} me={you.id} />}
+        {/* told when it is not on the board: the copy this opened with outlives a title that has gone */}
+        {you && <MoveTitle movie={movie} gone={!live} me={you.id} />}
 
         {/* Gut reactions */}
         {sentDist.some((c) => c > 0) && (

@@ -7065,6 +7065,9 @@ button.appearance-slider-val:not(:disabled):focus-visible {
   box-shadow: inset 0 0 0 1px var(--accent, #7c6af7);
 }
 /* where a new title goes, and putting one into a circuit later (AddMovie.tsx, MoveTitle.tsx) */
+.cz-goes {
+  margin-top: 0.75rem;
+}
 .cz-goes p,
 .cz-move-who p {
   margin: 0.35rem 0 0;
@@ -7109,7 +7112,8 @@ button.appearance-slider-val:not(:disabled):focus-visible {
   margin: 0.85rem 0 0;
   font-weight: 600;
 }
-/* the two hold the focus and are only put there by the page, so a ring would say they can be pressed */
+/* these hold the focus and are only put there by the page, so a ring would say they can be pressed */
+.cz-goes-told:focus,
 .cz-move:focus,
 .cz-move-who:focus {
   outline: none;

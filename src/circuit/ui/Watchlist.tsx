@@ -52,7 +52,10 @@ import { usePoolNames } from './usePoolNames'
 import { CouldNotLoad } from '../../ui/CouldNotLoad'
 import { peekPersistedUserId } from '../../finance/auth'
 import { PoolSheet } from './PoolSheet'
-import { voteId, type Pool, type WatchlistItem } from '../types'
+import { wentTo } from './movieMeta'
+import { showToast } from '../toast'
+import { useViewGroup } from '../useViewGroup'
+import { voteId, type Movie, type Pool, type WatchlistItem } from '../types'
 import { todayISO } from '../dates'
 import { motionReduced } from '../../ui/motion'
 
@@ -86,6 +89,8 @@ function tint(id: string): string {
 
 export function Watchlist() {
   const state = useCircuit()
+  /** the circuit the reviews are showing, which is where "Rate it" goes */
+  const [viewGroup] = useViewGroup()
   const allWatchlist = state.watchlist
   const allPools = useMemo(() => state.pools ?? [], [state.pools])
   const allVotes = useMemo(() => state.votes ?? [], [state.votes])
@@ -374,7 +379,7 @@ export function Watchlist() {
    * question for those, because the honest set of answers is empty.
    */
   function rateIt(w: Winner, groupId: string | null) {
-    void circuitStore.saveMovie({
+    const m: Movie = {
       id: 'm' + (crypto.randomUUID?.() ?? String(Date.now())),
       title: w.title,
       kind: kindOf(w.kind).id,
@@ -393,7 +398,10 @@ export function Watchlist() {
       groupId: groupId ?? undefined,
       /* yours, as the server will say once it has it — see AddMovie */
       createdBy: peekPersistedUserId() ?? undefined,
-    })
+    }
+    void circuitStore.saveMovie(m)
+    const said = wentTo(m, viewGroup)
+    if (said) showToast(said)
     void circuitStore.deleteWatchlist(w.id)
     setLanded(null)
     setRating(null)

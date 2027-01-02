@@ -22,12 +22,15 @@ const { AddMovie } = await import('./AddMovie')
 
 const sent: Movie[] = []
 let land: (next: Partial<CircuitState>) => void
+/** what the board fetched again is answered with, when the test lets it */
+let again: Promise<Partial<CircuitState>>
 /** the board as the server has it; `groupsLoaded` is only on one it has answered with */
 async function board(over: Partial<CircuitState>) {
   let now: CircuitState = { people: [], logs: [], movies: [], watchlist: [], ...over }
   const nothing = async () => undefined
   const server: CircuitAdapter = {
     load: async () => structuredClone(now),
+    reload: async () => structuredClone((now = { ...now, ...(await again) })),
     subscribe: (hear) => {
       land = (next) => act(() => hear(structuredClone((now = { ...now, ...next }))))
       return () => undefined
@@ -274,6 +277,64 @@ describe('where it goes', () => {
     expect(sent).toMatchObject([{ title: 'Fargo', groupId: 'g-club' }])
   })
 
+  /* ⚠️ THE FOCUS STARTS IN TITLE, past all of this. Somebody who cannot see the page typed a name and
+     pressed Enter, and had shared it with a whole circuit unheard (review, 1 Jan 2027). And under a
+     phone's keyboard there is room for the box and what is just above it */
+  it('is what the box for the title is described by, and just above it', async () => {
+    await board({ groups: [] })
+    open()
+    const box = () => screen.getByLabelText('Title')
+    const told = () =>
+      (box().getAttribute('aria-describedby') ?? '')
+        .split(' ')
+        .map((id) => document.getElementById(id)?.textContent)
+        .join()
+    expect(told()).toBe('Checking which circuits you’re in…')
+    land({ groups: [CREW], groupsLoaded: true })
+    expect(told()).toBe('Everyone in The Crew will see it.')
+    goTo('')
+    expect(told()).toBe('It isn’t shared with a circuit. You can move it into one later.')
+    expect(where().closest('.cz-goes')!.nextElementSibling).toBe(box().closest('label'))
+    land({ groups: [] })
+    expect(told()).toContain('Where it goes: Just me.')
+  })
+
+  /* ⚠️ it went on saying it was checking, for ever, with Add switched off and no reason given: the
+     page's own "Couldn't load" is behind this */
+  it('says so when the circuits could not be loaded, and asks again from there', async () => {
+    await board({ groups: [] })
+    open()
+    type('Title', 'Fargo')
+    land({ loadFailed: ['circuit_groups'] })
+    const COULD_NOT = 'Couldn’t load which circuits you’re in. Retry'
+    expect(screen.getByRole('alert').textContent).toBe(COULD_NOT)
+    expect(dialog()).not.toMatch(/Checking|Just me|not in a circuit/)
+    expect((chip('Add') as HTMLButtonElement).disabled).toBe(true)
+    for (const answer of [
+      { loadFailed: ['circuit_groups'] },
+      { loadFailed: undefined, groups: [CREW], groupsLoaded: true },
+    ]) {
+      let say!: () => void
+      again = new Promise((done) => (say = () => done(answer)))
+      chip('Retry').focus()
+      fireEvent.click(chip('Retry'))
+      expect(dialog()).toContain('Checking which circuits you’re in…')
+      expect(screen.queryByRole('alert')).toBeNull()
+      /* the button that was pressed is gone, and the hands are still in here */
+      expect(screen.getByRole('dialog').contains(document.activeElement)).toBe(true)
+      await act(async () => {
+        say()
+        for (let i = 0; i < 10; i++) await Promise.resolve()
+      })
+      expect(screen.queryByRole('alert')?.textContent ?? '').toBe(
+        answer.groupsLoaded ? '' : COULD_NOT,
+      )
+    }
+    expect(where().value).toBe('g-crew')
+    add()
+    expect(sent).toMatchObject([{ title: 'Fargo', groupId: 'g-crew' }])
+  })
+
   /* ⚠️ into another of yours, it would be shown to people nobody mentioned */
   it('is Just me when the circuit it was going to is not yours any more, and says so', async () => {
     await board({ groups: [CREW, CLUB], groupsLoaded: true, movies: [inGroup('a', 'g-club')] })
@@ -289,6 +350,10 @@ describe('where it goes', () => {
     land({ groups: [CREW, CLUB], groupsLoaded: true })
     rerender(<AddMovie onClose={closed} viewGroup="" />)
     expect(where().value).toBe('')
+    /* said until they pick another, and then it is about that one */
+    goTo('g-club')
+    expect(screen.getByRole('status').textContent).toBe('Everyone in The Club will see it.')
+    goTo('')
     add()
     expect(went()).toEqual([null])
   })

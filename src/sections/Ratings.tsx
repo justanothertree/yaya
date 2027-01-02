@@ -217,11 +217,14 @@ export function Ratings({
       </div>
 
       <div className="cz-pane" key={tab}>
-        {/* the reviews and the pool are the Circuit's board too, loaded in the same go */}
-        <BoardLoad what="the ratings">
-          {tab === 'reviews' && <Movies viewGroup={activeGroup} myName={myName} />}
-          {tab === 'watchlist' && <Watchlist />}
-        </BoardLoad>
+        {/* the reviews and the pool are the Circuit's board too, loaded in the same go. The reviews say
+            themselves when it did not load, so that what is open over them stays open: see Movies */}
+        {tab === 'reviews' && <Movies viewGroup={activeGroup} myName={myName} />}
+        {tab === 'watchlist' && (
+          <BoardLoad what="the ratings">
+            <Watchlist />
+          </BoardLoad>
+        )}
       </div>
 
       <Toast />

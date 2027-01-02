@@ -104,6 +104,19 @@ export function defaultMovieGroup(): string | undefined {
   return best ?? st.groups?.[0]?.id ?? undefined
 }
 
+/**
+ * What to say of a title just added that the reviews will not be listing, or null when they will.
+ *
+ * ⚠️ IT WAS SAVED, AND NOTHING ON THE PAGE CHANGED. The reviews can be showing one circuit, and a title
+ * put anywhere else is not on them. One that looks lost is added again.
+ */
+export function wentTo(m: Movie, viewGroup: string): string | null {
+  const groups = circuitStore.getState().groups ?? []
+  /* the choice can name a circuit you have left, and then it is not followed: see Ratings.tsx */
+  if (m.groupId === viewGroup || !groups.some((g) => g.id === viewGroup)) return null
+  return `“${m.title}” is in ${groups.find((g) => g.id === m.groupId)?.name ?? 'Just me'}`
+}
+
 export const MV_ICONS = [
   { id: 'pop', emoji: '🍿', label: 'Popcorn' },
   { id: 'boom', emoji: '💥', label: 'Boom' },

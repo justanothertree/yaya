@@ -2,6 +2,7 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { CircuitState, Movie, Pool, WatchlistItem } from '../types'
+import { subscribeToast } from '../toast'
 
 /**
  * What the pool files a typed option as, and how it counts them (the owner's Ratings notes,
@@ -46,6 +47,7 @@ const holding = (watchlist: WatchlistItem[], pools = [LUNCH]) => {
 }
 beforeEach(() => {
   saveWatchlist.mockClear()
+  saveMovie.mockClear()
   localStorage.clear()
   window.location.hash = ''
 })
@@ -81,6 +83,47 @@ it('a winner from a pool of your own is put on the board as yours, in no circuit
     const [m] = saveMovie.mock.calls[0]
     expect([m.title, m.groupId ?? null, m.createdBy]).toEqual(['Sushi', null, 'me'])
   } finally {
+    vi.useRealTimers()
+  }
+})
+
+/* ⚠️ in a pool that is shared it is asked which board, and "Just me" is an answer. Taken for no answer,
+   and sent to a circuit, it is shown to everybody in it */
+it('a winner from a shared pool goes where it was said to go, filed as what it is', () => {
+  vi.useFakeTimers()
+  const said: string[] = []
+  const stop = subscribeToast((t) => said.push(t))
+  try {
+    for (const [view, board, groupId, words] of [
+      ['g-crew', 'Just me', null, ['“Andor” is in Just me']],
+      ['g-crew', 'The Club', 'g-club', ['“Andor” is in The Club']],
+      ['g-crew', 'The Crew', 'g-crew', []],
+      /* every circuit is being shown, which is what one you have left comes to as well */
+      ['', 'Just me', null, []],
+      ['g-left', 'Just me', null, []],
+    ] as const) {
+      saveMovie.mockClear()
+      said.length = 0
+      /* and the reviews it lands on are showing one circuit, so it may not be there to be seen */
+      localStorage.setItem('circuit_view_group', view)
+      holding([thing('Andor', 'TV')], [{ ...LUNCH, audience: 'friends' }])
+      state.groups = [
+        { id: 'g-crew', name: 'The Crew' },
+        { id: 'g-club', name: 'The Club' },
+      ]
+      render(<Watchlist />)
+      fireEvent.click(screen.getByRole('button', { name: '🎲 Pick for us' }))
+      act(() => void vi.runAllTimers())
+      fireEvent.click(screen.getByRole('button', { name: '★ Rate it' }))
+      expect(saveMovie).not.toHaveBeenCalled()
+      fireEvent.click(screen.getByRole('button', { name: board }))
+      const [m] = saveMovie.mock.calls[0]
+      expect([m.title, m.kind, m.groupId ?? null]).toEqual(['Andor', 'tv', groupId])
+      expect(said).toEqual(words)
+      cleanup()
+    }
+  } finally {
+    stop()
     vi.useRealTimers()
   }
 })

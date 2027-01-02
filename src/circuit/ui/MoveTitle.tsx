@@ -11,22 +11,37 @@ import { getSupabaseClientOrNull } from '../../finance/client'
 import { settled, type Read } from '../../lib/read'
 import type { CircuitGroup, Movie } from '../types'
 
+const REMOVED = 'It has been removed.'
+const nameIn = (groups: CircuitGroup[], id: string) =>
+  groups.find((g) => g.id === id)?.name ?? 'a circuit'
+
 /**
  * ⚠️ OFFERED ONLY WHERE IT CAN BE DONE, and nothing is said anywhere else. Not for a title in a circuit:
- * moving it on would show one circuit's ratings to another. Not for somebody else's: it is not yours to
- * show people. Not for one that does not say who added it, as most from before November 2026 do not:
- * nobody can say it is theirs.
+ * moving it on would show one circuit's ratings to another. Not for one somebody else has rated, which is
+ * the same thing: it was in a circuit once, and an app from before this put it back out of it. Not for
+ * somebody else's: it is not yours to show people. Not for one that does not say who added it, as most
+ * from before November 2026 do not: nobody can say it is theirs.
  *
  * ⚠️ THE MOVE IS KEPT HERE AND NOT IN THE SHEET, which can be shut while it is out. Shutting it does not
  * call the move off, since the server may have it already. So it is not asked for twice, and what became
  * of it is said on screen wherever they have got to.
  */
-export function MoveTitle({ movie, me }: { movie: Movie; me: string }) {
+export function MoveTitle({
+  movie,
+  gone,
+  me,
+}: {
+  movie: Movie
+  /** it is not on the board any more, and `movie` is how it was */
+  gone: boolean
+  me: string
+}) {
   const { groups = [] } = useCircuit()
   const [sheet, setSheet] = useState(false)
   const [moving, setMoving] = useState(false)
   const [failed, setFailed] = useState<'no' | 'unsure' | null>(null)
-  const [movedTo, setMovedTo] = useState<string | null>(null)
+  /** what became of it, said where the button was */
+  const [after, setAfter] = useState<string | null>(null)
   /** the same two as they are now, for an answer that comes later */
   const sheetUp = useRef(false)
   const out = useRef(false)
@@ -34,8 +49,8 @@ export function MoveTitle({ movie, me }: { movie: Movie; me: string }) {
   useEffect(() => () => void (sheetUp.current = false), [])
   /* the button that had the focus has gone. Not if they have moved on to something else by then */
   useEffect(() => {
-    if (movedTo && focusIsLoose(document.activeElement, document.body, false)) line.current?.focus()
-  }, [movedTo])
+    if (after && focusIsLoose(document.activeElement, document.body, false)) line.current?.focus()
+  }, [after])
 
   const show = (up: boolean) => {
     sheetUp.current = up
@@ -50,7 +65,7 @@ export function MoveTitle({ movie, me }: { movie: Movie; me: string }) {
     try {
       await circuitStore.moveMovie(movie.id, to.id)
       if (!sheetUp.current) showToast(`“${movie.title}” is in ${to.name} now`)
-      setMovedTo(to.name)
+      setAfter(`It’s in ${to.name} now.`)
       show(false)
     } catch (e) {
       const unsure = e instanceof NotMoved && e.unsure
@@ -67,13 +82,14 @@ export function MoveTitle({ movie, me }: { movie: Movie; me: string }) {
     }
   }
 
-  if (movedTo)
+  if (after)
     return (
       <p className="cz-move" ref={line} tabIndex={-1}>
-        It’s in {movedTo} now.
+        {gone ? REMOVED : after}
       </p>
     )
-  const can = !movie.groupId && movie.createdBy === me && groups.length > 0
+  const rated = Object.keys(movie.ratings).some((id) => id !== me)
+  const can = !gone && !movie.groupId && !rated && movie.createdBy === me && groups.length > 0
   return (
     <>
       {can && (
@@ -94,15 +110,21 @@ export function MoveTitle({ movie, me }: { movie: Movie; me: string }) {
       {sheet && (
         <MoveSheet
           movie={movie}
+          gone={gone}
+          rated={rated}
           me={me}
           groups={groups}
           moving={moving}
           failed={failed}
           onMove={(to) => void move(to)}
           onClose={() => {
-            /* moved by another of your tabs meanwhile: the button to go back to has gone */
-            const now = groups.find((g) => g.id === movie.groupId)
-            if (now) setMovedTo(now.name)
+            /* the button to go back to has gone meanwhile, so what it went for is said in its place */
+            if (!can)
+              setAfter(
+                movie.groupId
+                  ? `It’s in ${nameIn(groups, movie.groupId)} now.`
+                  : 'It isn’t in a circuit.',
+              )
             show(false)
           }}
         />
@@ -113,6 +135,8 @@ export function MoveTitle({ movie, me }: { movie: Movie; me: string }) {
 
 function MoveSheet({
   movie,
+  gone,
+  rated,
   me,
   groups,
   moving,
@@ -121,6 +145,9 @@ function MoveSheet({
   onClose,
 }: {
   movie: Movie
+  gone: boolean
+  /** somebody else has rated it */
+  rated: boolean
   me: string
   groups: CircuitGroup[]
   moving: boolean
@@ -131,6 +158,8 @@ function MoveSheet({
   /** the circuit it would go to, and its name for when it is not one of yours any more. Chosen when
       there is a choice: a circuit already picked is one agreed to without being read */
   const [to, setTo] = useState<CircuitGroup | null>(groups.length === 1 ? groups[0] : null)
+  /** asked which, and it goes on being asked when that comes down to one */
+  const [choose] = useState(groups.length > 1)
   const [tries, setTries] = useState(0)
   /* ⚠️ KEPT WITH WHAT IT IS THE ANSWER TO. The names of the last circuit, shown for a moment under the
      one just picked, is a press of Move it for people nobody mentioned */
@@ -153,11 +182,28 @@ function MoveSheet({
     }
   }, [to, me, asked])
 
-  /* somebody else of yours, a tab or a phone, has moved it. Our own move says so itself */
-  const already = !moving && movie.groupId
-  const left = !!to && (!groups.some((g) => g.id === to.id) || (who?.ok === true && !who.data.you))
-  const ready = !!to && who?.ok === true && !left && !already
-  const notNow = !!already || left || who?.ok === false
+  /* What there is to say in place of who will see it, when it cannot go. Nothing while it is moving: the
+     answer to that says what became of it. In a circuit already is another tab or phone of yours */
+  const never = moving
+    ? null
+    : gone
+      ? REMOVED
+      : movie.groupId
+        ? `It’s in ${nameIn(groups, movie.groupId)} already.`
+        : rated
+          ? 'Somebody else has rated it, so it can’t be moved.'
+          : null
+  const left =
+    !moving && !!to && (!groups.some((g) => g.id === to.id) || (who?.ok === true && !who.data.you))
+  const stopped =
+    never ?? (left ? `You’re not in ${to.name} any more, so it can’t go there.` : null)
+  const ready = !!to && who?.ok === true && !stopped
+  /* ⚠️ what had the focus has gone, and not because it was pressed. Left alone, it goes to the page
+     behind both dialogs, with nothing said */
+  useEffect(() => {
+    if (stopped && focusIsLoose(document.activeElement, document.body, false))
+      words.current?.focus()
+  }, [stopped])
   return (
     <Modal
       title={`Move “${movie.title}” to a circuit`}
@@ -165,11 +211,11 @@ function MoveSheet({
       footer={
         <>
           <button type="button" className="btn btn-ghost cz-move-btn" onClick={onClose}>
-            {moving || already || failed === 'unsure' ? 'Close' : 'Keep it just me'}
+            {moving || never || failed === 'unsure' ? 'Close' : 'Keep it just me'}
           </button>
           {/* there from the start, switched off, so it does not arrive under a finger on its way to the
               one beside it. And never where who will see it is not known */}
-          {(moving || !notNow) && (
+          {(moving || !(stopped || who?.ok === false)) && (
             <button
               type="button"
               className="btn cz-move-btn"
@@ -185,7 +231,7 @@ function MoveSheet({
         </>
       }
     >
-      {groups.length > 1 && !already && (
+      {(choose || groups.length > 1) && !never && (
         <label className="cz-move-which">
           Which circuit
           <select
@@ -204,19 +250,17 @@ function MoveSheet({
       )}
       {/* always here, so a reader hears it change */}
       <div className="cz-move-who" role="status" ref={words} tabIndex={-1}>
-        {already ? (
-          <p>It’s in {groups.find((g) => g.id === movie.groupId)?.name ?? 'a circuit'} already.</p>
+        {stopped ? (
+          <p>{stopped}</p>
         ) : !to ? (
           <p>Pick a circuit to see who will see it there.</p>
-        ) : left ? (
-          <p>You’re not in {to.name} any more, so it can’t go there.</p>
         ) : !who ? (
           <p>Checking who is in {to.name}…</p>
         ) : who.ok ? (
           <Seen movie={movie} me={me} to={to} who={who.data} />
         ) : null}
       </div>
-      {who?.ok === false && !left && !already && (
+      {who?.ok === false && !stopped && (
         <CouldNotLoad
           what={`who is in ${to!.name}`}
           onRetry={() => {
@@ -226,7 +270,7 @@ function MoveSheet({
           }}
         />
       )}
-      {failed && !already && (
+      {failed && !never && (
         <p className="cz-move-failed" role="alert">
           {failed === 'unsure'
             ? 'No answer came back, so it may have moved. Check your connection, then try again.'

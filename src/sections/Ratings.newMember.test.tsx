@@ -30,6 +30,9 @@ const server = {
   names: {} as Record<string, string>,
   /** whether you run the site */
   admin: false,
+  /** while set, a read is not answered until this lets go; and then it can be answered with nothing */
+  slow: null as Promise<void> | null,
+  down: false,
 }
 const wrote: string[] = []
 /** every title sent, as it was sent */
@@ -82,7 +85,10 @@ function put(verb: 'insert' | 'upsert', table: string, row: Row) {
 }
 type Answer = { data: Row[] | null; error: { code: string; message: string } | null }
 /** PostgREST's shape: nothing is sent until it is awaited, and then with every condition on it */
-function narrowed(run: (fits: (r: Row) => boolean) => Answer) {
+function narrowed(
+  run: (fits: (r: Row) => boolean) => Answer,
+  wait: () => Promise<void> | null = () => null,
+) {
   const where: Array<[string, unknown]> = []
   const q = {
     eq: (col: string, v: unknown) => (where.push([col, v]), q),
@@ -90,9 +96,9 @@ function narrowed(run: (fits: (r: Row) => boolean) => Answer) {
     select: () => q,
     abortSignal: () => q,
     then: (done: (a: Answer) => unknown, fail?: (e: unknown) => unknown) =>
-      Promise.resolve(
-        structuredClone(run((r) => where.every(([c, v]) => (r[c] ?? null) === v))),
-      ).then(done, fail),
+      Promise.resolve(wait())
+        .then(() => structuredClone(run((r) => where.every(([c, v]) => (r[c] ?? null) === v))))
+        .then(done, fail),
   }
   return q
 }
@@ -118,7 +124,13 @@ const updating = (table: string, cols: Row) =>
 const fake = {
   from: (table: string) => ({
     select: () =>
-      narrowed((fits) => ({ data: (rowsOf[table]?.() ?? []).filter(fits), error: null })),
+      narrowed(
+        (fits) =>
+          server.down
+            ? { data: null, error: { code: '', message: 'TypeError: Failed to fetch' } }
+            : { data: (rowsOf[table]?.() ?? []).filter(fits), error: null },
+        () => server.slow,
+      ),
     insert: (row: Row) => {
       const answer = Promise.resolve(put('insert', table, structuredClone(row)))
       return Object.assign(answer, { abortSignal: () => answer })
@@ -158,6 +170,8 @@ vi.mock('../pictures/AddPicture', () => ({ AddPicture: () => null }))
 vi.mock('../hooks/useScrollFade', () => ({ useScrollFade: () => ({ current: null }) }))
 const { circuitStore } = await import('../circuit/store')
 const { createSupabaseAdapter } = await import('../circuit/supabaseAdapter')
+const { createLocalAdapter } = await import('../circuit/localAdapter')
+const { emptyCircuitState } = await import('../circuit/types')
 const { onRatingsChanged } = await import('../profile/profileReads')
 const { Ratings } = await import('./Ratings')
 
@@ -192,6 +206,8 @@ beforeEach(() => {
     members: {},
     names: {},
     admin: false,
+    slow: null,
+    down: false,
   })
   for (const list of [wrote, called, titlesSent]) list.length = 0
   told.mockClear()
@@ -220,6 +236,7 @@ const give = async (score: string, sheetName: string) => {
   press('Save', sheet)
   await settle()
 }
+const pane = () => document.querySelector('.cz-pane')!.textContent!
 const columns = () => screen.getAllByRole('columnheader').map((h) => h.textContent)
 const theTitle = () => [...server.movies.values()][0]
 const theRatings = () =>
@@ -472,7 +489,6 @@ describe('people you share no circuit with', () => {
       person('p-pat', 'Pat', 'acct-pat', 'public'),
       person('p-mo', 'Mo', 'acct-mo', 'members'),
     )
-  const pane = () => document.querySelector('.cz-pane')!.textContent!
   const cards = (dialog: HTMLElement) =>
     within(dialog)
       .getAllByTitle(/rating stats/)
@@ -675,6 +691,122 @@ describe('where a new title goes, and moving it later', () => {
     await act(() => circuitStore.refresh())
     expect(columns()).toContain('Al📊')
     expect([typed().value, goes().value]).toEqual(['Fargo', ''])
+  })
+
+  /* ⚠️ it was saved, and the board went on showing what it showed. Nothing said so, and a title that
+     looks lost is added again */
+  it('is said after, when the board in view is not showing it', async () => {
+    crew()
+    club()
+    server.movies.set('m-pho', { ...theTitle(), id: 'm-pho', title: 'Pho', kind: 'food' })
+    await open()
+    const view = (id: string) =>
+      fireEvent.change(screen.getByRole('combobox', { name: 'Which circuit to show' }), {
+        target: { value: id },
+      })
+    const addTo = async (title: string, group: string) => {
+      press(/^＋ Add/)
+      fireEvent.change(goes(), { target: { value: group } })
+      fireEvent.change(screen.getByPlaceholderText('Movie title'), { target: { value: title } })
+      press('Add')
+      await settle()
+    }
+    const listed = (title: string) => !!screen.queryByRole('button', { name: `Remove ${title}` })
+    const said = () => document.querySelector('.toast-pill')?.textContent
+    view('g-crew')
+    await addTo('Ronin', 'g-crew')
+    expect([listed('Ronin'), said()]).toEqual([true, undefined])
+    await addTo('Vanisher', '')
+    expect([listed('Vanisher'), said()]).toEqual([false, '“Vanisher” is in Just me'])
+    await addTo('Fargo', 'g-club')
+    expect([listed('Fargo'), said()]).toEqual([false, '“Fargo” is in The Club'])
+    /* the same, when it is a category that is being shown */
+    view('')
+    press('🍔 Food 1')
+    await addTo('Alien', '')
+    expect([listed('Alien'), said()]).toEqual([false, '“Alien” is under Movies'])
+    press(/^All \d/)
+    expect(['Vanisher', 'Fargo', 'Alien'].map(listed)).toEqual([true, true, true])
+    nothingRefused()
+  })
+
+  /* ⚠️ Add waits for the circuits now, so the title could not be saved before the load it waits for
+     took the dialog down, and what was typed with it */
+  it('keeps the dialog, and what was typed, when the first load of the board fails', async () => {
+    cleanup()
+    localStorage.removeItem('circuit_cloud_cache_v1')
+    server.mine = [{ id: 'g-crew', name: 'The Crew' }]
+    /* a visit that has nothing yet, from anywhere */
+    await circuitStore.init(createLocalAdapter(emptyCircuitState()))
+    let go!: () => void
+    server.slow = new Promise((done) => (go = done))
+    const opening = circuitStore.init(createSupabaseAdapter())
+    render(<Ratings authed myName="Zed" />)
+    press('＋ Add a review')
+    const typed = () => screen.getByPlaceholderText('Movie title') as HTMLInputElement
+    fireEvent.change(typed(), { target: { value: 'Fargo' } })
+    server.down = true
+    go()
+    await act(() => opening)
+    await settle()
+    expect(typed().value).toBe('Fargo')
+    const sheet = screen.getByRole('dialog', { name: 'Add a review' })
+    expect(within(sheet).getByRole('alert').textContent).toContain('which circuits you’re in')
+    /* and the board behind it still does not say that there is nothing on it */
+    expect(pane()).toBe('Couldn’t load the ratings. Retry')
+    server.down = false
+    press('Retry', sheet)
+    await settle()
+    expect([typed().value, goes().value]).toEqual(['Fargo', 'g-crew'])
+    press('Add', sheet)
+    await settle()
+    expect(groupOf('Fargo')).toBe('g-crew')
+    nothingRefused()
+  })
+
+  /* the notice went in over the board, and the board was made again under it, with nothing open */
+  it('and a later load that fails leaves a half-given rating as it was', async () => {
+    crew()
+    await open()
+    press('Rate Heat as Zeddy')
+    const score = () => screen.getByRole('spinbutton') as HTMLInputElement
+    fireEvent.change(score(), { target: { value: '64' } })
+    server.down = true
+    await act(() => circuitStore.refresh())
+    expect(pane()).toContain('Couldn’t load the ratings. Retry')
+    expect(score().value).toBe('64')
+  })
+
+  /* the button that opened it goes with the empty board, and the focus went to the page */
+  it('the first title, added from the keyboard, leaves the focus on Add', async () => {
+    await open()
+    const first = screen.getByRole('button', { name: '＋ Add a review' })
+    first.focus()
+    fireEvent.click(first)
+    const box = screen.getByPlaceholderText('Movie title')
+    fireEvent.change(box, { target: { value: 'Fargo' } })
+    fireEvent.keyDown(box, { key: 'Enter' })
+    await settle()
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: '＋ Add' }))
+  })
+
+  it('and is not offered any more when it has moved, or gone, somewhere else', async () => {
+    crew()
+    const soup = { ...theTitle(), id: 'm-soup', title: 'Soup', group_id: null, created_by: ME }
+    for (const elsewhere of [
+      () => void (server.movies.get('m-soup')!.group_id = 'g-crew'),
+      () => void server.movies.delete('m-soup'),
+    ]) {
+      server.movies.set('m-soup', { ...soup })
+      await open()
+      const dialog = look('Soup')
+      expect(dialog.textContent).toContain('Move to circuit')
+      elsewhere()
+      await act(() => circuitStore.refresh())
+      expect(dialog.isConnected).toBe(true)
+      expect(dialog.textContent).not.toMatch(/Move to|Just me/)
+    }
   })
 
   it('kept to yourself, then moved: with its rating, to the people who were named', async () => {

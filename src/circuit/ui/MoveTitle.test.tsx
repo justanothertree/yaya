@@ -105,16 +105,18 @@ const SOUP: Movie = {
   groupId: null,
   createdBy: ME,
 }
-/** the title's own dialog, as far as this is concerned: it opens from a row, and can be shut */
+/** the title's own dialog, as far as this is concerned: it opens from a row, and can be shut. It goes on
+    showing the title it opened with when that is removed */
 function Room() {
   const [open, setOpen] = useState(false)
-  const movie = useCircuit().movies[0]
+  const live = useCircuit().movies.at(0)
+  const [opened] = useState(live!)
   return (
     <>
       <button onClick={() => setOpen(true)}>Open Soup</button>
       {open && (
         <Modal title="Soup" onClose={() => setOpen(false)}>
-          <MoveTitle movie={movie} me={ME} />
+          <MoveTitle movie={live ?? opened} gone={!live} me={ME} />
           <button>Rate</button>
         </Modal>
       )}
@@ -171,6 +173,8 @@ describe('who is offered it', () => {
     ['one in a circuit', {}, { groupId: 'g-crew' }],
     ['one somebody else added', {}, { createdBy: 'al' }],
     ['one that does not say who added it', {}, { createdBy: null }],
+    /* ⚠️ moving it would show what they said to people they never said it to */
+    ['one somebody else has rated', {}, { ratings: { zed: { score: 82 }, al: { score: 11 } } }],
     ['one from before that was read', {}, { createdBy: undefined }],
     ['nobody who is in no circuit', { groups: [] }, {}],
     ['nobody until the circuits are known', { groups: undefined, groupsLoaded: undefined }, {}],
@@ -275,6 +279,69 @@ describe('before it moves', () => {
     expect(moves).toEqual([])
   })
 
+  /* a title put back into no circuit by an app from before today keeps what its circuit said of it */
+  it('nor once somebody else’s rating of it has come', async () => {
+    room()
+    await asking()
+    named('Move it').focus()
+    become({ movies: [{ ...SOUP, ratings: { al: { score: 11, review: { note: 'cold' } } } }] })
+    expect(sheet().textContent).toContain('Somebody else has rated it, so it can’t be moved.')
+    expect(maybe('Move it')).toBeNull()
+    escape()
+    noSheet()
+    expect(document.activeElement?.textContent).toBe('It isn’t in a circuit.')
+    expect(moves).toEqual([])
+  })
+
+  /* ⚠️ the button went from under the hands, and the focus went to the page behind */
+  it.each([
+    ['moved', { movies: [{ ...SOUP, groupId: 'g-crew' }] }, 'It’s in The Crew already.'],
+    ['removed', { movies: [] }, 'It has been removed.'],
+    ['left', { groups: [] }, 'You’re not in The Crew any more, so it can’t go there.'],
+  ] as [string, Partial<CircuitState>, string][])(
+    'and when it is %s under their hands, the focus is on what says so',
+    async (_, next, words) => {
+      room()
+      await asking()
+      named('Move it').focus()
+      become(next)
+      expect(maybe('Move it')).toBeNull()
+      expect(document.activeElement?.textContent).toBe(words)
+      expect(sheet().contains(document.activeElement)).toBe(true)
+      /* and shut, it is in the title's own dialog, not on the page behind both */
+      escape()
+      noSheet()
+      expect(screen.getByRole('dialog').contains(document.activeElement)).toBe(true)
+    },
+  )
+
+  it('removed while this is open, it is said after too, and only then', async () => {
+    room()
+    await asking()
+    become({ movies: [] })
+    press(last('Close'))
+    noSheet()
+    expect(document.activeElement?.textContent).toBe('It has been removed.')
+    /* with this shut there is nothing to say here: it was not being moved */
+    cleanup()
+    room()
+    become({ movies: [] })
+    expect(screen.getByRole('dialog').textContent).toBe('Soup✕Rate')
+  })
+
+  /* it asked for one of two, and had nothing left to ask with */
+  it('leaving one of two with this open still leaves the other to pick', async () => {
+    room({ groups: [CREW, CLUB] })
+    press(named('Move to circuit'))
+    become({ groups: [CLUB] })
+    fireEvent.change(within(sheet()).getByRole('combobox', { name: 'Which circuit' }), {
+      target: { value: 'g-club' },
+    })
+    await asks[0].say(['zed', 'cy'])
+    press(named('Move it'))
+    expect(moves.map((m) => m.to)).toEqual(['g-club'])
+  })
+
   it('nor one that has gone into a circuit since, on another device', async () => {
     room({ groups: [CREW, CLUB] })
     press(named('Move to circuit'))
@@ -302,6 +369,36 @@ describe('moving it', () => {
     /* ⚠️ not `disabled`, which drops the focus on the page */
     expect([going.disabled, document.activeElement === going]).toEqual([false, true])
     expect(maybe('Keep it just me')).toBeNull()
+  })
+
+  /* the board can hear of a move before the answer to it comes, and that is this one, not another */
+  it('and what the board says meanwhile is left for the answer to say', async () => {
+    for (const heard of [{ movies: [{ ...SOUP, groupId: 'g-crew' }] }, { groups: [] }]) {
+      moves.length = asks.length = 0
+      room()
+      await asking()
+      press(named('Move it'))
+      const was = sheet().textContent
+      become(heard)
+      expect(sheet().textContent).toBe(was)
+      expect(document.activeElement).toBe(named('Moving…'))
+      await moves[0].yes()
+      noSheet()
+      expect(document.activeElement?.textContent).toBe('It’s in The Crew now.')
+      cleanup()
+    }
+  })
+
+  /* the names on screen would be of people it is not going to */
+  it('and where it is going cannot be changed while it is on its way', async () => {
+    room({ groups: [CREW, CLUB] })
+    press(named('Move to circuit'))
+    const which = within(sheet()).getByRole('combobox') as HTMLSelectElement
+    fireEvent.change(which, { target: { value: 'g-crew' } })
+    await asks[0].say(['zed', 'al'])
+    expect(which.disabled).toBe(false)
+    press(named('Move it'))
+    expect(which.disabled).toBe(true)
   })
 
   it('done, the dialog goes and the line that says so has the focus', async () => {

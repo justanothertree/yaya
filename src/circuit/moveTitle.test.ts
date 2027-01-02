@@ -185,6 +185,8 @@ async function open(who = 'zed') {
   return s
 }
 type Store = Awaited<ReturnType<typeof open>>
+type Adapter = ReturnType<typeof adapterFor>
+const SOUP: Movie = { id: 'm-soup', title: 'Soup', kind: 'food', ratings: {} }
 const circuitOf = (s: Store, id = 'm-soup') => s.getState().movies.find((m) => m.id === id)?.groupId
 const held = (id = 'm-soup') => titles.get(id)?.group_id
 const title = (id: string, by: string | null, group: string | null): Row => ({
@@ -298,6 +300,39 @@ describe.each([
     expect([sent, held(), circuitOf(s)]).toEqual([[], null, null])
   })
 
+  /* ⚠️ everything asked of a title waits for what was asked of it before. With no end to one the server
+     never answers, nothing done to that title would ever be sent again, and nothing would say so */
+  it.each([
+    [
+      'an add',
+      'add m-pie',
+      (a: Adapter) => a.saveMovie({ id: 'm-pie', title: 'Pie', ratings: {} }),
+    ],
+    ['an edit', 'edit m-soup', (a: Adapter) => a.saveMovie({ ...SOUP, kind: 'drink' })],
+    ['a delete', 'delete m-soup', (a: Adapter) => a.deleteMovie('m-soup')],
+    ['a move', 'move to crew m-soup', (a: Adapter) => a.moveMovie!('m-soup', 'crew')],
+  ])(
+    '%s that is never answered is given up on, and the next has its turn',
+    async (_, what, ask) => {
+      const a = adapterFor()
+      await a.load()
+      vi.useFakeTimers()
+      /* what a look at how it went is answered with too */
+      slow = late = new Promise(() => undefined)
+      const became = why(ask(a))
+      const next = { ...SOUP, id: what.split(' ').at(-1)! }
+      void a.saveMovie(next).catch(() => undefined)
+      await vi.advanceTimersByTimeAsync(14_900)
+      expect(sent).toEqual([what])
+      /* a move is looked up once more before it is given up on */
+      await vi.advanceTimersByTimeAsync(what.startsWith('move') ? 15_200 : 200)
+      expect(sent.filter((s) => !s.startsWith('look'))).toEqual([what, expect.any(String)])
+      expect(await became).toBe(
+        what.startsWith('move') ? 'not sure' : 'Error: the server did not answer',
+      )
+    },
+  )
+
   it('of a title you have only just added waits for it, and then moves it', async () => {
     const s = await open()
     const { until, go } = heldBack()
@@ -350,6 +385,24 @@ it('nothing is sent when nobody is signed in, and the demo has nowhere to move o
   const soup: Movie = { id: 'm-soup', title: 'Soup', ratings: {} }
   await demo.init(createLocalAdapter({ ...emptyCircuitState(), movies: [soup] }))
   expect(await why(demo.moveMovie('m-soup', 'crew'))).toBe('not moved')
+})
+
+/* ⚠️ a shared device: whoever it was has signed out, and somebody else's board is up by the time the
+   answer comes. It is not theirs to be changed by it */
+it('an answer that comes after somebody else has signed in changes nothing of theirs', async () => {
+  members.club.push('zed')
+  const s = await open()
+  const { until, go } = heldBack()
+  slow = until
+  const moving = s.moveMovie('m-soup', 'crew')
+  await settle()
+  /* and the title has been somewhere else since */
+  titles.get('m-soup')!.group_id = 'club'
+  await s.init(adapterFor('al'))
+  expect(circuitOf(s)).toBe('club')
+  go()
+  await moving
+  expect(circuitOf(s)).toBe('club')
 })
 
 describe('once it is moved, nothing that is behind draws it back', () => {

@@ -36,7 +36,7 @@ const { Movies } = await import('./Movies')
 
 const show = (movies: Movie[]) => {
   state = { people: [], logs: [], watchlist: [], movies, ratings: [], groups: [] }
-  render(<Movies myName="Bo" />)
+  return render(<Movies myName="Bo" />)
 }
 beforeEach(() => {
   saveMovie.mockClear()
@@ -75,6 +75,21 @@ describe('TV shows on the board', () => {
     show([title('g', 'Hades', 'game')])
     expect(heads()).toEqual(['#', 'Game', 'Bo📊', 'Avg'])
     expect(screen.queryByRole('button', { name: 'RT%' })).toBeNull()
+  })
+
+  /* ⚠️ "Nothing rated yet" over a board with a title on it, and no chip to take the filter off */
+  it('are all there again when the last of what was being shown goes', () => {
+    const both = [title('a', 'Andor', 'tv'), title('p', 'Pho', 'food')]
+    const { rerender } = show(both)
+    fireEvent.click(screen.getByRole('button', { name: '🍔 Food 1' }))
+    expect(titles()).toEqual(['🍔Pho'])
+    state = { ...state, movies: [both[0]] }
+    rerender(<Movies myName="Bo" />)
+    expect(titles()).toEqual(['Andor'])
+    /* and one of that kind coming back does not put the filter back on */
+    state = { ...state, movies: both }
+    rerender(<Movies myName="Bo" />)
+    expect(titles()).toHaveLength(2)
   })
 
   /* the list of categories had no "TV" in it to be on, so it stood at the first one: Movie */

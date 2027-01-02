@@ -1,12 +1,13 @@
 // Add a new review to the board (ratings get added afterward via the rating sheet).
 // A review is any rated thing — a movie, a meal, a beer, a restaurant — tagged by kind.
-import { useId, useState } from 'react'
+import { useId, useRef, useState } from 'react'
 import { circuitStore, useCircuit } from '../store'
 import type { CircuitGroup, Movie } from '../types'
 import { everyBoardPublic } from '../circuitPeople'
 import { REVIEW_KINDS, kindOf } from '../reviewKinds'
 import { defaultMovieGroup } from './movieMeta'
 import { Modal } from './Modal'
+import { CouldNotLoad } from '../../ui/CouldNotLoad'
 import { peekPersistedUserId } from '../../finance/auth'
 import { todayISO } from '../dates'
 
@@ -14,11 +15,15 @@ import { todayISO } from '../dates'
  * ⚠️ WHERE THE TITLE GOES IS SAID, ALWAYS, AND CHOSEN (Evan, 1 Jan 2027). It was asked only of somebody in
  * two circuits or more, and then only from a board with nothing on it: the other way in was given neither
  * the circuits nor the one being looked at. Everybody else's title went where `defaultMovieGroup` said,
- * without a word. In one circuit, that was into it, with no way to keep a title to yourself. In none, it
- * was into none, which nobody was told is why no friend could see it.
+ * without a word. Somebody in one circuit had it put in that one, with no way to keep it to themselves.
+ * Somebody in no circuit had it kept out of one, and was never told that is why no friend could see it.
  *
  * So the circuits come from the board itself, with whether they are known yet, and no caller can forget
  * them.
+ *
+ * ⚠️ AND IT IS SAID WHERE THE HANDS ARE, which is the box for the title: the focus starts there. The box
+ * is described by it, for somebody who cannot see the page and could share a title with a whole circuit
+ * unheard. And it is right above the box, which is what a phone's keyboard leaves in sight.
  */
 export function AddMovie({
   onClose,
@@ -50,7 +55,7 @@ export function AddMovie({
   /* one typed here can be one there is ("tv"), and then it is that one: see kindOf. Nothing typed is
      not a category, and kindOf would call it a film */
   const k = kindOf(own === null ? picked : own.trim() || 'other')
-  const { people, groups = [], groupsLoaded = false } = useCircuit()
+  const { people, groups = [], groupsLoaded = false, loadFailed } = useCircuit()
   const me = peekPersistedUserId()
   /* the circuits are only ever known for somebody who is signed in */
   const asks = !!me || groupsLoaded
@@ -76,6 +81,18 @@ export function AddMovie({
     setGoes(null)
   }
   const ready = !asks || goes !== undefined
+  const told = useId()
+  const toldBox = useRef<HTMLDivElement>(null)
+  /** asked for again from here, and not answered */
+  const [asking, setAsking] = useState(false)
+  /* the board did not load, and its own notice, with its Retry, is behind this */
+  const noAnswer = !ready && !asking && !!loadFailed?.length
+  const askAgain = () => {
+    /* before the button that has the focus goes */
+    toldBox.current?.focus()
+    setAsking(true)
+    void circuitStore.refresh().finally(() => setAsking(false))
+  }
 
   const save = () => {
     const t = title.trim()
@@ -130,49 +147,6 @@ export function AddMovie({
         </>
       }
     >
-      {asks && (
-        <div className="cz-goes">
-          {groups.length > 0 && goes !== undefined && (
-            <label style={{ ...label, marginTop: 0 }}>
-              Where it goes
-              <select
-                value={goes?.id ?? ''}
-                onChange={(e) => {
-                  setLost(null)
-                  setGoes(groups.find((g) => g.id === e.target.value) ?? null)
-                }}
-                style={{ ...field, minHeight: 44 }}
-              >
-                {groups.map((g) => (
-                  <option key={g.id} value={g.id}>
-                    {g.name}
-                  </option>
-                ))}
-                <option value="">Just me</option>
-              </select>
-            </label>
-          )}
-          {/* always here, so a reader hears it change */}
-          <p role="status">
-            {lost ? (
-              `You’re not in ${lost} any more, so this is Just me now.`
-            ) : goes === undefined ? (
-              'Checking which circuits you’re in…'
-            ) : goes ? (
-              `Everyone in ${goes.name} will see it${
-                everyBoardPublic(people, goes.id) ? ', and so can people who aren’t signed in' : ''
-              }.`
-            ) : groups.length ? (
-              'It isn’t shared with a circuit. You can move it into one later.'
-            ) : (
-              <>
-                <strong>Where it goes: Just me.</strong> You’re not in a circuit, so it isn’t shared
-                with one.
-              </>
-            )}
-          </p>
-        </div>
-      )}
       <span style={label}>What is it?</span>
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.4rem', marginTop: 4 }}>
         {REVIEW_KINDS.map((rk) => (
@@ -224,6 +198,54 @@ export function AddMovie({
           ? 'Not here? Press ＋ Custom and name your own.'
           : 'Type a category. Left empty, it goes under Other.'}
       </p>
+      {asks && (
+        <div className="cz-goes">
+          {groups.length > 0 && goes !== undefined && (
+            <label style={{ ...label, marginTop: 0 }}>
+              Where it goes
+              <select
+                value={goes?.id ?? ''}
+                onChange={(e) => {
+                  setLost(null)
+                  setGoes(groups.find((g) => g.id === e.target.value) ?? null)
+                }}
+                style={{ ...field, minHeight: 44 }}
+              >
+                {groups.map((g) => (
+                  <option key={g.id} value={g.id}>
+                    {g.name}
+                  </option>
+                ))}
+                <option value="">Just me</option>
+              </select>
+            </label>
+          )}
+          <div id={told} className="cz-goes-told" ref={toldBox} tabIndex={-1}>
+            {/* always here, so a reader hears it change */}
+            <p role="status">
+              {lost ? (
+                `You’re not in ${lost} any more, so this is Just me now.`
+              ) : noAnswer ? null : goes === undefined ? (
+                'Checking which circuits you’re in…'
+              ) : goes ? (
+                `Everyone in ${goes.name} will see it${
+                  everyBoardPublic(people, goes.id)
+                    ? ', and so can people who aren’t signed in'
+                    : ''
+                }.`
+              ) : groups.length ? (
+                'It isn’t shared with a circuit. You can move it into one later.'
+              ) : (
+                <>
+                  <strong>Where it goes: Just me.</strong> You’re not in a circuit, so it isn’t
+                  shared with one.
+                </>
+              )}
+            </p>
+            {noAnswer && <CouldNotLoad what="which circuits you’re in" onRetry={askAgain} />}
+          </div>
+        </div>
+      )}
       <label style={label}>
         {k.watched ? 'Title' : k.id === 'other' ? 'Name' : `${k.label} name`}
         <input
@@ -236,6 +258,7 @@ export function AddMovie({
             e.preventDefault()
             save()
           }}
+          aria-describedby={asks ? told : undefined}
           placeholder={placeholderFor(k.id)}
           style={field}
         />
