@@ -6,6 +6,7 @@ import {
   type KeyboardEvent,
   type PointerEvent,
 } from 'react'
+import { part } from '../rateSheet'
 import { NO_SCORE, litTap, sayScore, scoreInk, scoreWord, tapScore, wholeScore } from './scoreWords'
 
 const TAPS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
@@ -139,11 +140,11 @@ export function RateScore({
         }}
         /* ⚠️ "CANCEL" IS THE BROWSER TAKING THE PRESS FOR A SCROLL. It moves the handle to where a thumb
            lands before it knows, so scrolling the sheet from on top of the slider gave a score nobody
-           chose, out of sight by then, and Save wrote it. One that was as saved goes back to what is saved
-           by now, and not to what was. */
+           chose, out of sight by then, and Save wrote it. What goes back is what the form would say by now
+           with no press at all: another score can have landed under it. */
         onPointerCancel={() => {
           const was = before.current
-          if (was) onScore(was.score === was.saved ? saved : was.score)
+          if (was) onScore(part(was.saved, was.score, saved))
           letGo()
         }}
         onPointerLeave={letGo}

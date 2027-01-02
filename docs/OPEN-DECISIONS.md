@@ -7875,8 +7875,11 @@ Put right after the reviews of the whole branch:
   from here**, and has no "Rate it", which the database refuses. ✕ is still there, since you may remove
   it. The other choice is to leave such titles off your board.
 - **113aq. "Most prolific" needs two people who have rated something**, and the list of averages has only
-  people who have given a score. "Most divisive" and "Strongest
-  consensus" need two titles that people disagree on by different amounts.
+  people who have given a score. "Most divisive" and "Strongest consensus" need two titles that people
+  disagree on by different amounts.
+- **113ar. Left and right no longer walk to the next room while a dialog is open.** One press took the
+  rating dialog away, with what had been filled in. This reaches every room, not only Ratings. The other
+  choice is to stop them only in the rating dialog.
 
 **Left for later:** a "want to watch" or "watching" state, and looking up posters. The pool already is
 "want to watch". "Watching" needs a new column in the database, and posters need an outside service and a
@@ -7896,6 +7899,10 @@ key.
 - **The copy of the board a device keeps can outlast signing out**, if neither Ratings nor the Circuit was
   opened on that visit. It is never shown to anybody else now, and it goes when the next person signs in
   and opens either one. Until then it is still stored on the device.
+- **"Add me" can still be pressed beside a request you have just sent**, if a read fails right after you
+  join. Pressing it can make you a second board. A failed refresh no longer causes it here. The room's
+  first load can, and so can a failed read of your requests, as both can on the live site. It wants a fix
+  of its own.
 - **Deleting an account leaves its titles naming an account that is gone.** The database means to empty
   that, and the function above puts it back. Nobody gains anything by it, but restoring a backup could
   stop on it. It wants a draft of its own.
@@ -7904,5 +7911,6 @@ key.
 of the drafts, and ten faults planted in the functions Feed uses, each of which the checks caught. All
 three sets have passed on Supabase's own database too, in db guards. The board and the dialogs were used in
 Chrome at phone, tablet and desktop size, light and dark, and with the keyboard alone, against a stand-in
-for the server. **Not checked:** a real phone, a real screen reader, Safari, the live server, and the
-notice in the real Admin.
+for the server. The rating dialog was used in Firefox and in the engine Safari uses as well. **Not
+checked:** a real phone, a real screen reader, Safari itself, the live server, and the notice in the real
+Admin.

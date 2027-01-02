@@ -1,4 +1,3 @@
-import { dialogIsOpen } from '../ui/dialogContract'
 import { isTypingTarget } from './typing'
 
 /**
@@ -10,9 +9,10 @@ import { isTypingTarget } from './typing'
  *
  * ⚠️ AND NOT FROM BEHIND A DIALOG. It covers the room, and going to another one takes it away with what
  * was filled in: a rating was lost to one ArrowRight from ✕, where the focus starts, or after dragging
- * the slider in Safari, which does not focus a slider that is pressed (review, 2 Jan 2027).
+ * the slider in Safari, which does not focus a slider that is pressed (review, 2 Jan 2027). Asked of the
+ * page and not of `dialogIsOpen`, which does not know of a photo at full size or the phone's menu.
  */
 export const mayWalkRooms = (e: KeyboardEvent): boolean =>
   !isTypingTarget(e.target as HTMLElement | null) &&
   !(e.altKey || e.ctrlKey || e.metaKey || e.defaultPrevented) &&
-  !dialogIsOpen()
+  !document.querySelector('[aria-modal="true"]')

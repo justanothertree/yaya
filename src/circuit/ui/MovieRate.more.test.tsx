@@ -628,6 +628,19 @@ describe('a board that is on its way', () => {
       expect([box().value, says()]).toEqual(['72', 'Filled in again from what is saved.'])
       cleanup()
     }
+    /* and one that was cleared here, which was the old one: the same as clearing it with no press at all */
+    state = kept([title({ score: 30 })])
+    const gone = open({ score: 30 })
+    fireEvent.click(screen.getByRole('button', { name: 'Clear score' }))
+    scroll(gone, { score: 72 })
+    expect([box().value, says()]).toEqual(['72', 'Filled in again from what is saved.'])
+    cleanup()
+    state = kept([title({ score: 30 })])
+    const same = open({ score: 30 })
+    fireEvent.click(screen.getByRole('button', { name: 'Clear score' }))
+    scroll(same, { score: 30 })
+    expect(box().value).toBe('')
+    cleanup()
     /* but one that was chosen here is still the one chosen here */
     state = kept([title({ score: 64 })])
     const ui = open({ score: 64 })

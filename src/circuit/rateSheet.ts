@@ -69,6 +69,16 @@ export const fieldsOf = (r: MovieRating | undefined): RateFields => ({
   picture: r?.picture ?? null,
 })
 
+/** One part of the form below, by the same rule. */
+export function part<T>(was: T, now: T, saved: T): T {
+  const same = (a: T, b: T) => JSON.stringify(a) === JSON.stringify(b)
+  if (same(now, was)) return saved
+  if (same(saved, was)) return now
+  /* a note of one line break looks empty, and is saved as no note */
+  const nothing = typeof now === 'string' ? !now.trim() : now == null
+  return nothing ? saved : now
+}
+
 /**
  * The form once `saved` has turned out to be there, under one filled from `was` that now reads `now`.
  *
@@ -77,14 +87,6 @@ export const fieldsOf = (r: MovieRating | undefined): RateFields => ({
  * seen the new: a note written on a phone is not wiped by clearing the one from last week.
  */
 export function withSaved(was: RateFields, now: RateFields, saved: RateFields): RateFields {
-  const part = <T>(w: T, n: T, s: T): T => {
-    const same = (a: T, b: T) => JSON.stringify(a) === JSON.stringify(b)
-    if (same(n, w)) return s
-    if (same(s, w)) return n
-    /* a note of one line break looks empty, and is saved as no note */
-    const nothing = typeof n === 'string' ? !n.trim() : n == null
-    return nothing ? s : n
-  }
   /* a list is as many parts as there are different things in it, and a part is how often it is there:
      one tap on a vibe here is not about the ones that were put on with a phone */
   const each = (w: string[], n: string[], s: string[]) => {

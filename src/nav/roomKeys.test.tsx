@@ -45,6 +45,21 @@ describe('an arrow key walks to the next room', () => {
     expect(press('a tab', 'ArrowLeft')).toEqual([false])
   })
 
+  /* a photo at full size and the phone's menu cover the page without being one of the site's dialogs */
+  it('nor from behind anything else that covers the page', () => {
+    const { rerender } = render(
+      <>
+        {room(false)}
+        <div role="dialog" aria-modal="true" aria-label="A photo">
+          <button>a photo</button>
+        </div>
+      </>,
+    )
+    expect(press('a photo')).toEqual([false])
+    rerender(room(false))
+    expect(press('a tab')).toEqual([true])
+  })
+
   /* ⚠️ the dialog went with the room, and what was filled in with it */
   it('and not while a dialog is open, and again once it is shut', () => {
     const { rerender } = render(room(true))

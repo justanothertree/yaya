@@ -1662,6 +1662,11 @@ describe('a review with no score in it', () => {
     rated('m-heat', 'acct-cy', 40)
     await act(() => circuitStore.refresh())
     expect(asked()).toBe('This also deletes 1 rating and 2 reviews with no score' + undone)
+    /* a title you kept to yourself is in no group for it to go from */
+    server.movies.set('m-heat', { ...theTitle(), group_id: null, created_by: ME })
+    await act(() => circuitStore.refresh())
+    expect(asked()).toMatch(/^This also deletes 1 rating.*\. It can't be undone here\.$/)
+    expect(asked()).not.toContain('group')
     server.ratings.clear()
     await act(() => circuitStore.refresh())
     expect(asked()).toBe('Nobody has rated this yet, so nothing else is lost.')

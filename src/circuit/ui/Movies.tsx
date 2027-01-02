@@ -48,7 +48,7 @@ function goesToo(m: Movie, signedIn: boolean, unseen: boolean): string {
     signedIn && reviews && `${some(reviews, 'review')} with no score`,
   ].filter(Boolean)
   return parts.length
-    ? `This also deletes ${parts.join(' and ')} from the group. ${NO_UNDO}`
+    ? `This also deletes ${parts.join(' and ')}${signedIn && !m.groupId ? '' : ' from the group'}. ${NO_UNDO}`
     : 'Nobody has rated this yet, so nothing else is lost.'
 }
 
