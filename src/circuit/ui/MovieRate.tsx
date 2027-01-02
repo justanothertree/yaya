@@ -222,31 +222,35 @@ function RateForm({
       tips: [...cameWith.tips, ...now.fields.tips],
       tags: [...cameWith.tags, ...now.fields.tags],
     })
+    /* as Save would write it: a note of one line break is no note */
+    const asWritten = (f: RateFields) => JSON.stringify({ ...f, note: f.note.trim() })
     setRefill(
-      !customTag.trim() && JSON.stringify(next) === JSON.stringify(now.fields)
-        ? REFILLED
-        : KEPT_YOURS,
+      !customTag.trim() && asWritten(next) === asWritten(now.fields) ? REFILLED : KEPT_YOURS,
     )
   }
-  /* ⚠️ AND WHAT HAD THE FOCUS CAN HAVE GONE WITH THE OLD ONE: Clear, the ＋ of a vibe, or Retry. It went to
-     the page behind, and the next Tab began again at ✕. So it goes to the one button always here.
-     Hidden is gone too, and a browser goes on naming what it has just hidden for a moment. */
-  const moreButton = useRef<HTMLButtonElement>(null)
-  const foot = useRef<HTMLDivElement>(null)
-  const landed = useRef({ again, canSave })
-  useEffect(() => {
-    const was = landed.current
-    if (was.again === again && was.canSave === canSave) return
-    landed.current = { again, canSave }
-    const at = document.activeElement
-    if (focusIsLoose(at, document.body, !!at?.closest('[hidden]')))
-      moreButton.current?.focus({ preventScroll: true })
-  }, [again, canSave])
   const shot = useSeenPicture(picture)
   const bigPicture = useBigPicture()
   const [photo, setPhoto] = useState(NO_PHOTO)
   /** the one it has, and not the control for another */
   const showsPhoto = !!picture && photo.at === 'none'
+
+  /* ⚠️ WHAT HAD THE FOCUS CAN GO: Clear, the ＋ of a vibe or Retry when the saved rating lands, "Keep it" when
+     it is pressed, "Remove" with the photo. It went to the page behind, and the next Tab began again at ✕.
+     So it goes to what is always here: "Add more", or the foot, which is next after a photo.
+     Hidden and greyed are gone too, and a browser goes on naming what has just become so for a moment. */
+  const moreButton = useRef<HTMLButtonElement>(null)
+  const foot = useRef<HTMLDivElement>(null)
+  const drawn = useRef({ again, canSave, at: photo.at, showsPhoto })
+  useEffect(() => {
+    const was = drawn.current
+    drawn.current = { again, canSave, at: photo.at, showsPhoto }
+    const filled = was.again !== again || was.canSave !== canSave
+    /* and nothing on opening: where the focus starts is the dialog's own to say */
+    if (!filled && was.at === photo.at && was.showsPhoto === showsPhoto) return
+    const at = document.activeElement
+    if (focusIsLoose(at, document.body, !!at?.closest('[hidden], :disabled')))
+      (filled ? moreButton : foot).current?.focus({ preventScroll: true })
+  }, [again, canSave, photo.at, showsPhoto])
   /** Save was pressed with a photo still on its way up */
   const [waiting, setWaiting] = useState(false)
 
@@ -391,7 +395,15 @@ function RateForm({
       }
       onClose={onClose}
       footer={
-        <div className="rate-foot" ref={foot} tabIndex={-1}>
+        <div
+          className="rate-foot"
+          ref={foot}
+          tabIndex={-1}
+          /* it can have the focus and has nothing to press, and a space went on to scroll the page behind */
+          onKeyDown={(e) => {
+            if (e.key === ' ' && e.target === e.currentTarget) e.preventDefault()
+          }}
+        >
           {/* why Save is off, said where Save is: the room's own notice is behind this sheet, and at the
               top of the part that scrolls it was out of sight of somebody writing a note */}
           <BoardLoad what="the ratings" late={late} onRetry={() => foot.current?.focus()} />

@@ -70,15 +70,20 @@ describe('the rating dialog, under a thumb', () => {
       expect(value(box, 'min-height'), box).toBe('44px')
   })
 
-  /* ⚠️ THE FILE INPUT IS CLIPPED TO A PIXEL AND STILL HAS A PLACE ON THE PAGE. With nothing around it
-     positioned, that place was hundreds of pixels under the sheet, in the dark backdrop, which could then
-     be scrolled: one more swipe at the end took the whole dialog off the top (review, 2 Jan 2027) */
+  /* ⚠️ WHAT IS CLIPPED TO A PIXEL STILL HAS A PLACE ON THE PAGE: the file inputs in there, and the words for
+     what is in the picture. With nothing around them positioned, that place was hundreds of pixels under
+     the sheet, in the dark backdrop, which could then be scrolled: one more swipe at the end took the
+     whole dialog off the top (review, 2 Jan 2027). So it is asked of the box that holds all of them. */
   it('keeps the photo control inside the part that scrolls', () => {
     const site = rulesOf(
       readFileSync(join('src', 'index.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, ''),
     )
-    const pick = site.filter((r) => r.selectors.includes('.pics-pick') && !r.when)
-    expect(pick.map((r) => r.body).join()).toMatch(/position:\s*relative/)
+    const box = site.filter((r) => r.selectors.includes('.pics-add') && !r.when)
+    expect(box.map((r) => r.body).join()).toMatch(/position:\s*relative/)
+    const control = readFileSync(join('src', 'pictures', 'AddPicture.tsx'), 'utf8')
+    const drawn = control.slice(control.lastIndexOf('\n  return ('))
+    expect(drawn).toMatch(/^\n {2}return \(\n {4}<div className="pics-add">/)
+    expect(drawn.match(/sr-only/g)).toHaveLength(control.match(/"sr-only"/g).length)
   })
 
   /* ⚠️ THE SITE HAS A RULE FOR EVERY FIELD UNDER A THUMB, AND IT WINS: 40px, with more weight than a

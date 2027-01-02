@@ -248,9 +248,10 @@ export function createCircuitStore(): CircuitStore {
    */
   const held = ({ op, out }: { op: Op; out: boolean }) =>
     out && (op.coll === 'movies' || op.coll === 'ratings')
-  /** how many refreshes have been asked for, and which of them is on screen */
+  /** how many refreshes have been sent, which of them is on screen, and who waits for which */
   let asked = 0
   let shown = 0
+  const waiting = new Map<number, () => void>()
   /** the refresh that is out, or has been for too long to wait for, and the one to run after it */
   let refreshing: Promise<void> | null = null
   let queued: Promise<void> | null = null
@@ -468,8 +469,8 @@ export function createCircuitStore(): CircuitStore {
      * The one in flight was asked before whatever the new caller just did, so dropping the call
      * dropped the very change it was made for: a circuit joined while the Circuit was refreshing
      * was not on the board (found 4 Dec 2026). Every caller in that window shares the one run
-     * after, so a burst still costs two fetches, and each caller's promise settles once the board
-     * includes the moment it asked.
+     * after, so a burst still costs two fetches, and each caller's promise settles once a board that
+     * includes the moment it asked has come, or the one it asked for has failed.
      *
      * ⚠️ THIS ORDERS refresh() AGAINST refresh() AND NOTHING ELSE. The room's first load, the
      * refresh behind a kept board and a friend's edit all fetch the board too, outside this queue —
@@ -488,16 +489,27 @@ export function createCircuitStore(): CircuitStore {
       const a = adapter
       const reload = a.reload!
       const mine = ++asked
+      const told = new Promise<void>((done) => waiting.set(mine, done))
       const answer = (async () => {
+        let whole = false
         try {
           const next = await reload()
-          /* nor over the answer to one asked for since, when it comes after it */
-          if (adapter !== a || mine < shown) return
-          shown = mine
-          adoptState(withRecent(next))
+          /* not over the answer to one asked for since, when it comes after it */
+          if (adapter === a && mine > shown) {
+            /* ⚠️ A READ THAT FAILED ANSWERS TOO, with the board from before and a mark on it. An earlier
+               one that loaded whole is still better than that */
+            whole = !next.loadFailed?.length
+            if (whole) shown = mine
+            adoptState(withRecent(next))
+          }
         } catch {
           /* the board on screen stays; the next change or reload brings the rest */
         }
+        for (const [n, done] of waiting)
+          if (n === mine || (whole && n < mine)) {
+            waiting.delete(n)
+            done()
+          }
       })()
       /* ⚠️ THE NEXT ONE DOES NOT WAIT FOR EVER, AND WHOEVER ASKED DOES. On a line that had stalled, whatever
          was asked for next waited behind one that was not coming, so Retry sent nothing. But to say
@@ -508,7 +520,7 @@ export function createCircuitStore(): CircuitStore {
         .finally(() => {
           refreshing = null
         })
-      return answer
+      return told
     },
     getState: () => state,
     subscribe(listener) {

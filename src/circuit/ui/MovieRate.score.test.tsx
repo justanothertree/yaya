@@ -274,6 +274,29 @@ describe('no score', () => {
     expect(now()).toEqual(AT(50, 5, 'okay'))
   })
 
+  /* ⚠️ A THUMB THAT LANDS ON THE SLIDER TO SCROLL THE SHEET. A browser moves the handle to it at once, and
+     only then knows it for a scroll: a 64 was an 88, a row nearly out of sight, and Save wrote it
+     (review, 2 Jan 2027) */
+  it('takes back what a press gave that turned out to be a scroll', () => {
+    for (const was of [64, 0, null]) {
+      open(was == null ? undefined : { score: was })
+      const before = now()
+      fireEvent.pointerDown(slider(), { clientX: 390 })
+      fireEvent.change(slider(), { target: { value: '88' } })
+      fireEvent.change(slider(), { target: { value: '89' } })
+      fireEvent.pointerCancel(slider())
+      fireEvent.pointerLeave(slider())
+      expect(now(), String(was)).toEqual(before)
+      /* one that gave nothing takes nothing back, and neither does a later one */
+      fireEvent.change(slider(), { target: { value: '30' } })
+      fireEvent.pointerCancel(slider())
+      fireEvent.pointerDown(slider())
+      fireEvent.pointerCancel(slider())
+      expect(now()).toEqual(AT(30, 3, 'bad'))
+      cleanup()
+    }
+  })
+
   it('and leaves a score that a press has just set', () => {
     open()
     fireEvent.pointerDown(slider())

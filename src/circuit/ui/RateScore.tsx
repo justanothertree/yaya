@@ -41,7 +41,14 @@ export function RateScore({
   const row = useRef<HTMLDivElement | null>(null)
   /** a press that began on the waiting handle, and has not left the slider since */
   const held = useRef(false)
-  const letGo = () => void (held.current = false)
+  /** a press is on the slider, and the score from before it, once it has changed that */
+  const pressed = useRef(false)
+  const before = useRef<{ score: number | null } | null>(null)
+  const letGo = () => {
+    held.current = false
+    pressed.current = false
+    before.current = null
+  }
   /* ⚠️ A NUMBER PUT IN UNDER THE CARET IS SELECTED, SO THE NEXT ONE TYPED REPLACES IT. The saved score can
      arrive while somebody who has just emptied the box is about to type: 72 went on the end of an 80,
      and that is 100. One they have typed themselves is left as it is. */
@@ -113,14 +120,27 @@ export function RateScore({
         value={score ?? MIDDLE}
         aria-label="Score out of 100"
         aria-valuetext={sayScore(score)}
-        onChange={(e) => onScore(Number(e.target.value))}
+        onChange={(e) => {
+          if (pressed.current) before.current ??= { score }
+          onScore(Number(e.target.value))
+        }}
         /* a press on the waiting handle moves nothing, so the browser reports no change. The pointer
            and not a click: Chrome sends no click for a finger on a slider.
            ⚠️ A WHOLE PRESS, AND ON THE HANDLE. Any pointer let go over the slider was taken for one: a
            right-click, words selected and let go here, a tap on a number slid off to cancel it. Each
            gave a 50 nobody chose, and Save wrote it. */
-        onPointerDown={(e) => void (held.current = onHandle(e))}
-        onPointerCancel={letGo}
+        onPointerDown={(e) => {
+          letGo()
+          pressed.current = true
+          held.current = onHandle(e)
+        }}
+        /* ⚠️ "CANCEL" IS THE BROWSER TAKING THE PRESS FOR A SCROLL. It moves the handle to where a thumb
+           lands before it knows, so scrolling the sheet from on top of the slider gave a score nobody
+           chose, out of sight by then, and Save wrote it. */
+        onPointerCancel={() => {
+          if (before.current) onScore(before.current.score)
+          letGo()
+        }}
         onPointerLeave={letGo}
         onPointerUp={(e) => {
           if (held.current && score == null) onScore(Number(e.currentTarget.value))

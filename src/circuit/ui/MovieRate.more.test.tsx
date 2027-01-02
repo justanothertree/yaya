@@ -600,6 +600,16 @@ describe('a board that is on its way', () => {
     ])
   })
 
+  /* a line break on its own is no note: Save writes none */
+  it('and does not say so of a note with nothing in it', () => {
+    state = kept([title({ score: 50 })])
+    const ui = open({ score: 50 })
+    unfold()
+    fireEvent.change(screen.getByRole('textbox', { name: 'Hot take' }), { target: { value: '\n' } })
+    land(ui, { score: 80 })
+    expect(says()).toBe('Filled in again from what is saved.')
+  })
+
   it('a tag half typed is still there, and is said to be', async () => {
     state = kept([title({ score: 50 })])
     const ui = open({ score: 50 })
@@ -724,6 +734,12 @@ describe('a board that is on its way', () => {
     const foot = document.activeElement!
     /* a browser gives the focus to no div that does not ask for it, and the one in these tests does */
     expect([foot.className, foot.getAttribute('tabindex')]).toEqual(['rate-foot', '-1'])
+    /* and a space there is not passed on to the page, while one on a button in it is a press */
+    expect(fireEvent.keyDown(foot, { key: ' ' })).toBe(false)
+    expect(fireEvent.keyDown(foot, { key: 'Tab' })).toBe(true)
+    expect(fireEvent.keyDown(screen.getByRole('button', { name: 'Cancel' }), { key: ' ' })).toBe(
+      true,
+    )
     await wait(19_000)
     expect((screen.getByRole('button', { name: 'Retrying…' }) as HTMLButtonElement).disabled).toBe(
       true,
@@ -926,6 +942,31 @@ describe('a photo', () => {
     await answer({ id: 'pic-9' })
     await save()
     expect(write.picture.mock.calls).toEqual([['dune', 'pic-9']])
+  })
+
+  /* "Keep it" is greyed and "Remove" goes, and the focus went with each to the page behind */
+  it('the focus stays beside Save when what it was on goes', async () => {
+    const foot = () => document.querySelector('.rate-foot')
+    open({ score: 50 })
+    await choose()
+    screen.getByRole('button', { name: 'Keep it' }).focus()
+    expect(document.activeElement).not.toBe(foot())
+    fireEvent.click(screen.getByRole('button', { name: 'Keep it' }))
+    await settle()
+    expect(document.activeElement).toBe(foot())
+    await answer({ id: 'pic-9' })
+    expect(document.activeElement).toBe(foot())
+    screen.getByRole('button', { name: 'Remove' }).focus()
+    fireEvent.click(screen.getByRole('button', { name: 'Remove' }))
+    expect(document.activeElement).toBe(foot())
+    /* and it is not taken from somebody who has gone on to something else */
+    await choose()
+    screen.getByRole('button', { name: 'Keep it' }).focus()
+    fireEvent.click(screen.getByRole('button', { name: 'Keep it' }))
+    const note = screen.getByRole('textbox', { name: 'Hot take' })
+    note.focus()
+    await answer({ id: 'pic-10' })
+    expect(document.activeElement).toBe(note)
   })
 
   it('landing takes nothing from what was typed while it went up', async () => {
