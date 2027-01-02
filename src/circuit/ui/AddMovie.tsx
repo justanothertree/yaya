@@ -1,11 +1,12 @@
 // Add a new review to the board (ratings get added afterward via the rating sheet).
 // A review is any rated thing — a movie, a meal, a beer, a restaurant — tagged by kind.
-import { useState } from 'react'
-import { circuitStore } from '../store'
+import { useId, useState } from 'react'
+import { circuitStore, useCircuit } from '../store'
 import type { CircuitGroup, Movie } from '../types'
 import { REVIEW_KINDS, kindOf } from '../reviewKinds'
 import { defaultMovieGroup } from './movieMeta'
 import { Modal } from './Modal'
+import { peekPersistedUserId } from '../../finance/auth'
 import { todayISO } from '../dates'
 
 // A new movie must join a group everyone in the crew can see, or it's invisible to
@@ -26,9 +27,10 @@ export function AddMovie({
   viewGroup?: string
   groups?: CircuitGroup[]
 }) {
-  const [kind, setKind] = useState('movie')
-  // true once the visitor chooses to name their own category
-  const [custom, setCustom] = useState(false)
+  const [picked, setPicked] = useState('movie')
+  /** the category they are typing, once they choose to name their own */
+  const [own, setOwn] = useState<string | null>(null)
+  const ownHint = useId()
   const [title, setTitle] = useState('')
   /**
    * did-it-tonight is the overwhelming case — default today, still editable.
@@ -42,8 +44,13 @@ export function AddMovie({
    */
   const [date, setDate] = useState(() => todayISO())
   const [rt, setRt] = useState('')
-  const k = kindOf(kind)
-  const isMovie = kind === 'movie'
+  /* one typed here can be one there is ("tv"), and then it is that one: see kindOf. Nothing typed is
+     not a category, and kindOf would call it a film */
+  const k = kindOf(own === null ? picked : own.trim() || 'other')
+  const state = useCircuit()
+  /* ⚠️ only once the server has said which circuits you are in: see CircuitState.groupsLoaded */
+  const inNoCircuit =
+    !!peekPersistedUserId() && !!state.groupsLoaded && (state.groups ?? []).length === 0
   /**
    * Which circuit a new review joins used to be entirely invisible — silently whichever one
    * already had the most reviews, with no indication on screen, which is exactly what read as
@@ -62,9 +69,9 @@ export function AddMovie({
     const movie: Movie = {
       id,
       title: t,
-      kind,
+      kind: k.id,
       date: date || undefined,
-      rt: isMovie ? rt.trim() || undefined : undefined,
+      rt: k.watched ? rt.trim() || undefined : undefined,
       ratings: {},
       groupId: group,
     }
@@ -124,66 +131,79 @@ export function AddMovie({
           </span>
         </label>
       )}
+      {inNoCircuit && (
+        <p style={{ margin: 0, fontSize: '0.85rem' }}>
+          <strong>Where it goes: Just me.</strong>{' '}
+          <span className="muted">You’re not in a circuit, so it isn’t shared with one.</span>
+        </p>
+      )}
       <span style={label}>What is it?</span>
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.4rem', marginTop: 4 }}>
         {REVIEW_KINDS.map((rk) => (
           <button
             key={rk.id}
             type="button"
-            className={'cz-chip' + (kind === rk.id ? ' cz-on' : '')}
-            aria-pressed={kind === rk.id}
+            className={'cz-chip' + (k.id === rk.id ? ' cz-on' : '')}
+            aria-pressed={k.id === rk.id}
             style={
-              kind === rk.id
+              k.id === rk.id
                 ? { background: 'var(--accent, #7c6af7)', color: 'var(--btn-text)' }
                 : undefined
             }
-            onClick={() => setKind(rk.id)}
+            onClick={() => {
+              setPicked(rk.id)
+              setOwn(null)
+            }}
           >
             {rk.emoji} {rk.label}
           </button>
         ))}
-        {/* Categories are open-ended — six built-ins can't cover "soda", "hot sauce", "hike".
+        {/* Categories are open-ended — the built-ins can't cover "soda", "hot sauce", "hike".
             Typing one here makes it a real category the moment it's used. */}
-        {custom ? (
+        {own !== null ? (
           <input
             autoFocus
-            value={kind}
-            onChange={(e) => setKind(e.target.value)}
+            value={own}
+            onChange={(e) => setOwn(e.target.value)}
             placeholder="Your category"
             maxLength={20}
-            aria-label="Custom category"
+            aria-label="Your own category"
+            aria-describedby={ownHint}
             style={{ width: 150, padding: '0.3rem 0.55rem', fontSize: '0.85rem' }}
           />
         ) : (
           <button
             type="button"
             className="cz-chip"
-            onClick={() => {
-              setCustom(true)
-              setKind('')
-            }}
-            title="Name your own category"
+            onClick={() => setOwn('')}
+            aria-describedby={ownHint}
           >
             ＋ Custom
           </button>
         )}
       </div>
+      {/* in words, because it was in a `title`, and a phone has no tooltip to show one in */}
+      <p id={ownHint} className="muted" style={{ margin: '0.35rem 0 0', fontSize: '0.78rem' }}>
+        {own === null
+          ? 'Not here? Press ＋ Custom and name your own.'
+          : 'Type a category. Left empty, it goes under Other.'}
+      </p>
       <label style={label}>
-        {isMovie ? 'Title' : `${k.label} name`}
+        {k.watched ? 'Title' : k.id === 'other' ? 'Name' : `${k.label} name`}
         <input
           autoFocus
           value={title}
           onChange={(e) => setTitle(e.target.value)}
           onKeyDown={(e) => e.key === 'Enter' && save()}
-          placeholder={isMovie ? 'Movie title' : `e.g. ${exampleFor(kind)}`}
+          placeholder={placeholderFor(k.id)}
           style={field}
         />
       </label>
       <label style={label}>
-        {isMovie ? 'Date watched' : 'Date'} <span className="muted">(optional)</span>
+        {k.watched ? 'Date watched' : 'Date'} <span className="muted">(optional)</span>
         <input type="date" value={date} onChange={(e) => setDate(e.target.value)} style={field} />
       </label>
-      {isMovie && (
+      {k.watched && (
         <label style={label}>
           Rotten Tomatoes % <span className="muted">(optional)</span>
           <input
@@ -198,16 +218,20 @@ export function AddMovie({
   )
 }
 
-function exampleFor(kind: string): string {
+function placeholderFor(kind: string): string {
   switch (kind) {
+    case 'movie':
+      return 'Movie title'
+    case 'tv':
+      return 'Show title'
     case 'food':
-      return 'Margherita pizza'
+      return 'e.g. Margherita pizza'
     case 'beer':
-      return 'Hazy IPA'
+      return 'e.g. Hazy IPA'
     case 'restaurant':
-      return "Tony's Diner"
+      return "e.g. Tony's Diner"
     case 'game':
-      return 'Elden Ring'
+      return 'e.g. Elden Ring'
     default:
       return 'What you rated'
   }

@@ -1,6 +1,6 @@
 // Reviews board — per-person scores + group average, sortable. Any category of thing: films
-// were first, but a soda or a restaurant works the same way. RT% is the one movie-only column,
-// so it hides itself whenever you aren't looking at films.
+// were first, but a soda or a restaurant works the same way. RT% is only for what is watched, so
+// that column hides itself whenever you aren't looking at films or shows.
 // (Detail modal / reviews / stats / watchlist from the standalone come later.)
 import { useMemo, useState } from 'react'
 import { circuitStore, useCircuit } from '../store'
@@ -64,7 +64,7 @@ export function Movies({
   const kindCounts = useMemo(() => {
     const m = new Map<string, number>()
     inGroup.forEach((r) => {
-      const k = r.kind ?? 'movie'
+      const k = kindOf(r.kind).id
       m.set(k, (m.get(k) ?? 0) + 1)
     })
     return m
@@ -88,11 +88,11 @@ export function Movies({
     : kindCounts.size === 1
       ? kindOf([...kindCounts.keys()][0]).label
       : 'Title'
-  // RT% is a film-only score. Show the column when films are actually in view — either the
-  // filter is on movies, or there's no filter and movies are present.
-  const showRt = kindFilter === 'movie' || (kindFilter === '' && kindCounts.has('movie'))
+  // RT% is a score for what is watched. Show the column when a film or a show is actually in view:
+  // the filter is on one, or there's no filter and one is present.
+  const showRt = (kindFilter ? [kindFilter] : [...kindCounts.keys()]).some((k) => kindOf(k).watched)
   const movies = useMemo(
-    () => (kindFilter ? inGroup.filter((r) => (r.kind ?? 'movie') === kindFilter) : inGroup),
+    () => (kindFilter ? inGroup.filter((r) => kindOf(r.kind).id === kindFilter) : inGroup),
     [inGroup, kindFilter],
   )
 
@@ -342,7 +342,7 @@ export function Movies({
             [
               ['avg', 'Avg'],
               ['alpha', 'A–Z'],
-              // RT% is meaningless for a soda; only offer it when films are in view
+              // RT% is meaningless for a soda; only offer it when something watched is in view
               ...((showRt ? [['rt', 'RT%']] : []) as [SortKey, string][]),
               ['date', 'Date'],
             ] as [SortKey, string][]

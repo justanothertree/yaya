@@ -99,6 +99,28 @@ describe('what a typed option is filed as', () => {
     expect(kept()).toEqual([['Dune', 'movie']])
   })
 
+  /* a show has a Rotten Tomatoes score as a film does, and "TV" was filed by hand before there was
+     a category for it */
+  it('is a TV show in a pool of them, with the box for its score, however "tv" was typed', () => {
+    holding([thing('Andor', 'TV'), thing('Severance', 'tv'), thing('Shogun', 'Tv')])
+    render(<Watchlist />)
+    expect(screen.getByRole('button', { name: 'RT%' })).toBeTruthy()
+    type('Silo')
+    expect(chosen()).toEqual(['📺 TV show'])
+    expect(screen.getByRole('spinbutton', { name: /Rotten Tomatoes/ })).toBeTruthy()
+    fireEvent.keyDown(box(), { key: 'Enter' })
+    expect(kept()).toEqual([['Silo', 'tv']])
+  })
+
+  it('counts and filters those as one category', () => {
+    holding([thing('Andor', 'TV'), thing('Severance', 'tv'), thing('Popcorn', 'food')])
+    render(<Watchlist />)
+    fireEvent.click(screen.getByRole('button', { name: '📺 2' }))
+    expect(screen.getByText('2 options')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Up for Andor' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Up for Popcorn' })).toBeNull()
+  })
+
   it('does not take a category pressed in the last pool into the next one', () => {
     holding([], [LUNCH, FILMS])
     render(<Watchlist />)

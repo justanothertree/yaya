@@ -36,7 +36,7 @@
 // row shows one button for you plus whoever else has actually said yes.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { circuitStore, useCircuit } from '../store'
-import { kindEmoji, kindsPresent } from '../reviewKinds'
+import { kindEmoji, kindOf, kindsPresent } from '../reviewKinds'
 import { buildLibrary, filterLibrary, libraryKinds, type LibraryEntry } from '../poolLibrary'
 import {
   buildReel,
@@ -242,7 +242,7 @@ export function Watchlist() {
   // ── the options ───────────────────────────────────────────────────────────────────────────
   const kindCounts = useMemo(() => {
     const m = new Map<string, number>()
-    for (const w of inPool) m.set(w.kind ?? 'movie', (m.get(w.kind ?? 'movie') ?? 0) + 1)
+    for (const w of inPool) m.set(kindOf(w.kind).id, (m.get(kindOf(w.kind).id) ?? 0) + 1)
     return m
   }, [inPool])
   const multiKind = kindCounts.size > 1
@@ -275,14 +275,14 @@ export function Watchlist() {
   const kind = pickedKind || filter || dominantKind
 
   const watchlist = useMemo(
-    () => (filter ? inPool.filter((w) => (w.kind ?? 'movie') === filter) : inPool),
+    () => (filter ? inPool.filter((w) => kindOf(w.kind).id === filter) : inPool),
     [inPool, filter],
   )
   /* an empty pool is not a film pool: there is nothing in it to sort by RT% */
-  const moviesOnly = !multiKind && kindCounts.has('movie')
-  /* RT% has a button only in a pool of films, so anywhere else it is Top — or nothing looks pressed
-     and the list is in an order nobody can see the reason for */
-  const order: SortW = sort === 'rt' && !moviesOnly ? 'votes' : sort
+  const watchedOnly = kindCounts.size > 0 && [...kindCounts.keys()].every((k) => kindOf(k).watched)
+  /* RT% has a button only in a pool of films and shows, so anywhere else it is Top — or nothing looks
+     pressed and the list is in an order nobody can see the reason for */
+  const order: SortW = sort === 'rt' && !watchedOnly ? 'votes' : sort
 
   const sorted = useMemo(() => {
     const list = [...watchlist]
@@ -346,7 +346,7 @@ export function Watchlist() {
    */
   function addTyped() {
     if (exact) addFromLibrary(exact)
-    else add(typed, kind, kind === 'movie' && newRt.trim() ? newRt.trim() + '%' : undefined)
+    else add(typed, kind, kindOf(kind).watched && newRt.trim() ? newRt.trim() + '%' : undefined)
   }
 
   /**
@@ -377,7 +377,7 @@ export function Watchlist() {
     void circuitStore.saveMovie({
       id: 'm' + (crypto.randomUUID?.() ?? String(Date.now())),
       title: w.title,
-      kind: w.kind ?? 'movie',
+      kind: kindOf(w.kind).id,
       /* ⚠️ the LOCAL date, never `toISOString().slice(0, 10)` — see the warning at the top of
          dates.ts. That is UTC, and reads as tomorrow all evening for anybody behind it: measured
          in America/New_York, 19:30 agreed and 20:30 said the 16th on the 15th. Worse here than in
@@ -579,7 +579,7 @@ export function Watchlist() {
         <span style={{ marginLeft: 'auto', display: 'flex', gap: '0.35rem' }}>
           {sortBtn('votes', 'Top')}
           {sortBtn('alpha', 'A–Z')}
-          {moviesOnly && sortBtn('rt', 'RT%')}
+          {watchedOnly && sortBtn('rt', 'RT%')}
         </span>
       </div>
       {pool && <p className="muted cz-pool-aud">{audienceLine}</p>}
@@ -606,7 +606,7 @@ export function Watchlist() {
                 placeholder="Type something, or pick one below"
                 aria-label="Add an option to the pool"
               />
-              {kind === 'movie' && typed && !exact && (
+              {kindOf(kind).watched && typed && !exact && (
                 <input
                   className="cz-add-rt"
                   value={newRt}

@@ -130,7 +130,8 @@ export function MovieDetail({
         >
           {movie.date && (
             <span className="muted" style={{ fontSize: '0.78rem' }}>
-              Watched {movie.date.slice(0, 7)}
+              {kindOf(movie.kind).watched ? 'Watched ' : ''}
+              {movie.date.slice(0, 7)}
             </span>
           )}
           {movie.rt && (
@@ -165,7 +166,7 @@ export function MovieDetail({
             >
               <span aria-hidden>{kindOf(movie.kind).emoji}</span>
               <select
-                value={movie.kind ?? 'movie'}
+                value={kindOf(movie.kind).id}
                 onChange={(e) => retag(e.target.value)}
                 style={{ fontSize: '0.78rem' }}
               >
