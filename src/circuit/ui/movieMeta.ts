@@ -1,9 +1,11 @@
 // Movie rating vocabulary (mirrors the standalone app) + shared helpers.
 import { useMemo } from 'react'
-import { peopleInGroup } from '../groupFilter'
 import { circuitStore, useCircuit } from '../store'
 import { peekPersistedUserId } from '../../finance/auth'
-import type { Movie, Person } from '../types'
+import type { Movie } from '../types'
+import { asSeen } from './asSeen'
+import { isForYou, type You } from './raters'
+import { scoreHsl } from './scoreWords'
 
 /**
  * Every review with everybody's scores folded back onto it.
@@ -23,14 +25,21 @@ import type { Movie, Person } from '../types'
  *
  * ⚠️ The film's own map is the BASE and rows are laid over it, for that same reason: start
  * from `{}` and the public board empties.
+ *
+ * ⚠️ AND SIGNED IN, ONLY THE ONES FOR YOU (`isForYou`), here because every screen that lists titles or
+ * counts them goes through here. The pool's list of everything did not, and named to an admin what other
+ * people keep to themselves. It asks here which titles now, and takes no score from here.
+ *
+ * ⚠️ WITH OTHER PEOPLE'S SCORES LEFT OUT OF A TITLE YOU HAVE NOT RATED (`asSeen`), for the same reason: a
+ * screen that has never heard of the rule keeps it. So these are to draw and to count, and never to save
+ * from. A save starts from the store's own row, as the change of category in MovieDetail does.
  */
 export function useMoviesWithRatings(): Movie[] {
   const state = useCircuit()
+  const me = peekPersistedUserId()
   return useMemo(() => {
-    const rows = state.ratings ?? []
-    if (rows.length === 0) return state.movies
     const byMovie = new Map<string, Movie['ratings']>()
-    for (const r of rows) {
+    for (const r of state.ratings ?? []) {
       const into = byMovie.get(r.movieId) ?? {}
       /* ⚠️ EVERY FIELD, because this is a projection and a field left out of it simply is not
          there — the same shape as a save that omits a column, with no error either. `picture`
@@ -38,64 +47,12 @@ export function useMoviesWithRatings(): Movie[] {
       into[r.userId] = { score: r.score, icons: r.icons, review: r.review, picture: r.picture }
       byMovie.set(r.movieId, into)
     }
-    return state.movies.map((m) => {
+    const merged = state.movies.map((m) => {
       const mine = byMovie.get(m.id)
       return mine ? { ...m, ratings: { ...m.ratings, ...mine } } : m
     })
-  }, [state.movies, state.ratings])
-}
-
-/**
- * Who can rate and vote here.
- *
- * ⚠️ DERIVED FROM CIRCUIT MEMBERSHIP, never written out. This was `MV_PIDS`, five person
- * ids typed in when the crew was five people — and it decided who got a rating slot, who got a
- * vote chip in the pool, and who appeared in the stats, across six files. Everyone else was
- * invisible to the whole ratings surface, and invisible in a way that could not heal: with no
- * slot to rate in you never get a rating, and several places only showed people who already had
- * one. Measured on the live board, four of nine people were locked out, including both of the
- * members who had actually signed up and joined — and one circuit of two people had exactly one
- * participant.
- *
- * Membership was already modelled, already enforced by RLS on every verb, and already synced by
- * realtime. Only this list disagreed with it.
- *
- * An empty group means "all circuits", which is what the toolbar's picker means by it too.
- */
-export function ratersIn(people: Person[], group?: string | null): Person[] {
-  /**
-   * ⚠️ THE ID IS THE ACCOUNT NOW, not circuit_people.id, because that is what a rating is keyed
-   * by since ratings became rows. Everything downstream does `movie.ratings[rater.id]`, so
-   * swapping the id here is the whole of the change — five screens carried on unedited.
-   *
-   * ⚠️ `?? p.id` is not defensive padding, it is the signed-out demo. Nobody in the public seed
-   * has an account, so filtering to people who do would empty the board of columns for every
-   * visitor. Falling back keeps the sandbox internally consistent — it writes and reads its own
-   * ratings under the same key — while a real member gets a real account id.
-   */
-  /**
-   * ⚠️ ONE ENTRY PER ACCOUNT, because two person rows can point at the same one.
-   *
-   * Swapping in the account id makes that collision visible: tIN had both a "Tin" row carrying 46
-   * logs and a later "Ramtin" row carrying none, both with his owner_user_id — so the board drew
-   * two columns with the SAME id. Duplicate React keys, `hidden` applying to both at once, and a
-   * column that would not hide and multiplied when toggled.
-   *
-   * The account is the identity for a rating, so two rows sharing one is one rater however the
-   * people table got that way. Deduped here rather than trusted not to happen, because a merged
-   * account, a re-invite or a second device can all produce it again.
-   *
-   * The row carrying history wins: keeping the one with a real id over a generated one would be
-   * arbitrary, but "the one people have actually logged against" is the row the rest of the app
-   * already treats as that person.
-   */
-  const seen = new Map<string, Person>()
-  for (const p of peopleInGroup(people, group ?? '')) {
-    const keyed = p.ownerUserId ? { ...p, id: p.ownerUserId } : p
-    const had = seen.get(keyed.id)
-    if (!had) seen.set(keyed.id, keyed)
-  }
-  return [...seen.values()]
+    return me ? merged.filter((m) => isForYou(m, me)).map((m) => asSeen(m, me)) : merged
+  }, [state.movies, state.ratings, me])
 }
 
 /**
@@ -112,21 +69,34 @@ export function canRateAs(raterId: string): boolean {
 }
 
 /**
- * Which circuit a new review joins, when nobody said.
+ * You, for the lists in raters.ts: null signed out, where there is nobody to be.
  *
- * ⚠️ Lives here rather than in AddMovie.tsx because two screens now create reviews — the Add
- * dialog and "Rate it" on a pool's result — and a component file that also exports helpers
- * breaks fast refresh (see the same note atop visibilityLabels.ts).
+ * ⚠️ THE ACCOUNT IS PEEKED FRESH ON EVERY RENDER, as canRateAs peeks it, so the column you are given
+ * and the button in it are about the same person. `myName` is App's (useMe); without one you are
+ * "You", which is what you are called until it has loaded and if it never does.
+ */
+export function useYou(myName?: string | null): You | null {
+  const id = peekPersistedUserId()
+  return useMemo(() => (id ? { id, name: myName || 'You' } : null), [id, myName])
+}
+
+/**
+ * The circuit the Add dialog starts on when you are not looking at one: the one of yours with the most
+ * titles. It is where a title would go and not where one is put: the dialog says it, and you can change
+ * it. A pool's winner does not come here, since that asks which board.
  *
- * ⚠️ Reviews are still circuit-scoped while pools are not, so a pool shared with friends who
- * share no circuit files its review under YOUR usual circuit. That is the honest behaviour of
- * the current model rather than a decision made here; it goes away when the review board moves
- * to friends too.
+ * It is here and not in AddMovie.tsx because a component file that also exports helpers breaks fast
+ * refresh (see the same note atop visibilityLabels.ts).
  */
 export function defaultMovieGroup(): string | undefined {
   const st = circuitStore.getState()
+  /* ⚠️ ONLY A CIRCUIT YOU ARE IN. Titles you rated stay yours to see after you leave, so for somebody
+     who left the most titles could be in that circuit, and the server refuses a new one there: with
+     no circuit left they could add nothing at all. */
+  const yours = new Set(st.groups?.map((g) => g.id))
   const counts = new Map<string, number>()
-  for (const m of st.movies) if (m.groupId) counts.set(m.groupId, (counts.get(m.groupId) ?? 0) + 1)
+  for (const m of st.movies)
+    if (m.groupId && yours.has(m.groupId)) counts.set(m.groupId, (counts.get(m.groupId) ?? 0) + 1)
   let best: string | undefined
   let bestN = 0
   for (const [g, n] of counts)
@@ -135,6 +105,23 @@ export function defaultMovieGroup(): string | undefined {
       best = g
     }
   return best ?? st.groups?.[0]?.id ?? undefined
+}
+
+/**
+ * Where a title just added went, or null when the page says it already: it is in the circuit being shown,
+ * or you are in one circuit and looking at everything.
+ *
+ * ⚠️ IT WAS SAVED, AND NOTHING ON THE PAGE CHANGED. The reviews can be showing one circuit, and a title
+ * put anywhere else is not on them. One that looks lost is added again. Showing them all it is there, and
+ * which of your circuits can see it is not.
+ */
+export function wentTo(m: Movie, viewGroup: string): string | null {
+  const groups = circuitStore.getState().groups ?? []
+  /* the choice can name a circuit you have left, and then it is not followed: see Ratings.tsx */
+  const one = groups.some((g) => g.id === viewGroup)
+  if (one ? m.groupId === viewGroup : groups.length < 2) return null
+  const into = groups.find((g) => g.id === m.groupId)
+  return into ? `“${m.title}” is in ${into.name}` : `“${m.title}” was added for just you`
 }
 
 export const MV_ICONS = [
@@ -194,5 +181,6 @@ export const TAG_PRESETS = [
 
 export function scoreColor(v: number | null | undefined): string {
   if (v == null) return 'var(--b1, rgba(127,127,127,0.2))'
-  return `hsl(${Math.round(v * 1.2)} 60% 42%)` // 0=red → 100=green
+  const { h, s, l } = scoreHsl(v)
+  return `hsl(${h} ${s}% ${l}%)`
 }

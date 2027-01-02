@@ -9,8 +9,13 @@ import { read } from '../lib/read'
 export type Me = { name: string | null; email: string | null; username: string | null }
 
 /** what was read; `name` is worked out from it on the way out, see below */
-type Known = { full: string | null; email: string | null; username: string | null }
-const NOBODY: Known = { full: null, email: null, username: null }
+type Known = {
+  first: string | null
+  full: string | null
+  email: string | null
+  username: string | null
+}
+const NOBODY: Known = { first: null, full: null, email: null, username: null }
 
 /**
  * Who the cog menu greets, and the handle every link to your own page is built from.
@@ -31,7 +36,12 @@ export function useMe(authed: boolean) {
   const readFor = useRef<string | null | undefined>(undefined)
   useEffect(() => {
     if (previewMember) {
-      setKnown({ full: PREVIEW_ME.name, email: PREVIEW_ME.email, username: PREVIEW_ME.username })
+      setKnown({
+        first: PREVIEW_ME.name,
+        full: PREVIEW_ME.name,
+        email: PREVIEW_ME.email,
+        username: PREVIEW_ME.username,
+      })
       return
     }
     if (!hasFinanceSupabaseEnv() || !authed) {
@@ -60,7 +70,12 @@ export function useMe(authed: boolean) {
       // no profile row (not a member yet) — the email still greets them
       if (!row) return
       const full = [row.first_name, row.last_name].filter(Boolean).join(' ')
-      setKnown((k) => ({ ...k, full: full || null, username: row.username ?? null }))
+      setKnown((k) => ({
+        ...k,
+        first: row.first_name || null,
+        full: full || null,
+        username: row.username ?? null,
+      }))
     })()
     return () => {
       live = false
@@ -141,5 +156,9 @@ export function useMe(authed: boolean) {
     }),
     [known],
   )
-  return { me, failed, retry, renamed }
+  /* what other people see you called: the order the server's display_name() resolves in, as far as
+     get_my_profile returns it (loadMyName in circuit/chatReads.ts). Never your last name, which the
+     greeting has. Null until it is known. */
+  const called = known.first || known.username || null
+  return { me, called, failed, retry, renamed }
 }

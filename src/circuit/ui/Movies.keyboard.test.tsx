@@ -92,13 +92,13 @@ describe('the Reviews board with a keyboard', () => {
     render(<Movies />)
     /* the name says the score, because the label stands in for the number drawn in the button */
     realButton('Rate Heat as Bo, 88 now')
-    fireEvent.click(realButton('Rate Alien as Bo'))
+    fireEvent.click(realButton('Rate it: Alien'))
     expect(screen.getByRole('dialog', { name: 'Bo · Alien' })).toBeTruthy()
   })
 
   it('a press anywhere in your own score cell still opens the sheet', () => {
     render(<Movies />)
-    const cell = screen.getByRole('button', { name: 'Rate Alien as Bo' }).closest('td')!
+    const cell = screen.getByRole('button', { name: 'Rate it: Alien' }).closest('td')!
     fireEvent.click(cell)
     expect(screen.getByRole('dialog', { name: 'Bo · Alien' })).toBeTruthy()
   })

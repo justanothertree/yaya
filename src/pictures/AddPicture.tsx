@@ -3,6 +3,13 @@ import { keepPicture, prepare, type Squeezed } from './cloud'
 import { FLOOR_QUALITY, MAX_QUALITY, sayBytes, savedBy } from './shrink'
 
 /**
+ * Where a picture chosen in here has got to, for a caller that can fold this control out of sight.
+ * `failed` stays until the next try. The line in here says why and goes after six seconds, which is
+ * no use to somebody who had folded it away.
+ */
+export type PictureProgress = { at: 'none' | 'chosen' | 'sending'; failed: boolean }
+
+/**
  * Add a picture: choose one, decide how hard to squeeze it, keep it. Anywhere.
  *
  * ⚠️ IT IS A CONTROL, NOT A ROOM, and that is the whole reason this file exists. Pictures shipped
@@ -23,10 +30,12 @@ import { FLOOR_QUALITY, MAX_QUALITY, sayBytes, savedBy } from './shrink'
 export function AddPicture({
   onKept,
   label = '+ Choose a picture',
+  onProgress,
 }: {
   /** handed the id of the picture now on the account — attach it to whatever asked for it */
   onKept: (kept: { id: string }) => void | Promise<void>
   label?: string
+  onProgress?: (p: PictureProgress) => void
 }) {
   const [file, setFile] = useState<File | null>(null)
   /**
@@ -39,6 +48,7 @@ export function AddPicture({
   const [busy, setBusy] = useState(false)
   const [working, setWorking] = useState(false)
   const [say, setSay] = useState<string | null>(null)
+  const [failed, setFailed] = useState(false)
   const [coarse] = useState(
     () =>
       typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)').matches === true,
@@ -46,8 +56,14 @@ export function AddPicture({
 
   const moan = (why: string) => {
     setSay(why)
+    setFailed(true)
     window.setTimeout(() => setSay(null), 6000)
   }
+
+  const at = busy ? 'sending' : file ? 'chosen' : 'none'
+  const tell = useRef(onProgress)
+  tell.current = onProgress
+  useEffect(() => tell.current?.({ at, failed }), [at, failed])
 
   /**
    * ⚠️ THE PREVIEW IS A BLOB URL AND IT IS REVOKED. Every re-encode makes a new one, and a slider
@@ -82,6 +98,7 @@ export function AddPicture({
           show(null)
           return moan(out.why)
         }
+        setFailed(false)
         setReady(out)
         show(out.full.blob)
       })()
@@ -93,6 +110,7 @@ export function AddPicture({
   }, [file, quality])
 
   const clear = () => {
+    setFailed(false)
     setFile(null)
     setReady(null)
     setAlt('')
@@ -108,6 +126,7 @@ export function AddPicture({
    */
   const keep = async () => {
     if (!ready || busy) return
+    setFailed(false)
     setBusy(true)
     let out: { id: string } | { why: string }
     try {
@@ -127,6 +146,7 @@ export function AddPicture({
      explanation. Both doors below share this, so the camera inherits it rather than forgetting it. */
   const took = (e: ChangeEvent<HTMLInputElement>) => {
     const f = e.target.files?.[0] ?? null
+    setFailed(false)
     setFile(f)
     setReady(null)
     show(null)

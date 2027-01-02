@@ -1,21 +1,25 @@
 // Reviews board — per-person scores + group average, sortable. Any category of thing: films
-// were first, but a soda or a restaurant works the same way. RT% is the one movie-only column,
-// so it hides itself whenever you aren't looking at films.
+// were first, but a soda or a restaurant works the same way. RT% is only for what is watched, so
+// that column hides itself whenever you aren't looking at films or shows.
 // (Detail modal / reviews / stats / watchlist from the standalone come later.)
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { circuitStore, useCircuit } from '../store'
 import { moviesInGroup } from '../groupFilter'
-import type { CircuitGroup, Movie, Person } from '../types'
+import type { Movie, Person } from '../types'
 import { MovieRate } from './MovieRate'
 import { AddMovie } from './AddMovie'
 import { MoviePersonProfile } from './MoviePersonProfile'
 import { MovieDetail } from './MovieDetail'
 import { Modal } from './Modal'
 import { MovieStats } from './MovieStats'
-import { canRateAs, ratersIn, scoreColor, useMoviesWithRatings } from './movieMeta'
-import { peekPersistedUserId } from '../../finance/auth'
+import { BoardLoad } from './BoardLoad'
+import { canRateAs, scoreColor, useMoviesWithRatings, useYou, wentTo } from './movieMeta'
+import { ratersOver, ratingsUnseen } from './raters'
+import { countRatings, gaveScore, holdsBack } from './asSeen'
 import { kindEmoji, kindOf, kindsPresent } from '../reviewKinds'
 import { personInk } from '../personInk'
+import { showToast } from '../toast'
+import { focusIsLoose } from '../../ui/dialogContract'
 import { readableOn } from '../../theme/customTheme'
 
 type SortKey = 'avg' | 'alpha' | 'rt' | 'date'
@@ -25,6 +29,27 @@ function avgOf(m: Movie): number | null {
     .map((r) => r.score)
     .filter((s): s is number => s != null)
   return xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null
+}
+
+const NO_UNDO = "It can't be undone here."
+const some = (n: number, what: string) => `${n} ${what}${n === 1 ? '' : 's'}`
+/**
+ * What the question before a title is removed says goes with it.
+ *
+ * ⚠️ EVERYTHING ANYBODY GAVE IT, and not only what you are shown or what has a score. Over a note with no
+ * score in it this said that nothing else was lost.
+ */
+function goesToo(m: Movie, signedIn: boolean, unseen: boolean): string {
+  if (unseen) return `Its ratings can’t be seen from here. Any there are go too. ${NO_UNDO}`
+  const { scores, reviews } = countRatings(m)
+  const parts = [
+    scores && some(scores, 'rating'),
+    /* signed out it is the demo's, which says what it always has */
+    signedIn && reviews && `${some(reviews, 'review')} with no score`,
+  ].filter(Boolean)
+  return parts.length
+    ? `This also deletes ${parts.join(' and ')}${signedIn && !m.groupId ? '' : ' from the group'}. ${NO_UNDO}`
+    : 'Nobody has rated this yet, so nothing else is lost.'
 }
 
 const stickyTh: React.CSSProperties = {
@@ -37,18 +62,29 @@ const stickyTh: React.CSSProperties = {
 
 export function Movies({
   viewGroup = '',
-  groups = [],
+  myName,
 }: {
   viewGroup?: string
-  groups?: CircuitGroup[]
+  /** your display name, for the column you have before any person row gives you one */
+  myName?: string | null
 } = {}) {
   const state = useCircuit()
+  const you = useYou(myName)
   const [rate, setRate] = useState<{ movie: Movie; person: Person } | null>(null)
   const [adding, setAdding] = useState(false)
   const [profile, setProfile] = useState<Person | null>(null)
   const [detail, setDetail] = useState<Movie | null>(null)
   const [confirmDel, setConfirmDel] = useState<Movie | null>(null)
   const [view, setView] = useState<'board' | 'stats'>('board')
+  const addButton = useRef<HTMLButtonElement>(null)
+  /* the dialog gives the focus back to the button that opened it, and that one goes with the empty board:
+     the first title, added from the keyboard, left the focus on the page */
+  const wasAdding = useRef(false)
+  useEffect(() => {
+    if (wasAdding.current && !adding && focusIsLoose(document.activeElement, document.body, false))
+      addButton.current?.focus()
+    wasAdding.current = adding
+  }, [adding])
 
   /* ⚠️ The merge lives in movieMeta now, because three other files needed it and were
      quietly reading the unmerged list instead. This used to be its only home. */
@@ -60,21 +96,23 @@ export function Movies({
   const kindCounts = useMemo(() => {
     const m = new Map<string, number>()
     inGroup.forEach((r) => {
-      const k = r.kind ?? 'movie'
+      const k = kindOf(r.kind).id
       m.set(k, (m.get(k) ?? 0) + 1)
     })
     return m
   }, [inGroup])
   const multiKind = kindCounts.size > 1
   const [kindFilter, setKindFilter] = useState('')
+  /* ⚠️ the last one of a kind going left "Nothing rated yet" over a board with titles on it, and no chip
+     to take the filter off */
+  if (kindFilter && !kindCounts.has(kindFilter)) setKindFilter('')
   /**
    * What the first column is called.
    *
    * ⚠️ IT SAID "Movie" OVER EVERYTHING. Reviews have been generic for a while — a review is a
-   * rated thing with a kind, and reviewKinds ships movie, food, beer, drink, restaurant, game and
-   * other, plus any category somebody types — but the board still headed the column with the kind
-   * that happened to be first. A game sat under a column labelled Movie, which makes the whole
-   * board look like it is for films and the game look like a mistake.
+   * rated thing with a kind (REVIEW_KINDS, and any category somebody types) — but the board still
+   * headed the column with the kind that happened to be first. A game sat under a column labelled
+   * Movie, which makes the whole board look like it is for films and the game look like a mistake.
    *
    * Filtered to one kind, it says that kind. Holding one kind, same. Holding several, there is no
    * honest single word for the column, so it says what every row has: a title.
@@ -84,11 +122,11 @@ export function Movies({
     : kindCounts.size === 1
       ? kindOf([...kindCounts.keys()][0]).label
       : 'Title'
-  // RT% is a film-only score. Show the column when films are actually in view — either the
-  // filter is on movies, or there's no filter and movies are present.
-  const showRt = kindFilter === 'movie' || (kindFilter === '' && kindCounts.has('movie'))
+  // RT% is a score for what is watched. Show the column when a film or a show is actually in view:
+  // the filter is on one, or there's no filter and one is present.
+  const showRt = (kindFilter ? [kindFilter] : [...kindCounts.keys()]).some((k) => kindOf(k).watched)
   const movies = useMemo(
-    () => (kindFilter ? inGroup.filter((r) => (r.kind ?? 'movie') === kindFilter) : inGroup),
+    () => (kindFilter ? inGroup.filter((r) => kindOf(r.kind).id === kindFilter) : inGroup),
     [inGroup, kindFilter],
   )
 
@@ -100,31 +138,25 @@ export function Movies({
     const present = new Set<string>()
     inGroup.forEach((m) =>
       Object.entries(m.ratings).forEach(([id, r]) => {
-        if (r?.score != null) present.add(id)
+        if (gaveScore(r)) present.add(id)
       }),
     )
-    const circle = ratersIn(state.people, viewGroup)
-    const order = (id: string) => {
-      const i = circle.findIndex((p) => p.id === id)
-      return i === -1 ? circle.length : i
-    }
     /**
      * ⚠️ FILTER THE ACCOUNT-KEYED LIST, NOT THE RAW PEOPLE. `present` is built from
      * `movie.ratings`, whose keys became ACCOUNT ids when ratings became rows — while
      * `state.people[].id` is still the circuit_people id. The two never match, so this returned
      * an empty list for everyone: no rater columns, nothing to rate in, and a Columns button that
-     * opened onto nothing. ratersIn already does the swap; it was only being used for ordering.
+     * opened onto nothing. raters.ts does the swap.
      *
      * ⚠️ And YOU are always here, rated or not. Every candidate had to have a score already,
      * which cannot heal: with no column to rate in you never get a rating, so the board stays
      * empty for a circuit that has not started yet. Your own column appears whether or not you
-     * have used it.
+     * have used it, and whether or not you are on anybody's board.
      */
-    const me = peekPersistedUserId()
-    const everyone = ratersIn(state.people, '')
-    const keep = everyone.filter((p) => present.has(p.id) || (!!me && p.id === me))
-    return keep.sort((a, b) => order(a.id) - order(b.id))
-  }, [inGroup, state.people, viewGroup])
+    return ratersOver(state.people, inGroup, you, viewGroup).filter(
+      (p) => present.has(p.id) || p.id === you?.id,
+    )
+  }, [inGroup, state.people, viewGroup, you])
 
   const [hidden, setHidden] = useState<Set<string>>(() => {
     try {
@@ -158,31 +190,38 @@ export function Movies({
     }
   }
 
+  const me = you?.id
+  const signedIn = !!me
   const rows = useMemo(() => {
     const list = movies.map((m) => ({ m, avg: avgOf(m) }))
     type Row = (typeof list)[0]
-    // sort by a per-row number; unrated always sinks to the bottom regardless of direction
+    /* ⚠️ YOUR OWN COLUMN, LOWEST FIRST, STARTS WITH WHAT YOU HAVE NOT RATED: it is the one way to get
+       them together at the top. Which those are is yours to know, so it gives nothing away */
+    const none = me && sort === 'p:' + me && dir > 0 ? -1 : 1
+    /* sort by a per-row number; unrated always sinks to the bottom regardless of direction. ⚠️ AND SO DO
+       THE ONES WHOSE SCORES YOU ARE NOT SHOWN YET, by title: any order they came in could be an answer */
     const byScore =
-      (get: (m: Movie) => number | null) =>
+      (get: (r: Row) => number | null) =>
       (a: Row, b: Row): number => {
-        const av = get(a.m),
-          bv = get(b.m)
-        if (av == null && bv == null) return 0
-        if (av == null) return 1
-        if (bv == null) return -1
+        const av = get(a),
+          bv = get(b)
+        if (av == null && bv == null) return signedIn ? a.m.title.localeCompare(b.m.title) : 0
+        if (av == null) return none
+        if (bv == null) return -none
         return (av - bv) * dir
       }
     let cmp: (a: Row, b: Row) => number
     if (sort.startsWith('p:')) {
       const pid = sort.slice(2)
-      cmp = byScore((m) => m.ratings[pid]?.score ?? null)
+      cmp = byScore((r) => r.m.ratings[pid]?.score ?? null)
     } else if (sort === 'alpha') cmp = (a, b) => a.m.title.localeCompare(b.m.title) * dir
     else if (sort === 'rt')
       cmp = (a, b) => ((parseInt(a.m.rt || '') || 0) - (parseInt(b.m.rt || '') || 0)) * dir
     else if (sort === 'date') cmp = (a, b) => (a.m.date || '').localeCompare(b.m.date || '') * dir
+    else if (signedIn) cmp = byScore((r) => r.avg)
     else cmp = (a, b) => ((a.avg ?? -1) - (b.avg ?? -1)) * dir
     return [...list].sort(cmp)
-  }, [movies, sort, dir])
+  }, [movies, sort, dir, signedIn, me])
 
   const arrow = (k: string) => (sort === k ? (dir > 0 ? ' ↑' : ' ↓') : '')
   const chip = (v: number | null) => (
@@ -203,31 +242,67 @@ export function Movies({
       {v == null ? '–' : Math.round(v)}
     </span>
   )
+  const unseen = (m: Movie) => !!me && ratingsUnseen(m, me, state)
+  /** only where there is a circuit it could have been in */
+  const justMe = (m: Movie) =>
+    !!me && !viewGroup && !m.groupId && m.createdBy === me && !!state.groups?.length
+  /** the title being asked about, as it is now and not as it was when ✕ was pressed */
+  const going = confirmDel && (withRatings.find((m) => m.id === confirmDel.id) ?? confirmDel)
+  /** in place of a score there is and you are not shown yet: see asSeen */
+  const waits = (word: string) => <span className="muted cz-hidden-score">{word}</span>
 
+  /* ⚠️ ONE, KEYED, FOR BOTH BOARDS BELOW. A title coming in turns the empty one into the other, and the
+     dialog open over it was taken down with it, and put up again with nothing typed in it */
+  const add = adding && (
+    <AddMovie
+      key="add"
+      onClose={() => setAdding(false)}
+      onAdded={(m) => {
+        const kind = kindOf(m.kind)
+        const filteredOut = kindFilter && kindFilter !== kind.id
+        /* one sentence: what keeps it off the page, or else where it is */
+        const said =
+          filteredOut && (!viewGroup || m.groupId === viewGroup)
+            ? `“${m.title}” is under ${kind.plural}`
+            : wentTo(m, viewGroup)
+        if (said) showToast(said)
+      }}
+      viewGroup={viewGroup}
+    />
+  )
+  /**
+   * ⚠️ THE NOTICE OF A LOAD THAT FAILED IS IN HERE, AND THE DIALOGS ARE NOT IN IT. Around all of this, as
+   * it was, a failed load took down whatever was open: the Add dialog with a title typed in it, which
+   * waits for the very load that failed, and a rating half given.
+   */
   if (movies.length === 0)
     return (
       <div>
-        <button className="btn" onClick={() => setAdding(true)}>
-          ＋ Add a review
-        </button>
-        <p className="muted" style={{ marginTop: '0.75rem' }}>
-          {viewGroup ? 'Nothing rated in this circuit yet.' : 'Nothing rated yet.'} Rate a movie, a
-          meal, a beer — anything you want to compare.
-        </p>
-        {adding && (
-          <AddMovie onClose={() => setAdding(false)} viewGroup={viewGroup} groups={groups} />
-        )}
+        <BoardLoad what="the ratings">
+          <button className="btn" ref={addButton} onClick={() => setAdding(true)}>
+            ＋ Add a review
+          </button>
+          <p className="muted" style={{ marginTop: '0.75rem' }}>
+            {viewGroup ? 'Nothing rated in this circuit yet.' : 'Nothing rated yet.'} Rate a movie,
+            a meal, a beer — anything you want to compare.
+          </p>
+        </BoardLoad>
+        {add}
       </div>
     )
 
   return (
     <div>
+      <BoardLoad what="the ratings" />
       <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
         <h3 style={{ margin: 0 }}>Reviews</h3>
         <span className="muted" style={{ fontSize: '0.85rem' }}>
-          {movies.length} rated
+          {/* signed in it stood over titles that each say "Rate it" */}
+          {you
+            ? `${movies.length} title${movies.length === 1 ? '' : 's'}`
+            : `${movies.length} rated`}
         </span>
-        <button className="btn" onClick={() => setAdding(true)}>
+        <button className="btn" ref={addButton} onClick={() => setAdding(true)}>
           ＋ Add
         </button>
         {/* ⚠️ No marginLeft:auto. Pushed right it left a hole beside the title on a phone and
@@ -310,7 +385,7 @@ export function Movies({
 
       {view === 'stats' && (
         <div style={{ marginTop: '0.9rem' }}>
-          <MovieStats viewGroup={viewGroup} />
+          <MovieStats viewGroup={viewGroup} myName={myName} />
         </div>
       )}
 
@@ -344,7 +419,7 @@ export function Movies({
             [
               ['avg', 'Avg'],
               ['alpha', 'A–Z'],
-              // RT% is meaningless for a soda; only offer it when films are in view
+              // RT% is meaningless for a soda; only offer it when something watched is in view
               ...((showRt ? [['rt', 'RT%']] : []) as [SortKey, string][]),
               ['date', 'Date'],
             ] as [SortKey, string][]
@@ -355,6 +430,10 @@ export function Movies({
             </button>
           ))}
         </span>
+      )}
+
+      {view === 'board' && movies.some(holdsBack) && (
+        <p className="muted cz-scores-wait">Each title’s scores show once you’ve rated it.</p>
       )}
 
       {view === 'board' && (
@@ -465,9 +544,12 @@ export function Movies({
                       )}
                       {m.title}
                     </button>
-                    {m.date && (
+                    {/* and with every circuit in view, which ones are in none of them */}
+                    {(m.date || justMe(m)) && (
                       <span className="muted" style={{ marginLeft: 6, fontSize: '0.72rem' }}>
-                        {m.date.slice(0, 7)}
+                        {[m.date?.slice(0, 7), justMe(m) && 'Just\u00a0me']
+                          .filter(Boolean)
+                          .join(' · ')}
                       </span>
                     )}
                     {/* Removal had no UI at all, so a duplicate entry was permanent. Confirmed
@@ -487,7 +569,10 @@ export function Movies({
                   </td>
                   {raters.map((p) => {
                     const r = m.ratings[p.id]
-                    const mine = canRateAs(p.id)
+                    /* and not one the server will not let you rate, which only an admin is shown */
+                    const mine = canRateAs(p.id) && !unseen(m)
+                    /* signed out, where anybody's can be given, it is a "–" to press as it always was */
+                    const unrated = signedIn && mine && r?.score == null
                     // Vibes/reactions live in the detail modal (click the title), so the list
                     // stays a tight grid of score chips — no per-row emoji band bloating height.
                     /**
@@ -501,10 +586,16 @@ export function Movies({
                      * centred by its margins rather than a width: `.cz-board-name` is forced to
                      * `width: auto` on a phone, for the Circuit board's sake. Its name says the
                      * score too, because a label replaces the number drawn inside it.
+                     *
+                     * ⚠️ AND UNTIL YOU HAVE RATED IT, IT SAYS SO. It was a "–", which is also what a
+                     * score nobody gave looks like in everybody else's column, and nobody new to it
+                     * took it for a button. It is the same button after, as the chip: the dialog
+                     * gives the focus back to what opened it.
                      */
                     return (
                       <td
                         key={p.id}
+                        className={unrated ? 'cz-rate-cell' : undefined}
                         onClick={mine ? () => setRate({ movie: m, person: p }) : undefined}
                         title={mine ? `Rate as ${p.name}` : `${p.name}'s rating`}
                         style={{
@@ -516,28 +607,47 @@ export function Movies({
                         {mine ? (
                           <button
                             type="button"
-                            className="cz-board-name"
+                            className={unrated ? 'btn cz-rate-it' : 'cz-board-name'}
+                            /* ⚠️ it begins with the words on the button, for somebody who says them to
+                               press it */
                             aria-label={
-                              `Rate ${m.title} as ${p.name}` +
-                              (r?.score != null ? `, ${Math.round(r.score)} now` : '')
+                              unrated
+                                ? `Rate it: ${m.title}`
+                                : `Rate ${m.title} as ${p.name}` +
+                                  (r?.score != null ? `, ${Math.round(r.score)} now` : '')
                             }
-                            style={{
-                              display: 'block',
-                              margin: '0 auto',
-                              padding: '4px 8px',
-                              cursor: 'pointer',
-                            }}
+                            style={
+                              unrated
+                                ? undefined
+                                : {
+                                    display: 'block',
+                                    margin: '0 auto',
+                                    padding: '4px 8px',
+                                    cursor: 'pointer',
+                                  }
+                            }
                           >
-                            {chip(r?.score ?? null)}
+                            {unrated ? 'Rate it' : chip(r?.score ?? null)}
                           </button>
+                        ) : r?.scoreHidden ? (
+                          waits('Rated')
                         ) : (
                           chip(r?.score ?? null)
                         )}
                       </td>
                     )
                   })}
-                  <td style={{ padding: '6px 8px', textAlign: 'center' }}>
-                    {chip(avg == null ? null : Math.round(avg * 10) / 10)}
+                  {/* ⚠️ a word is wider than the number it stands for, and on a phone the titles paid
+                      for it: a small board's rows got a line taller, and it scrolled sideways */}
+                  <td
+                    style={{
+                      padding: avg == null && holdsBack(m) ? '6px 3px' : '6px 8px',
+                      textAlign: 'center',
+                    }}
+                  >
+                    {avg == null && holdsBack(m)
+                      ? waits('Hidden')
+                      : chip(avg == null ? null : Math.round(avg * 10) / 10)}
                   </td>
                   {showRt && (
                     <td
@@ -567,19 +677,20 @@ export function Movies({
           onClose={() => setRate(null)}
         />
       )}
-      {adding && <AddMovie onClose={() => setAdding(false)} />}
+      {add}
       {profile && (
         <MoviePersonProfile
           personId={profile.id}
           personName={profile.name}
           color={profile.color}
           viewGroup={viewGroup}
+          myName={myName}
           onClose={() => setProfile(null)}
         />
       )}
-      {confirmDel && (
+      {going && (
         <Modal
-          title={`Remove “${confirmDel.title}”?`}
+          title={`Remove “${going.title}”?`}
           onClose={() => setConfirmDel(null)}
           footer={
             <>
@@ -589,7 +700,7 @@ export function Movies({
               <button
                 className="btn"
                 onClick={() => {
-                  void circuitStore.deleteMovie(confirmDel.id)
+                  void circuitStore.deleteMovie(going.id)
                   setConfirmDel(null)
                 }}
                 style={{
@@ -603,19 +714,10 @@ export function Movies({
             </>
           }
         >
-          <p style={{ margin: 0 }}>
-            {(() => {
-              const n = Object.values(confirmDel.ratings ?? {}).filter(
-                (r) => r && r.score != null,
-              ).length
-              return n > 0
-                ? `This also deletes ${n} rating${n === 1 ? '' : 's'} from the group. It can't be undone here.`
-                : 'Nobody has rated this yet, so nothing else is lost.'
-            })()}
-          </p>
+          <p style={{ margin: 0 }}>{goesToo(going, signedIn, unseen(going))}</p>
         </Modal>
       )}
-      {detail && <MovieDetail movie={detail} onClose={() => setDetail(null)} />}
+      {detail && <MovieDetail movie={detail} myName={myName} onClose={() => setDetail(null)} />}
     </div>
   )
 }

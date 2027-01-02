@@ -41,8 +41,11 @@ const { MovieRate } = await import('./MovieRate')
 
 afterEach(cleanup)
 
-const sheet = () =>
+/* the choices are behind "Add more" since 1 Jan 2027, shut at first, and shut they are not heard */
+const sheet = () => {
   render(<MovieRate movie={DUNE} personId="bo" personName="Bo" color="#c33" onClose={() => {}} />)
+  fireEvent.click(screen.getByRole('button', { name: /^Add more/ }))
+}
 /** the chips that say they are on, by what is written on them */
 const pressed = () =>
   screen.getAllByRole('button', { pressed: true }).map((b) => b.textContent?.replace(/^\S+ /, ''))

@@ -38,6 +38,7 @@ import { MobileNav } from './components/MobileNav'
 import { AmbientBackdrop } from './components/AmbientBackdrop'
 import { installClickFx, setClickFxEnabled, setClickFxStyle, type FxStyle } from './ui/clickFx'
 import { dialogIsOpen } from './ui/dialogContract'
+import { mayWalkRooms } from './nav/roomKeys'
 import { FX_STYLES } from './ui/fxStyles'
 import { applyCursorSkin, isCursorSkin, type CursorSkin } from './ui/cursorSkin'
 import {
@@ -846,7 +847,13 @@ export default function App() {
   }, [])
 
   /* who the cog menu greets, and the handle every "your page" link is built from — see useMe */
-  const { me, failed: meFailed, retry: retryMe, renamed: meRenamed } = useMe(isFinanceAuthed)
+  const {
+    me,
+    called,
+    failed: meFailed,
+    retry: retryMe,
+    renamed: meRenamed,
+  } = useMe(isFinanceAuthed)
   // ANY mounted canvas (home's or the Circuit's own) announces itself; the global zoom
   // is suspended while one is up — CSS zoom fights the fixed full-screen surface and
   // used to push a "full screen" window past the viewport (scroll to see it all).
@@ -1426,10 +1433,6 @@ export default function App() {
    */
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      /* a field keeps its own keys — a <select> included, which moves its option as the arrow
-         key's DEFAULT action, so `defaultPrevented` below cannot catch it (see nav/typing.ts) */
-      if (isTypingTarget(e.target as HTMLElement | null) || e.altKey || e.ctrlKey || e.metaKey)
-        return
       /**
        * ⚠️ AND NOT IF SOMETHING HAS ALREADY ANSWERED IT. This listener is on WINDOW, so a
        * component that handles an arrow key has to remember `stopPropagation` or the key does
@@ -1439,12 +1442,13 @@ export default function App() {
        * remember (see the pinned pointer in AudioVisualizer and the block arranger in
        * ProfileBlocks, each with a comment about it), which is the tell that this is a trap to
        * be remembered rather than one nobody can fall into. Asking here makes `preventDefault`
-       * alone enough, and changes nothing for a handler that already stops the event.
+       * alone enough, and changes nothing for a handler that already stops the event. That, a field
+       * being typed in and a dialog over the room are all in nav/roomKeys.ts.
        *
        * And not from behind the bug report, which covers the page. It keeps the keys pressed in
        * it; this is for one pressed after a press on its words, which leaves the focus on nothing.
        */
-      if (e.defaultPrevented || bugOpen) return
+      if (!mayWalkRooms(e) || bugOpen) return
       const key = e.key
       // Arrow navigation across sections — but never while a game has control.
       // The game can live anywhere now (its page, or a pinned canvas window over any
@@ -1758,7 +1762,7 @@ export default function App() {
       case 'chat':
         return <ChatPage authed={isFinanceAuthed || previewMember} voiceIn={voiceIn} />
       case 'ratings':
-        return <Ratings authed={isFinanceAuthed || previewMember} />
+        return <Ratings authed={isFinanceAuthed || previewMember} myName={called} />
       case 'pictures':
         return <Pictures authed={isFinanceAuthed || previewMember} />
       case 'feed':
@@ -2458,7 +2462,7 @@ export default function App() {
                   </div>
                 }
               >
-                <Ratings authed={isFinanceAuthed || previewMember} />
+                <Ratings authed={isFinanceAuthed || previewMember} myName={called} />
               </Suspense>
             </section>
           )}

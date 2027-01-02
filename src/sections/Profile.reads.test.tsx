@@ -1600,6 +1600,23 @@ describe('your own page’s audience', () => {
     )
   })
 
+  /* once §113's SQL is applied, somebody in no circuit can have films on their own page. Nobody shares
+     a circuit with them, so no other member would be drawn a Movies card and there is none to name */
+  it('with ratings and no circuits, the row does not name Movies', async () => {
+    answers.my_visibility_ceiling = [ok('members')]
+    answers.get_member_profile = [
+      ok({ ...ME, activity_visibility: 'members', shared_circuits: [], movies_rated: 2 }),
+    ]
+    render(<Fresh authed />)
+    await settle()
+    expect(below()).toEqual({ circuits: false, movies: true })
+    pick('Members')
+    await settle()
+    expect(below()).toEqual({ circuits: false, movies: false })
+    expect(note()).not.toMatch(/Circuits|Movies/)
+    expect(note()).toMatch(/ People isn.t shown here; each person sees their own list\.$/)
+  })
+
   /* found beside the fourth review, in this fix: the address opens the editor without pressing
      Edit page (`edit=look`), so a level chosen before stays chosen — and the cards under the
      editor, which has no Seen-by row to say why, would be drawn as that audience */
@@ -2320,18 +2337,53 @@ describe('a rating saved while a profile is open', () => {
 describe('the Movies card', () => {
   const ME = { ...BO_FIELDS(), is_me: true }
 
+  /** the card's words after its number, or null with no card on the page */
+  const words = () =>
+    screen.queryByText('🎬 Movies', { selector: 'h3' })?.closest('.card')?.querySelector('.muted')
+      ?.textContent ?? null
+
   it('says "1 movie rated" on a member’s page, and keeps the plural for more', async () => {
-    answers.get_member_profile = [ok({ ...ME, movies_rated: 1 })]
+    answers.get_member_profile = [ok({ ...BO, movies_rated: 1 })]
     const view = render(<Profile authed />)
     await settle()
-    expect(screen.getByText('movie rated in your shared circuits')).toBeTruthy()
-    expect(screen.queryByText('movies rated in your shared circuits')).toBeNull()
+    expect(words()).toBe('movie rated in your shared circuits')
     view.unmount()
-    answers.get_member_profile = [ok({ ...ME, movies_rated: 2 })]
+    answers.get_member_profile = [ok({ ...BO, movies_rated: 2 })]
     render(<Profile authed />)
     await settle()
-    expect(screen.getByText('movies rated in your shared circuits')).toBeTruthy()
-    expect(screen.queryByText('movie rated in your shared circuits')).toBeNull()
+    expect(words()).toBe('movies rated in your shared circuits')
+  })
+
+  /* ⚠️ "movies rated" and no more would be too few today: your films in no circuit are not in the
+     number until §113's SQL is applied. So it says which ones are, without "shared", which needs
+     somebody else. Once that is applied the number is every film you have rated, and this changes. */
+  it('says "in your circuits" on your own page', async () => {
+    const shared_circuits = [{ name: 'Film club', people: ['Ev'] }]
+    for (const [movies_rated, says] of [
+      [1, 'movie rated in your circuits'],
+      [4, 'movies rated in your circuits'],
+    ] as const) {
+      answers.get_member_profile = [ok({ ...ME, shared_circuits, movies_rated })]
+      const view = render(<Profile authed />)
+      await settle()
+      expect(words()).toBe(says)
+      view.unmount()
+    }
+  })
+
+  it('is drawn for somebody in no circuit who has rated, and not for 0', async () => {
+    answers.get_member_profile = [ok({ ...ME, movies_rated: 2 })]
+    const view = render(<Profile authed />)
+    await settle()
+    expect(within(card(/^🎬 Movies$/) as HTMLElement).getByText('2')).toBeTruthy()
+    expect(screen.queryByText(/Circuits together/)).toBeNull()
+    /* and the line under the cards says what is missing, which ratings are not */
+    expect(screen.getByText(/no circuits yet/).textContent).not.toContain('ratings')
+    view.unmount()
+    answers.get_member_profile = [ok(ME)]
+    render(<Profile authed />)
+    await settle()
+    expect(words()).toBeNull()
   })
 
   it('says "1 movie rated" signed out and on the demo', async () => {

@@ -3,7 +3,9 @@
 import { useMemo } from 'react'
 import { useCircuit } from '../store'
 import { Modal } from './Modal'
-import { ratersIn, scoreColor, useMoviesWithRatings } from './movieMeta'
+import { scoreColor, useMoviesWithRatings, useYou } from './movieMeta'
+import { ratersOver } from './raters'
+import { gaveScore } from './asSeen'
 import { personInk } from '../personInk'
 
 const mean = (a: number[]) => (a.length ? a.reduce((x, y) => x + y, 0) / a.length : 0)
@@ -34,6 +36,7 @@ export function MoviePersonProfile({
   color,
   onClose,
   viewGroup = '',
+  myName,
 }: {
   personId: string
   personName: string
@@ -41,34 +44,29 @@ export function MoviePersonProfile({
   onClose: () => void
   /** whose circle to compare against — '' means everyone you can see */
   viewGroup?: string
+  /** your display name, for when somebody is measured against you and you have no person row */
+  myName?: string | null
 }) {
   /* ⚠️ the MERGED list, not state.movies — ratings are rows and a review's own map is empty
      for anybody signed in, so the raw list made this say "No ratings yet" to people with
      hundreds of them. See useMoviesWithRatings. */
   const movies = useMoviesWithRatings()
   const { people } = useCircuit()
+  const you = useYou(myName)
   /* who this person is measured against: their circle, not a fixed five. Generosity and taste
      matches are comparisons, so who is in the comparison decides what the numbers mean. */
-  const peers = useMemo(() => ratersIn(people, viewGroup).map((p) => p.id), [people, viewGroup])
   /**
-   * ⚠️ TWO ID SPACES, AND THIS WAS READING THE WRONG ONE. ratersIn swaps each person's id
-   * for their ACCOUNT id, because that is what a rating is keyed by since ratings became rows — so
-   * `peers` is account-keyed. Building the names straight off `people` keys them by
-   * circuit_people.id instead, so every single lookup missed and `|| id` printed the raw uuid:
+   * ⚠️ PEOPLE, NOT IDS TO LOOK UP AFTERWARDS. Each one here is under their ACCOUNT id, which is what a
+   * rating is kept by, and `people` is under circuit_people.id — so names looked up in `people`
+   * missed every time and the raw uuid was printed:
    *
    *     🤝 Closest to a5688739-1b6d-4071-8b0c-b81a4caddc86 (avg 4.9 apart, 64 shared)
    *
-   * Same list, same swap, and the names come out of the same objects the ids did.
-   *
-   * ⚠️ EVERYONE, not the viewed circuit. A taste match can name somebody you no longer share
-   * a circuit with — the comparison is over films you have both rated, not over membership — and
-   * scoping the names to `viewGroup` would put the uuid back for exactly those people. MovieDetail
-   * makes the same call for the same reason.
+   * The name comes off the same object the id does, and there is no miss to have.
    */
-  const nameById = useMemo(
-    () =>
-      Object.fromEntries(ratersIn(people, '').map((p) => [p.id, p.name])) as Record<string, string>,
-    [people],
+  const peers = useMemo(
+    () => ratersOver(people, movies, you, viewGroup),
+    [people, movies, viewGroup, you],
   )
 
   const stats = useMemo(() => {
@@ -76,10 +74,13 @@ export function MoviePersonProfile({
       .map((m) => ({ title: m.title, score: m.ratings[personId]?.score }))
       .filter((r): r is { title: string; score: number } => r.score != null)
     const scores = rated.map((r) => r.score)
-    const n = scores.length
-    const avg = n ? mean(scores) : null
-    const hi = n ? Math.max(...scores) : null
-    const lo = n ? Math.min(...scores) : null
+    /* ⚠️ HOW MANY THEY HAVE RATED, AND THEN THE NUMBERS OF THE ONES YOU ARE SHOWN. Counted from those, as
+       one number did for both, somebody with a hundred ratings had "No ratings yet" */
+    const n = movies.filter((m) => gaveScore(m.ratings[personId])).length
+    const shown = scores.length
+    const avg = shown ? mean(scores) : null
+    const hi = shown ? Math.max(...scores) : null
+    const lo = shown ? Math.min(...scores) : null
 
     // generosity: how much above/below the rest of the room on shared movies
     let gsum = 0,
@@ -88,8 +89,8 @@ export function MoviePersonProfile({
       const mine = m.ratings[personId]?.score
       if (mine == null) return
       const others = peers
-        .filter((id) => id !== personId)
-        .map((id) => m.ratings[id]?.score)
+        .filter((p) => p.id !== personId)
+        .map((p) => m.ratings[p.id]?.score)
         .filter((s): s is number => s != null)
       if (!others.length) return
       gsum += mine - mean(others)
@@ -103,8 +104,8 @@ export function MoviePersonProfile({
     })
 
     const matches = peers
-      .filter((id) => id !== personId)
-      .map((id) => {
+      .filter((p) => p.id !== personId)
+      .map(({ id, name }) => {
         let diff = 0,
           c = 0
         movies.forEach((m) => {
@@ -115,16 +116,16 @@ export function MoviePersonProfile({
             c++
           }
         })
-        return { id, name: nameById[id] || id, avgDiff: c ? diff / c : Infinity, c }
+        return { name, avgDiff: c ? diff / c : Infinity, c }
       })
       .filter((x) => x.c >= 3)
       .sort((a, b) => a.avgDiff - b.avgDiff)
 
     const top = [...rated].sort((a, b) => b.score - a.score).slice(0, 8)
-    return { n, avg, hi, lo, generosity, buckets, matches, top }
-  }, [movies, personId, nameById, peers])
+    return { n, shown, avg, hi, lo, generosity, buckets, matches, top }
+  }, [movies, personId, peers])
 
-  const { n, avg, hi, lo, generosity, buckets, matches, top } = stats
+  const { n, shown, avg, hi, lo, generosity, buckets, matches, top } = stats
   const twin = matches[0]
   const opp = matches.length > 1 ? matches[matches.length - 1] : null
   const bmax = Math.max(1, ...buckets)
@@ -135,6 +136,13 @@ export function MoviePersonProfile({
     <Modal title={<span style={{ color: personInk(color) }}>{personName}</span>} onClose={onClose}>
       {n === 0 ? (
         <p className="muted">No ratings yet.</p>
+      ) : shown === 0 ? (
+        <>
+          <div style={{ display: 'flex' }}>
+            <Tile label="Rated" value={String(n)} color={personInk(color)} />
+          </div>
+          <p className="muted cz-scores-wait">Scores show once you’ve rated the same titles.</p>
+        </>
       ) : (
         <>
           <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap' }}>
@@ -150,6 +158,9 @@ export function MoviePersonProfile({
               />
             )}
           </div>
+          {shown < n && (
+            <p className="muted cz-scores-wait">Scores here are only from titles you’ve rated.</p>
+          )}
 
           {/* histogram */}
           <div

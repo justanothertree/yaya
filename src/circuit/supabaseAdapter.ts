@@ -17,7 +17,9 @@ import type {
 } from './types'
 import { emptyCircuitState, ratingId, voteId } from './types'
 import { getSupabaseClient, subscribeLogged } from '../finance/client'
+import { peekPersistedUserId } from '../finance/auth'
 import { CellRefused } from './cellRefused'
+import { NotMoved } from './notMoved'
 import {
   BoardNotLoaded,
   CONVERSION_DEPLOYED,
@@ -55,15 +57,20 @@ const TABLES = [
 // Last cloud snapshot, cached locally so a returning member's board paints instantly on
 // mount instead of sitting empty (or flashing the demo) while the network load runs.
 // The fresh board follows moments later through the same channel realtime updates use.
+//
+// ⚠️ IT SAYS WHOSE IT IS, AND IS NOBODY ELSE'S. Signing out wipes it only on a page where the Circuit or
+// Ratings has been opened, which is where the listener is (connect.ts). On any other it stayed, and the
+// next person to sign in here was shown this one's circuit until their own had loaded.
 const CLOUD_CACHE_KEY = 'circuit_cloud_cache_v1'
 function readCloudCache(key: string): CircuitState | null {
   try {
     const raw = localStorage.getItem(key)
     if (!raw) return null
-    const s = JSON.parse(raw) as CircuitState
+    const { of, ...s } = JSON.parse(raw) as CircuitState & { of?: string | null }
     // a corrupt/outdated snapshot must never crash the board — validate the shape
     // the renderers rely on, else discard and load fresh
     const ok =
+      of === peekPersistedUserId() &&
       Array.isArray(s.people) &&
       Array.isArray(s.logs) &&
       Array.isArray(s.movies) &&
@@ -80,7 +87,7 @@ function readCloudCache(key: string): CircuitState | null {
 }
 function writeCloudCache(key: string, s: CircuitState) {
   try {
-    localStorage.setItem(key, JSON.stringify(s))
+    localStorage.setItem(key, JSON.stringify({ ...s, of: peekPersistedUserId() }))
   } catch {
     /* quota — the cache is an optimization, never required */
   }
@@ -121,6 +128,8 @@ type MovieRow = {
   date: string | null
   rt: string | null
   group_id?: string | null
+  /* read, and never sent: a trigger stamps it on the way in and keeps it after */
+  created_by?: string | null
 }
 type WlRow = {
   id: string
@@ -195,14 +204,18 @@ const rowToLog = (r: LogRow): DayLog => ({
   img: r.img,
   picture: r.picture ?? null,
 })
-const movieToRow = (m: Movie): MovieRow => ({
-  id: m.id,
+/** what an edit of a title sends: what can be edited. Its circuit is not, see `saveTitle` */
+const titleCols = (m: Movie) => ({
   title: m.title,
   kind: m.kind ?? 'movie',
   date: m.date ?? null,
   rt: m.rt ?? null,
-  // an existing film's circuit goes back as it was. No circuit is a real answer: a just-me pick,
-  // seen by whoever made it (3 Nov 2026 — a trigger used to fill one in, and no longer does)
+})
+const movieToRow = (m: Movie): MovieRow => ({
+  id: m.id,
+  ...titleCols(m),
+  // No circuit is a real answer: a just-me pick, seen by whoever made it (3 Nov 2026 — a trigger used
+  // to fill one in, and no longer does)
   group_id: m.groupId ?? null,
 })
 const rowToMovie = (r: MovieRow): Movie => ({
@@ -217,6 +230,7 @@ const rowToMovie = (r: MovieRow): Movie => ({
      once keyed by account from circuit_ratings. */
   ratings: {},
   groupId: r.group_id ?? null,
+  createdBy: r.created_by,
 })
 /* ⚠️ `votes` is NOT sent any more even though the column still exists. Votes are rows in
    pool_votes now (see docs/2026-09-05-pools-belong-to-friends.sql); writing the dead array
@@ -271,6 +285,8 @@ const rowToRating = (r: RatingRow): Rating => ({
 
 /** Postgres's unique_violation: a row with that id is already there */
 const DUPLICATE_KEY = '23505'
+/** and its foreign_key_violation: what this row is about is not there */
+const NO_SUCH_ROW = '23503'
 
 /**
  * A write, or a thrown error — never a quiet nothing.
@@ -320,7 +336,8 @@ export function createSupabaseAdapter(
    */
   let lastLogs = new Map<string, DayLog>()
   let linked = new Set<string>()
-  /** the reviews and pools the server is known to hold, by id — what makes one new, see saveNew */
+  /** the reviews and pools the server is known to hold, by id — what makes one new, see `addRow`. Of
+      the reviews, every one it has held while this was open and that was not deleted here */
   const onServer = { circuit_movies: new Set<ID>(), pools: new Set<ID>() }
   /** whether a load has come back whole in this adapter — before one has, the kept board stands in */
   let loadedOnce = false
@@ -401,9 +418,20 @@ export function createSupabaseAdapter(
    * that is kept of one (`onServer`). Taken whole, a board read before an add forgets the new one,
    * and its next edit goes as an add first, for the server to refuse. One read before a delete makes
    * it known again, and undoing the delete goes as an edit of a row that is gone, which a member is
-   * refused (see saveNew).
+   * refused (see `addRow` and `saveTitle`).
    */
   const wroteAt = new Map<string, number>()
+  /**
+   * The titles moved into a circuit here, with how many boards had been asked for by then. A board asked
+   * for before the move still has the title in none, and would take it back out on screen; one asked for
+   * after it is believed, whatever it says. The same rule as `wroteAt`.
+   */
+  const movedTo = new Map<ID, { group: string; at: number }>()
+  const placed = (movies: Movie[]): Movie[] =>
+    movies.map((m) => {
+      const to = movedTo.get(m.id)
+      return to ? { ...m, groupId: to.group } : m
+    })
   /** a day as the server holds it, now it has answered a write of it; null when it was cleared */
   function wrote(id: ID, day: DayLog | null) {
     if (day) lastLogs.set(id, day)
@@ -427,7 +455,10 @@ export function createSupabaseAdapter(
     linked = new Set(s.people.filter((p) => !!p.ownerUserId).map((p) => p.id))
     const days = new Map(s.logs.map((l) => [l.id, l]))
     const was = { ...onServer }
-    onServer.circuit_movies = new Set(s.movies.map((m) => m.id))
+    /* ⚠️ A TITLE IS NEVER FORGOTTEN FOR NOT BEING ON A BOARD: that is somebody having deleted it, and
+       taken for new it would be added again by the next edit of it here (see `saveTitle`) */
+    onServer.circuit_movies = new Set([...was.circuit_movies, ...s.movies.map((m) => m.id)])
+    for (const [id, to] of movedTo) if (to.at < at) movedTo.delete(id)
     onServer.pools = new Set((s.pools ?? []).map((p) => p.id))
     for (const [id, when] of wroteAt) {
       if (when < at) {
@@ -444,7 +475,7 @@ export function createSupabaseAdapter(
       }
     }
     lastLogs = days
-    return { ...s, logs: [...days.values()] }
+    return { ...s, logs: [...days.values()], movies: placed(s.movies) }
   }
 
   /**
@@ -644,8 +675,7 @@ export function createSupabaseAdapter(
   const dayChanged = () => new CellRefused('that day changed while you were typing')
 
   /**
-   * Save a review or a pool: a row the server has never held goes as an INSERT, any other as the
-   * upsert it always was.
+   * Add a review or a pool the server has never held: a plain INSERT. Answers whether it was new.
    *
    * ⚠️ AN UPSERT OF A NEW ROW ASKS A QUESTION A PLAIN INSERT DOES NOT, AND THE ANSWER WAS NO. It is
    * INSERT ... ON CONFLICT DO UPDATE, so Postgres holds the new row to the table's SELECT policy
@@ -659,16 +689,79 @@ export function createSupabaseAdapter(
    *
    * ⚠️ A DUPLICATE KEY IS "IT IS ALREADY THERE", NOT A FAILURE. The board may simply not have
    * loaded it: an edit made from a kept board, a save whose answer was lost and is made again, a
-   * redo. The upsert it used to be is right for all of those, because the row exists by then.
+   * redo. An edit is right for all of those, because the row exists by then.
    */
-  async function saveNew<R extends { id: ID }>(table: keyof typeof onServer, row: R) {
-    if (!onServer[table].has(row.id)) {
-      const { error } = await sb.from(table).insert(row)
-      if (error && error.code !== DUPLICATE_KEY) throw new Error(error.message)
-      wroteItem(table, row.id, true)
-      if (!error) return
+  async function addRow<R extends { id: ID }>(table: keyof typeof onServer, row: R) {
+    const { error } = await answered((off) => sb.from(table).insert(row).abortSignal(off))
+    if (error && error.code !== DUPLICATE_KEY) throw new Error(error.message)
+    wroteItem(table, row.id, true)
+    return !error
+  }
+  /**
+   * Save a title: added when the server has never held it, and edited otherwise.
+   *
+   * ⚠️ AN EDIT IS AN UPDATE, AND SAYS NOTHING OF THE CIRCUIT. It went as the whole row, as an upsert,
+   * and that did two things nobody asked for (1 Jan 2027):
+   *   - The circuit went with it, as this device last heard it. A title moved since was put back out of
+   *     its circuit, its ratings with it, by somebody changing "Movie" to "Game".
+   *   - It made the row when there was none. So a title somebody had deleted came back as a new one,
+   *     added by whoever still had it open.
+   *
+   * ⚠️ NO ROW BACK IS A NO, and the only word there will be of it: an update that reaches nothing is not
+   * an error. The title is gone, or it is in a circuit you have left. It is said and the board is
+   * fetched again. It is never added in its place: only undoing a delete made here does that, and that
+   * title goes back into the circuit it was in.
+   */
+  async function saveTitle(m: Movie) {
+    if (!onServer.circuit_movies.has(m.id) && (await addRow('circuit_movies', movieToRow(m))))
+      return
+    const { data, error } = await answered((off) =>
+      sb.from('circuit_movies').update(titleCols(m)).eq('id', m.id).select('id').abortSignal(off),
+    )
+    if (error) throw new Error(error.message)
+    if (!data?.length)
+      throw new CellRefused('that title is gone, or isn’t yours to change any more')
+  }
+  /**
+   * The last thing asked of each title and not yet answered: an add, an edit, a move or a delete. The
+   * next waits for it, so a title taken back at once is taken back after it has been added, and a delete
+   * undone at once is known to be gone by the time it is put back.
+   *
+   * ⚠️ AND A RATING WAITS FOR ITS TITLE. A title added and rated at once is two writes, and the server
+   * takes a rating only on a title you can see: sent together, the rating was refused and the score
+   * taken back off the screen, for being quick. A title that was not kept fails its ratings too, with
+   * its own reason.
+   */
+  const titleOut = new Map<ID, Promise<void>>()
+  /** the title is there to be rated, now `write` of it has been answered; or what stopped it */
+  async function titleThere(id: ID, write: Promise<void> | undefined) {
+    try {
+      await write
+    } catch (e) {
+      /* an edit that failed is no reason not to rate it */
+      if (!onServer.circuit_movies.has(id)) throw e
     }
-    await must(sb.from(table).upsert(row))
+  }
+  /**
+   * The last thing asked of each rating and not yet answered, by the rating's id. The next waits for it.
+   *
+   * ⚠️ SENT TOGETHER, THE ONE THAT STAYED WAS THE LAST TO LAND, NOT THE LAST ASKED. What a title held
+   * back was let go in one moment, and a clear took longer over that than a save. Rated, cleared and
+   * rated again, the clear went last: the server held nothing, under a score still on the screen,
+   * and nothing was said (review, 1 Jan 2027). Two scores given quickly could cross the same way.
+   *
+   * One that fails does not fail the one behind it, and none waits for ever: see `answered`.
+   */
+  const ratingOut = new Map<ID, Promise<void>>()
+  /** One thing asked of a title or a rating: sent when what was asked of it before is answered. */
+  function inTurn(out: Map<ID, Promise<void>>, id: ID, write: () => Promise<void>): Promise<void> {
+    const ahead = out.get(id)
+    /* nothing out for it: sent now, as it always was */
+    const mine = (ahead ? ahead.then(write, write) : write()).finally(() => {
+      if (out.get(id) === mine) out.delete(id)
+    })
+    out.set(id, mine)
+    return mine
   }
   /** a write made from the board, held while the last load failed */
   function mustBeLoaded(write: CircuitWrite) {
@@ -681,6 +774,7 @@ export function createSupabaseAdapter(
 
   async function loadAll(): Promise<CircuitState> {
     const at = ++asked
+    const me = peekPersistedUserId()
     /**
      * ⚠️ CHRONICLE'S SESSIONS, ADDED INTO THE CELLS THEY BELONG TO. Four hundred days, the session
      * reader's own limit. ⚠️ A REFUSAL OF IT IS A FAILED LOAD, not "no sessions": it once was, for a
@@ -716,6 +810,10 @@ export function createSupabaseAdapter(
     ])
     const sessionRes = await sessionsCall
     const manualRes = await manualCall
+    /* ⚠️ WHOEVER ASKED FOR THIS HAS SIGNED OUT, and somebody else may be in. It was kept on the device
+       after the sign-out had wiped it, and painted for the next one to sign in there. It is no failure
+       of theirs either, so it is nobody's board and says nothing */
+    if (peekPersistedUserId() !== me) throw new Error('signed out while the board was on its way')
     /**
      * ⚠️ ASKED BEFORE ANY OF IT IS READ. Every `?? []` below turns a failure into "none", so a load
      * with a read missing goes no further: not shown, not cached, and `lastLogs` and `linked` stay
@@ -739,7 +837,11 @@ export function createSupabaseAdapter(
     if (landed && landed.at > at) {
       /* that board as this session has saved it since: `lastLogs` is its days with each save made
          from them, so the days on screen are the days the next save is compared against */
-      const later = shown({ ...landed.board, logs: [...lastLogs.values()] })
+      const later = shown({
+        ...landed.board,
+        logs: [...lastLogs.values()],
+        movies: placed(landed.board.movies),
+      })
       /* a load asked after that board has failed: the mark stays, so the screen and mustBeLoaded
          go on agreeing */
       return unloaded.length ? { ...later, loadFailed: unloaded } : later
@@ -841,7 +943,7 @@ export function createSupabaseAdapter(
          * a 0. And with what is still out on it: the write that failed may have a save waiting
          * behind it.
          */
-        const board = shown({ ...cached, logs: [...lastLogs.values()] })
+        const board = { ...shown({ ...cached, logs: [...lastLogs.values()] }), kept: true as const }
         return unloaded.length ? { ...board, loadFailed: unloaded } : board
       }
       return loadAll()
@@ -937,11 +1039,73 @@ export function createSupabaseAdapter(
       })
     },
     async saveMovie(m: Movie) {
-      await saveNew('circuit_movies', movieToRow(m))
+      return inTurn(titleOut, m.id, () => saveTitle(m))
     },
+    /**
+     * ⚠️ NO ROW BACK IS NOT AN ERROR HERE EITHER. You are sent a title you once rated in a circuit you
+     * have left, and it is not yours to remove: the delete reached nothing, and it was taken off the
+     * screen as if it had gone. So when nothing was reached the title is looked for.
+     */
     async deleteMovie(id: ID) {
-      await must(sb.from('circuit_movies').delete().eq('id', id))
-      wroteItem('circuit_movies', id, false)
+      return inTurn(titleOut, id, async () => {
+        const title = () => sb.from('circuit_movies')
+        const gone = await must(
+          answered((off) => title().delete().eq('id', id).select('id').abortSignal(off)),
+        )
+        if (!gone.data?.length) {
+          const still = await must(
+            answered((off) => title().select('id').eq('id', id).abortSignal(off)),
+          )
+          if (still.data?.length)
+            throw new CellRefused('only people in its circuit, or whoever added it, can remove it')
+        }
+        wroteItem('circuit_movies', id, false)
+      })
+    },
+    /**
+     * ⚠️ WHAT MAY MOVE IS ASKED IN THE UPDATE ITSELF: yours, and in no circuit. The policy alone would
+     * let any member of a circuit take a title out of it, and what this device knows can be old. One
+     * that is neither is no row, which is a no.
+     *
+     * ⚠️ AND THE ROW THAT COMES BACK IS WHAT SAYS IT MOVED. With the draft applied
+     * (docs/2027-01-01-a-title-moves-once.DRAFT.sql) a move that is not allowed answers with the row as
+     * it was, and no error.
+     *
+     * Anything but a yes is looked into once before it is called a no. The answer can have been lost
+     * with the move made, and then pressing again finds a title in a circuit and no row to move: "It was
+     * not moved", about one that had been.
+     */
+    async moveMovie(id: ID, groupId: string) {
+      const me = peekPersistedUserId()
+      if (!me) throw new NotMoved()
+      return inTurn(titleOut, id, async () => {
+        type Rows = { data: { group_id: string | null }[] | null; error: { code?: string } | null }
+        /* no answer at all is an answer with no code, which is how supabase-js puts it too */
+        const ask = (q: (off: AbortSignal) => PromiseLike<Rows>) =>
+          answered(q).catch((): Rows => ({ data: null, error: { code: '' } }))
+        const there = (r: Rows) => r.data?.[0]?.group_id === groupId
+        const moved = await ask((off) =>
+          sb
+            .from('circuit_movies')
+            .update({ group_id: groupId })
+            .eq('id', id)
+            .eq('created_by', me)
+            .is('group_id', null)
+            .select('id, group_id')
+            .abortSignal(off),
+        )
+        if (!there(moved)) {
+          const now = await ask((off) =>
+            sb.from('circuit_movies').select('id, group_id').eq('id', id).abortSignal(off),
+          )
+          const answeredNo = !moved.error || !!moved.error.code
+          if (!there(now)) throw new NotMoved(!!now.error && !answeredNo)
+        }
+        movedTo.set(id, { group: groupId, at: asked })
+        /* and the board kept for next visit, which opens on it, as a write that fails does */
+        const kept = readCloudCache(cacheKey)
+        if (kept) writeCloudCache(cacheKey, { ...kept, movies: placed(kept.movies) })
+      })
     },
     async saveWatchlist(w: WatchlistItem) {
       await must(sb.from('circuit_watchlist').upsert(wlToRow(w)))
@@ -950,7 +1114,9 @@ export function createSupabaseAdapter(
       await must(sb.from('circuit_watchlist').delete().eq('id', id))
     },
     async savePool(p: Pool) {
-      await saveNew('pools', poolToRow(p))
+      const row = poolToRow(p)
+      if (!onServer.pools.has(p.id) && (await addRow('pools', row))) return
+      await must(sb.from('pools').upsert(row))
     },
     async deletePool(id: ID) {
       await must(sb.from('pools').delete().eq('id', id))
@@ -976,25 +1142,55 @@ export function createSupabaseAdapter(
        cannot reach any other. */
     async saveRating(r: Rating) {
       mustBeLoaded('saveRating')
-      await must(
-        sb.from('circuit_ratings').upsert(
-          {
-            movie_id: r.movieId,
-            user_id: r.userId,
-            score: r.score,
-            icons: r.icons ?? null,
-            review: r.review ?? null,
-            updated_at: new Date().toISOString(),
-          },
-          { onConflict: 'movie_id,user_id' },
-        ),
-      )
+      /* asked now and not at its turn: a title refused while this waits is still its answer */
+      const title = titleOut.get(r.movieId)
+      return inTurn(ratingOut, ratingId(r.movieId, r.userId), async () => {
+        await titleThere(r.movieId, title)
+        const { error } = await answered((off) =>
+          sb
+            .from('circuit_ratings')
+            .upsert(
+              {
+                movie_id: r.movieId,
+                user_id: r.userId,
+                score: r.score,
+                icons: r.icons ?? null,
+                review: r.review ?? null,
+                updated_at: new Date().toISOString(),
+              },
+              { onConflict: 'movie_id,user_id' },
+            )
+            .abortSignal(off),
+        )
+        /* ⚠️ WHAT SOMEBODY ELSE DID MEANWHILE, and it was called "a bug here": the title was removed, or
+           you are not in its circuit now. The policy and the key it hangs on each say it in their way */
+        if (error && (error.code === NO_SUCH_ROW || /row-level security/i.test(error.message)))
+          throw new CellRefused('that title is gone, or isn’t yours to rate any more')
+        if (error) throw new Error(error.message)
+      })
     },
     async deleteRating(id: ID) {
       mustBeLoaded('deleteRating')
       const [movieId, userId] = id.split('::')
       if (!movieId || !userId) return
-      await must(sb.from('circuit_ratings').delete().eq('movie_id', movieId).eq('user_id', userId))
+      const title = titleOut.get(movieId)
+      return inTurn(ratingOut, id, async () => {
+        try {
+          await titleThere(movieId, title)
+        } catch {
+          return /* a title that was not kept has no rating to clear */
+        }
+        await must(
+          answered((off) =>
+            sb
+              .from('circuit_ratings')
+              .delete()
+              .eq('movie_id', movieId)
+              .eq('user_id', userId)
+              .abortSignal(off),
+          ),
+        )
+      })
     },
     subscribe(onExternalChange) {
       emitExternal = onExternalChange

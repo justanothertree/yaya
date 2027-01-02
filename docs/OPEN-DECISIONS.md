@@ -7695,3 +7695,222 @@ Defaults taken, each easy to change:
 `#profile?u=evan` and `#profile?demo=1`. Production still answers 105 beside "movies rated" on
 both, which is today's every-kind count. **Not checked:** those cards after this draft, which
 needs the SQL applied — then a stranger should be shown 83 films.
+
+---
+
+## 113. Ratings for new members (1 Jan 2027)
+
+On `feat/ratings-for-new-members`. A member in no circuit can add a title and rate it. Nothing is made for
+them: no circuit, no fitness board, no chat room. The title is in no circuit, and it is on nobody else's
+board ("Just me").
+
+**Waiting for your yes.** The app works without any of these:
+
+- **A title moves once** (113c): one rule in the database that only the app keeps today. Drafted.
+- **Your own page counts every film you have rated** (113aa). Drafted.
+- **"Or is an admin" comes out of the rule on who may read a title** (113h), so other people's "Just me"
+  titles stop reaching your browser. Nothing drafted yet.
+- **"Babes" is not offered any more** (113w). Done already, and a guess at what you meant, so check it.
+
+**Who a title lists.** In a circuit: that circuit's people, you, and anybody else who rated it. In no
+circuit: you, and anybody who rated it. "X of Y rated", the columns and the stats use the same list, so a
+stranger whose board is public is in none of them. Nobody's visibility changed.
+
+**Other people's scores wait for yours.** "Rate it" is a filled button on every title you have not rated.
+Until you give a score you see who has rated it, and not their score, note or photo (113ad).
+
+**Feed is confirmed, not widened.** What decides whether anybody else sees a new member's rating:
+
+- **An age, or being opted in.** Feed shows a member to nobody else until you record them as an adult, or
+  they are opted in. A minor stays out until they are opted in. No screen sets the opt-in yet.
+- **Their own Activity setting, which starts at "Only me".** So recording an adult shows no rating to
+  anybody by itself. The member has to share their Activity too.
+- **Where the title is.** A title in a circuit shows its ratings to that circuit. A "Just me" title shows
+  them to whoever added it. Somebody who has rated a title keeps seeing it after they leave.
+
+So a friend who is not in the circuit does not see its ratings, in Feed or on the member's page. Being
+the admin does not change that. It stays so unless you decide otherwise.
+
+The notice in Admin now says: "Until you set one, nobody else sees their posts in Feed, ratings included.
+New accounts start this way on purpose." After you record an adult it no longer says their posts are in
+Feed now, because for a new account that was not so.
+
+**Where a title goes, and moving one.** The Add dialog always says which circuit a new title goes into, or
+"Just me". A title's own dialog always says where it is. A "Just me" title you added has "Move to circuit"
+if you are in a circuit and nobody else has rated it. It names who will see it and asks before it moves
+anything. The title's ratings, notes and photos go with it.
+
+**The draft: a title moves once.** The database is looser than the app. Today it lets whoever added a
+title put it, with its ratings, into a circuit they are not in. It lets anybody in two circuits carry one
+circuit's titles into the other. And a page still running the app from before this change puts a moved
+title back with its next edit.
+
+The draft adds one rule to one function: a title goes out of "Just me", when the person who added it asks,
+into a circuit they are in. Anything else keeps the circuit it has. It touches no row and nobody's access.
+It is `docs/2027-01-01-a-title-moves-once.DRAFT.sql`, with its way back beside it. It refuses to run if
+production's function is not the one it was written from, and refuses a second run.
+
+**The signed-out demo** is as it was, apart from the new rating dialog, a TV show in the list, one line
+about "+ Custom", and words that fit the thing rated. Nothing waits there.
+
+Defaults taken, each easy to change:
+
+- **113a. Friends outside a circuit do not see its ratings.** The other choice would show one circuit's
+  ratings to people who were never in it.
+- **113b. A new account's Activity still starts at "Only me"**, and the age rules are as they were. The
+  other choice is to start it at Friends, which would show ratings and workouts as soon as an age is
+  recorded.
+- **113c. The SQL stays a draft** until you say yes. Until then only the app holds the rule.
+- **113d. A move that is not allowed is put back without a word, and the rest of that edit is saved.** The
+  other choice is to refuse it with an error, which would lose edits from pages loaded before the change:
+  they send the old circuit every time.
+- **113e. Never between circuits, and never back to "Just me".** A second move would show one circuit's
+  ratings to another.
+- **113f. You have no extra say over a move as the admin**, because moving a title shows people's ratings
+  to other people. The SQL editor still moves anything.
+- **113g. A title that does not say who added it cannot be moved by anybody signed in.** That is 178
+  titles, all from before the database kept it (read 1 Jan 2027). None of them is in "Just me".
+- **113h. Your board leaves out the "Just me" titles of other people.** The rule on who may read a title
+  ends with "or is an admin", so your account is sent every title, with its name and without its rating.
+  The board listed them, and so did the pool's list of things to add, where one press would have shown a
+  name to friends. Now both have one only if you added it or rated it. **This is only what the page draws:
+  the name still reaches your browser.** Since 30 Oct the site's rule has been "Only me means no one else,
+  owner included". To hold it here, "or is an admin" has to come out of that one rule, which needs your
+  yes. **Nothing has been drafted or applied.** Until then the site says such a title is in no circuit, and
+  does not promise that nobody could ever see it.
+- **113i. Somebody who rated a title and whose name you cannot see is listed as "A member"**, in grey. Their
+  score was in the average before, with nobody beside it. The other choice is to leave both out.
+
+Adding and moving a title:
+
+- **113j. A built-in category's own name, typed by hand in any case, now counts as it:** "tv", "Movies",
+  "beers". What is stored is not changed. Your one title filed "T.V." stays a category of its own, though
+  its dialog asks TV's questions. The other choice is to fold it in.
+- **113l. A new title starts on the circuit you are looking at**, else the one with the most titles, as
+  before. The other choice is to start on "Just me", so nothing is shared until you pick.
+- **113m. If you leave that circuit with the dialog open, the title becomes "Just me"** and the dialog says
+  so. The other choice is another of your circuits, which would show it to people nobody mentioned.
+- **113o. Editing a title somebody else has deleted is refused.** The other choice is the old way, where
+  your edit brought it back as a new title of yours.
+- **113p. A title somebody else has rated cannot be moved**, because that would show their score and note
+  to people they did not choose. The other choice is to allow it and name whose rating goes too. The
+  draft SQL does not hold this one. Its first check counts such titles, and there were none.
+- **113q. In more than one circuit, you pick which one it moves to.** Nothing is picked for you. If the
+  app cannot read who is in it, there is only Retry. Closing the dialog while a title is moving does not
+  stop it, and a message says how it ended.
+
+The rating dialog:
+
+- **113t. The words for a score:** really bad, bad (20), okay (40), decent (60), good (70), really good
+  (80), excellent (90), perfect (100). They are one short table, `src/circuit/ui/scoreWords.ts`.
+- **113v. Save waits for a photo that is still going up**, with "Save without it" when there is anything
+  else to save. It used to close, and the rating was saved with no photo.
+- **113w. "Babes" is not offered any more**, because you asked for PG. You did not name it, so check this
+  one. The two ratings that have it keep it until somebody takes it off.
+- **113x. Films keep today's tags, "woke" and "gross" among them.** The other categories have short lists
+  of their own, in `src/circuit/ui/rateWords.ts`. TV shows get the same three tips of the cap as films.
+
+Small ones in the two dialogs:
+
+- **113k.** "+ Custom" with nothing typed files the title under Other, and says so. Or hold Add back.
+- **113n.** A title added somewhere you are not looking gets a short message saying where it went. So does
+  any title you add when you are in two circuits or more. Or switch the board to that circuit.
+- **113r.** "Add more" stays shut and says how many extras there are. Or open by itself when there are some.
+- **113s.** A score lights the nearest of the ten, a half going up, so 85 lights the 9. 0 to 4 light the 1,
+  because there is no tap for 0.
+- **113u.** Tapping a vibe that is on takes all of it off, and the + beside it adds another. Or one at a
+  time, which is five taps for a stack of five.
+- **113y.** A tag you typed but did not add is saved with the rest. Or left out.
+- **113z.** If you rate one title on two devices at once, the last Save wins, except for the photo.
+
+Your own page, and a second draft:
+
+- **113aa. Your own page will count every film you have rated, and that number tells only you.** This is
+  `docs/2027-01-01-your-own-films-count-on-your-page.DRAFT.sql`. It changes one function and no access,
+  and **it waits for your yes**. Until then a member in no circuit has no Movies card on their own page,
+  and one in a circuit sees a number that leaves out their "Just me" films.
+- **113ab. Until it is applied, your own page says "7 movies rated in your circuits"**, which is exactly
+  what is counted. The change that records it must take those last three words off straight after.
+- **113ac. A film rated in a circuit you have left counts on your own page too**, because you can still
+  open it. The other choice is to leave those out, as today.
+
+Scores that wait for yours:
+
+- **113ad. You see who has rated a title, and not the score, vibes, note or photo, until you have given it
+  a score.** The other choice is everybody's from the start, as before: make `HIDE_UNTIL_RATED` false in
+  `src/circuit/ui/asSeen.ts`, and every line about waiting goes with it. **This is what the page draws, not
+  a lock.** The scores still come to your browser. Feed and the activity on a profile still say "Rated
+  Heat 82", and a circuit that is fully public still shows its board to people who are not signed in.
+- **113ae. Nobody is an exception:** not you as the admin, not whoever added the title, not a circuit's
+  owner. The other choice is to let one of them see everything before they rate.
+- **113af. Only a score counts as having rated.** A note or a photo without one keeps the others hidden,
+  and clearing your score hides them again. The other choice is that a note is enough.
+- **113ag. The board says "Rated" under each person who has, and "Hidden" under Avg.** The other choice is
+  a blank, which looks like nobody has rated it.
+- **113ah. When you sort by score, titles you have not rated come last, in order of name.** Your own
+  column, lowest first, starts with them, so that is the way to see them together. The other choice is the
+  order they were added. Their order by score would give the scores away.
+- **113ai. The stats and a person's page work out averages only from titles you have rated**, and say so.
+  "How many they have rated" still counts everything. The other choice is averages over every title, which
+  gives away the score of any that only one person has rated.
+- **113aj. The heading of the board says "9 titles"**, where it said "9 rated", because you may not have
+  rated most of them. The other choice is "2 of 9 rated".
+- **113ak. A saved "again" answer is in the words of its category:** "Always playing it" for a game, where
+  it said "Forever". The other choice is the film words for everything.
+- **113al. A note or photo from somebody who gave no score is said to be there**, and waits like a score
+  does. The question before a title is removed counts it. The other choice is to show it straight away.
+
+Put right after the reviews of the whole branch:
+
+- **113am. Undo does not take back a title somebody else has rated since**, because their rating would go
+  with it. ✕ still removes it, and says what goes. The other choice is to ask the same question on Undo.
+- **113an. Save in the rating dialog waits until the board has been fetched**, with "Getting the latest
+  ratings…". It opens on the copy this device kept, and Save wrote that over a newer rating of yours from
+  your phone. If yours had changed, the dialog takes the new one and keeps each part you have filled in
+  since you opened it, and says so. After 15 seconds of waiting it offers Retry. The other choice is to
+  ask which to keep.
+- **113ao. With every circuit in view, "Just me" is beside the date of a title you kept to yourself.** The
+  other choice is the circuit's name beside every title, which is a line more on a phone.
+- **113ap. In a circuit you are not in, a title you are sent as the admin says its ratings cannot be seen
+  from here**, and has no "Rate it", which the database refuses. ✕ is still there, since you may remove
+  it. The other choice is to leave such titles off your board.
+- **113aq. "Most prolific" needs two people who have rated something**, and the list of averages has only
+  people who have given a score. "Most divisive" and "Strongest consensus" need two titles that people
+  disagree on by different amounts.
+- **113ar. Left and right no longer walk to the next room while a dialog is open.** One press took the
+  rating dialog away, with what had been filled in. This reaches every room, not only Ratings. The other
+  choice is to stop them only in the rating dialog.
+
+**Left for later:** a "want to watch" or "watching" state, and looking up posters. The pool already is
+"want to watch". "Watching" needs a new column in the database, and posters need an outside service and a
+key.
+
+**Seen on the way, and not changed:**
+
+- **Your published page and your achievements already count "Just me" films, and tell other people.** They
+  give the number and never the titles. Leaving them out is one more line in the waiting public Movies
+  draft (section 108) for the first, and a draft of its own for the second.
+- **Feed never tells a member that nobody else sees their posts yet**, for want of an age or because
+  Activity is at "Only me". Worth a line on that page, if you want one.
+- **You can add a new title straight into any circuit**, by the same kind of rule.
+- **Somebody who has left a circuit still has ✕ on a title they rated there.** The database refuses it, and
+  the app now says why instead of taking it off the screen. It cannot tell them from you, who may.
+- **A pool somebody keeps to themselves** is sent to you by the same ending.
+- **The copy of the board a device keeps can outlast signing out**, if neither Ratings nor the Circuit was
+  opened on that visit. It is never shown to anybody else now, and it goes when the next person signs in
+  and opens either one. Until then it is still stored on the device.
+- **"Add me" can still be pressed beside a request you have just sent**, if a read fails right after you
+  join. Pressing it can make you a second board. A failed refresh no longer causes it here. The room's
+  first load can, and so can a failed read of your requests, as both can on the live site. It wants a fix
+  of its own.
+- **Deleting an account leaves its titles naming an account that is gone.** The database means to empty
+  that, and the function above puts it back. Nobody gains anything by it, but restoring a backup could
+  stop on it. It wants a draft of its own.
+
+**Checked here:** three sets of database checks, the two drafts and their two ways back, 39 wrong versions
+of the drafts, and ten faults planted in the functions Feed uses, each of which the checks caught. All
+three sets have passed on Supabase's own database too, in db guards. The board and the dialogs were used in
+Chrome at phone, tablet and desktop size, light and dark, and with the keyboard alone, against a stand-in
+for the server. The rating dialog was used in Firefox and in the engine Safari uses as well. **Not
+checked:** a real phone, a real screen reader, Safari itself, the live server, and the notice in the real
+Admin.

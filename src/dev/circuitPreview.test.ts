@@ -163,8 +163,8 @@ describe('the preview board with a server that takes time', () => {
     expect(holds()).toEqual({ 'pv-ex-quad': 12 })
   })
 
-  /* a review and a pool are added by an insert and edited by an upsert (saveNew), and either is a
-     write like a day's: answered when the lag says */
+  /* a review and a pool are added by an insert; a pool is edited by an upsert and a review by an update.
+     Each is a write like a day's: answered when the lag says */
   it('takes a new review and a new pool, and an edit of each, at the pace of any other write', async () => {
     const a = createPreviewCircuitAdapter()
     await a.load()
@@ -183,6 +183,29 @@ describe('the preview board with a server that takes time', () => {
     }
     await round()
     await round()
+  })
+
+  /* an edit says which columns it writes, and answers with no row when there is no title to write */
+  it('keeps a review and its rating, and edits only one that is there', async () => {
+    const a = createPreviewCircuitAdapter()
+    await a.load()
+    const film = { id: 'm-2', title: 'Ronin', kind: 'movie', ratings: {} }
+    await a.saveMovie(film)
+    await a.saveMovie({ ...film, kind: 'tv', groupId: 'elsewhere' })
+    await a.saveRating({ id: 'm-2::jo', movieId: 'm-2', userId: 'jo', score: 70 })
+    const now = async () => (await a.reload!()).movies.find((m) => m.id === 'm-2')
+    expect(await now()).toMatchObject({ title: 'Ronin', kind: 'tv', groupId: null })
+    expect((await a.reload!()).ratings).toMatchObject([{ movieId: 'm-2', score: 70 }])
+    await a.deleteMovie('m-2')
+    expect(await now()).toBeUndefined()
+    /* and its ratings go with it, as the server's do */
+    expect((await a.reload!()).ratings).toEqual([])
+    /* another device has it open still, which here is another adapter told of it before */
+    const b = createPreviewCircuitAdapter()
+    await b.saveMovie(film)
+    await a.deleteMovie('m-2')
+    await expect(b.saveMovie(film)).rejects.toThrow('that title is gone')
+    expect(await now()).toBeUndefined()
   })
 
   it('answers a read with what was held when it was asked, not when it lands', async () => {

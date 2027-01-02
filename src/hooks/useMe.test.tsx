@@ -131,6 +131,21 @@ describe('useMe', () => {
     expect(h.result.current.me).toMatchObject({ name: 'Ada Lovelace', username: 'ada2' })
   })
 
+  /* ⚠️ NOT THE GREETING, WHICH IS YOUR FULL NAME. Ratings names your column with this, in front of
+     everybody in the circuit, and the rest of the Circuit calls you by your first name alone */
+  it('what you are called is your first name, or your handle with none, or nobody yet', async () => {
+    const h = renderHook(() => useMe(true))
+    expect(h.result.current.called).toBe(null)
+    await settle()
+    expect(h.result.current.called).toBe('Ada')
+
+    answers = [ok([{ username: 'ada2', first_name: null, last_name: 'L' }])]
+    act(() => h.result.current.renamed('ada2'))
+    await settle()
+    expect(h.result.current.me.name).toBe('L')
+    expect(h.result.current.called).toBe('ada2')
+  })
+
   /* the risk the fix itself brings: a handle set by hand can be put back by a read that was
      already out when the rename landed, and answers with the handle as it was before it */
   it('a read still out when you rename cannot put the old handle back', async () => {

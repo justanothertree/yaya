@@ -116,6 +116,11 @@ export interface MovieRating {
   review?: MovieReview | null
   /** a member_pictures id — see Rating.picture, and useMoviesWithRatings, which carries it over */
   picture?: string | null
+  /** They gave it a score, and it is not shown to you until you have given yours: see asSeen. ⚠️ For
+   *  reading. It is put on where the board is drawn, and no row or save has it. */
+  scoreHidden?: true
+  /** The same, of a note, a photo or a vibe they left with no score */
+  reviewHidden?: true
 }
 
 /**
@@ -158,14 +163,18 @@ export interface Movie {
    * Everyone's ratings of this film, keyed by ACCOUNT.
    *
    * ⚠️ ASSEMBLED FOR READING, NEVER WRITTEN BACK. The rows live in `CircuitState.ratings`; this
-   * map is folded together where the board renders (see Movies.tsx) so the five screens that
-   * do `movie.ratings[rater.id]` carry on working untouched. Writing it back is what used to
+   * map is folded together for the screens that do `movie.ratings[rater.id]`, without the scores you
+   * are not shown yet (see useMoviesWithRatings). Writing it back is what used to
    * erase other people's reviews, so `movieToRow` no longer sends the column at all.
    */
   ratings: Record<ID, MovieRating>
-  /** Circuit (group) this film belongs to; server-set/preserved. New ones default to the
-   *  member's circuit via a DB trigger. Undefined in the signed-out demo. */
+  /** Circuit (group) this film belongs to. Null is in none: it is for whoever added it, and the
+   *  server also sends it to an admin (see `isForYou`). Undefined in the signed-out demo. */
   groupId?: string | null
+  /** the account that added it, null when that was not recorded. The server stamps it, so it is never
+   *  sent: on one just added here it is what the server will say. Undefined where it is not known: a
+   *  board kept from before this was read, or the signed-out demo. */
+  createdBy?: string | null
 }
 
 /**
@@ -252,6 +261,12 @@ export interface CircuitState {
    * boardLoad.ts. Absent on every board that loaded whole, and so on every board ever cached.
    */
   loadFailed?: string[]
+  /**
+   * This is the board this device kept from last time, with the one asked for still on its way. ⚠️ A
+   * rating on it can be an old one, and the rating dialog writes back all of what it was filled from, so
+   * Save waits. Never on the kept copy itself.
+   */
+  kept?: true
   /** Pools you own or are in. Optional so older cached boards deserialise unchanged. */
   pools?: Pool[]
   votes?: PoolVote[]

@@ -1,6 +1,6 @@
 // Group detail modal — all ratings for one movie, aggregated gut reactions + tag cloud.
 // A rating's photograph is drawn here too: see RatingPhoto at the foot of this file.
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useCircuit } from '../store'
 import { Modal } from './Modal'
 import {
@@ -10,55 +10,106 @@ import {
   SENTIMENT,
   TIPS,
   canRateAs,
-  ratersIn,
   scoreColor,
+  useMoviesWithRatings,
+  useYou,
 } from './movieMeta'
-import { peekPersistedUserId } from '../../finance/auth'
+import { ratersOf, ratingsUnseen } from './raters'
+import { countRatings, gaveScore, holdsBack, reviewOnly } from './asSeen'
+import { wordsFor } from './rateWords'
 import { useSeenPicture } from '../../pictures/seen'
 import { useBigPicture } from '../../pictures/useBigPicture'
 import { MovieRate } from './MovieRate'
+import { MoveTitle } from './MoveTitle'
 import { MoviePersonProfile } from './MoviePersonProfile'
 import { personInk } from '../personInk'
 import { kindOf, kindsPresent } from '../reviewKinds'
 import { circuitStore } from '../store'
+import { focusIsLoose } from '../../ui/dialogContract'
 import type { Movie, Person } from '../types'
 
-export function MovieDetail({ movie, onClose }: { movie: Movie; onClose: () => void }) {
-  const { people } = useCircuit()
+export function MovieDetail({
+  movie: opened,
+  onClose,
+  myName,
+}: {
+  movie: Movie
+  onClose: () => void
+  /** your display name, for your own card before any person row gives you one */
+  myName?: string | null
+}) {
+  const state = useCircuit()
+  const { people, movies } = state
+  const you = useYou(myName)
+  /**
+   * ⚠️ THE TITLE AS IT IS NOW, not as it was when this opened. The board hands over a copy, so a
+   * score given from in here was saved and the dialog under it went on saying "Not rated yet", with
+   * Rate to press again. Signed out it is still the copy: the demo is left exactly as it was.
+   */
+  const live = useMoviesWithRatings().find((m) => m.id === opened.id)
+  const movie = (you && live) || opened
   /* tapping a photograph opens it full-size over this dialog — see PhotoViewer's own note on
      why Escape has to be handled in the capture phase to close the photo and not the modal */
   const bigPicture = useBigPicture()
   const [editing, setEditing] = useState<Person | null>(null)
   const [personProfile, setPersonProfile] = useState<Person | null>(null)
 
-  // Raters = people you can see who are either movie-raters or have actually rated this film —
-  // not a hardcoded crew list, so a member viewing from another circuit still sees real names.
-  const raters = useMemo(() => {
-    /* WARNING the movie's OWN circuit, not the one you happen to be filtered to. A film belongs
-       to the circle that rated it, so opening it from "all circuits" must still offer that
-       circle's people — and anyone who has already rated it is kept whatever their membership
-       says now, or leaving a circuit would erase your scores from view. */
-    const circle = ratersIn(people, movie.groupId)
-    const ids = new Set<string>(circle.map((p) => p.id))
-    Object.keys(movie.ratings).forEach((id) => ids.add(id))
-    const order = (id: string) => {
-      const i = circle.findIndex((p) => p.id === id)
-      return i === -1 ? circle.length : i
-    }
-    /* ⚠️ the same account-vs-person id mismatch the board had: `ids` is account-keyed (from
-       ratersIn and from movie.ratings), while people[].id is the circuit_people id, so filtering
-       the raw list matched nobody and the detail view showed an average with no raters under it.
-       ratersIn('') is every person, account-keyed — the right pool to filter. */
-    const everyone = ratersIn(people, '')
-    const me = peekPersistedUserId()
-    if (me) ids.add(me)
-    return everyone.filter((p) => ids.has(p.id)).sort((a, b) => order(a.id) - order(b.id))
-  }, [people, movie.ratings, movie.groupId])
+  /* WARNING the movie's OWN circuit, not the one you happen to be filtered to. A film belongs
+     to the circle that rated it, so opening it from "all circuits" must still offer that
+     circle's people — and anyone who has already rated it is kept whatever their membership
+     says now, or leaving a circuit would erase your scores from view. */
+  const raters = useMemo(() => ratersOf(people, movie, you), [people, movie, you])
 
   /* only a signed-in member can retag; the demo sandbox has no account to attribute it to */
-  const canEdit = !!peekPersistedUserId()
+  const canEdit = !!you
+  /**
+   * ⚠️ WITH THE TITLE'S OWN RATINGS, NOT `movie`'s, which have everybody's rows folded in for reading
+   * (useMoviesWithRatings). Saved with those, the title held a copy of every score, and a copy is not
+   * taken away when its row is: a score cleared after a change of category stayed here and on the
+   * board, and the next Save put it back on the server.
+   */
+  const retag = (kind: string) => {
+    const ratings = movies.find((m) => m.id === movie.id)?.ratings ?? {}
+    void circuitStore.saveMovie({ ...movie, ratings, kind })
+  }
+  const gave = raters.filter((p) => gaveScore(movie.ratings[p.id])).length
   const scores = raters.map((p) => movie.ratings[p.id]?.score).filter((s): s is number => s != null)
   const avg = scores.length ? scores.reduce((a, b) => a + b, 0) / scores.length : null
+
+  /** sent to an admin without them, and not theirs to rate: nothing is said of who has or has not */
+  const unseen = !!you && ratingsUnseen(movie, you.id, state)
+  /** the ones with no score in them, which are said to be there while they wait for yours */
+  const reviews = countRatings(movie).reviews - (you && reviewOnly(movie.ratings[you.id]) ? 1 : 0)
+  const reviewsWait = Object.values(movie.ratings).some((r) => r?.reviewHidden)
+  /* yours to give, so `gave` is how many other people have. One that has gone is nobody's to rate */
+  const me =
+    you &&
+    live &&
+    !unseen &&
+    movie.ratings[you.id]?.score == null &&
+    raters.find((p) => p.id === you.id)
+  const toRate = !!me
+  const ownRate = useRef<HTMLButtonElement>(null)
+  const wasToRate = useRef(toRate)
+  /* ⚠️ THE BUTTON AT THE TOP GOES WHEN YOU HAVE RATED IT, AND THE FOCUS WITH IT, to the page behind the
+     dialog. Your own card's button is where it can be changed, so it goes there. Not while the rating is
+     being given: the focus is in that one until it shuts */
+  useEffect(() => {
+    if (editing) return
+    if (wasToRate.current && !toRate && focusIsLoose(document.activeElement, document.body, false))
+      ownRate.current?.focus()
+    wasToRate.current = toRate
+  }, [toRate, editing])
+
+  /* ⚠️ EVERYBODY'S SCORES COME ON TO THE PAGE AT ONCE, and somebody who cannot see that was told nothing.
+     Said when they do, and not of a title that was whole when it was opened */
+  const held = holdsBack(movie)
+  const wasHeld = useRef(held)
+  const [aloud, setAloud] = useState('')
+  useEffect(() => {
+    if (wasHeld.current !== held) setAloud(held ? '' : 'Scores are showing now.')
+    wasHeld.current = held
+  }, [held])
 
   // Sentiment distribution across all raters
   const sentDist = [0, 0, 0, 0, 0]
@@ -120,7 +171,8 @@ export function MovieDetail({ movie, onClose }: { movie: Movie; onClose: () => v
         >
           {movie.date && (
             <span className="muted" style={{ fontSize: '0.78rem' }}>
-              Watched {movie.date.slice(0, 7)}
+              {kindOf(movie.kind).watched ? 'Watched ' : ''}
+              {movie.date.slice(0, 7)}
             </span>
           )}
           {movie.rt && (
@@ -128,16 +180,17 @@ export function MovieDetail({ movie, onClose }: { movie: Movie; onClose: () => v
               🍅 {movie.rt}
             </span>
           )}
-          <span className="muted" style={{ fontSize: '0.78rem' }}>
-            {scores.length} of {raters.length} rated
-          </span>
+          {!unseen && (
+            <span className="muted" style={{ fontSize: '0.78rem' }}>
+              {gave} of {raters.length} rated
+            </span>
+          )}
           {/**
            * ⚠️ THE CATEGORY WAS WRITE-ONCE, and that is why the board looked like it was only
-           * for films. A review has been "a rated thing with a kind" for a while — reviewKinds ships
-           * movie, food, beer, drink, restaurant, game, music and other, plus anything somebody
-           * types — but the only place a kind could ever be set was the Add sheet. So every review
-           * made before kinds existed, and every one where the chip was missed on the way in, was
-           * stuck reading as a movie for good, with nothing anywhere to change it.
+           * for films. A review has been "a rated thing with a kind" for a while — REVIEW_KINDS, and
+           * anything somebody types — but the only place a kind could ever be set was the Add sheet.
+           * So every review made before kinds existed, and every one where the chip was missed on the
+           * way in, was stuck reading as a movie for good, with nothing anywhere to change it.
            *
            * ⚠️ Signed-in only, and the database has the final word: this is one more write that
            * RLS decides on, and a refusal rolls the store back and toasts like any other.
@@ -155,8 +208,8 @@ export function MovieDetail({ movie, onClose }: { movie: Movie; onClose: () => v
             >
               <span aria-hidden>{kindOf(movie.kind).emoji}</span>
               <select
-                value={movie.kind ?? 'movie'}
-                onChange={(e) => void circuitStore.saveMovie({ ...movie, kind: e.target.value })}
+                value={kindOf(movie.kind).id}
+                onChange={(e) => retag(e.target.value)}
                 style={{ fontSize: '0.78rem' }}
               >
                 {kindsPresent([movie.kind ?? '']).map((k) => (
@@ -168,6 +221,34 @@ export function MovieDetail({ movie, onClose }: { movie: Movie; onClose: () => v
             </label>
           )}
         </div>
+
+        {me && (
+          <div className="cz-rate-first">
+            <button type="button" className="btn" onClick={() => setEditing(me)}>
+              Rate it
+            </button>
+            <p className="muted">
+              {gave > 0
+                ? `${gave === 1 ? '1 person has' : `${gave} people have`} rated it.`
+                : reviews > 0
+                  ? `Nobody has given it a score yet. ${reviews === 1 ? '1 person' : `${reviews} people`} left a review without one.`
+                  : 'Nobody has rated it yet.'}
+              {held
+                ? ' Scores show once you’ve rated it.'
+                : reviewsWait &&
+                  (reviews === 1 ? ' It shows' : ' They show') + ' once you’ve rated it.'}
+            </p>
+          </div>
+        )}
+
+        {/* told when it is not on the board: the copy this opened with outlives a title that has gone */}
+        {you && <MoveTitle movie={movie} gone={!live} me={you.id} unseen={unseen} />}
+        {/* always here, so a reader hears it change */}
+        {you && (
+          <span className="sr-only" role="status">
+            {aloud}
+          </span>
+        )}
 
         {/* Gut reactions */}
         {sentDist.some((c) => c > 0) && (
@@ -273,24 +354,36 @@ export function MovieDetail({ movie, onClose }: { movie: Movie; onClose: () => v
         )}
 
         {/* Per-rater cards */}
-        <div
-          className="muted"
-          style={{
-            fontSize: '0.7rem',
-            fontWeight: 700,
-            letterSpacing: '0.06em',
-            marginBottom: '0.5rem',
-          }}
-        >
-          RATINGS
-        </div>
+        {!unseen && (
+          <div
+            className="muted"
+            style={{
+              fontSize: '0.7rem',
+              fontWeight: 700,
+              letterSpacing: '0.06em',
+              marginBottom: '0.5rem',
+            }}
+          >
+            RATINGS
+          </div>
+        )}
         <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
-          {raters.map((p) => {
+          {(unseen ? [] : raters).map((p) => {
             const r = movie.ratings[p.id]
             const rv = r?.review
             const sentItem = rv?.sentiment != null ? SENTIMENT[rv.sentiment] : null
             const rewItem = rv?.rewatch != null ? REWATCH.find((x) => x.v === rv.rewatch) : null
             const recItem = rv?.rec ? REC.find((x) => x.v === rv.rec) : null
+            /* what there is to say when a card has nothing else in it. A note with no score is shown
+               like any other once you have rated it, and until then it is said to be there */
+            const word =
+              !r || (!!you && p.id !== you.id && !gaveScore(r) && !reviewOnly(r))
+                ? 'Not rated yet'
+                : r.scoreHidden
+                  ? 'Rated'
+                  : r.reviewHidden
+                    ? 'Review, no score'
+                    : null
             // stack repeated reactions multiplicatively: 🔥🔥🔥 → 🔥×3 (counted here, sized in JSX)
             const vibeCounts = new Map<string, number>()
             for (const id of r?.icons ?? []) {
@@ -361,7 +454,9 @@ export function MovieDetail({ movie, onClose }: { movie: Movie; onClose: () => v
                           </span>
                         ))}
                         {recItem && <span title={recItem.l}>{recItem.e}</span>}
-                        {rewItem && <span title={rewItem.l}>{rewItem.e}</span>}
+                        {rewItem && (
+                          <span title={wordsFor(movie.kind).answers[rewItem.v]}>{rewItem.e}</span>
+                        )}
                       </span>
                     )}
                   </span>
@@ -397,7 +492,16 @@ export function MovieDetail({ movie, onClose }: { movie: Movie; onClose: () => v
                          somebody taps to write a review. A min-height cannot reflow anything —
                          the row is already taller than this — so it costs the look nothing. */
                       <button
+                        ref={you ? ownRate : undefined}
                         className="btn"
+                        /* there is one, and it is yours. Signed out everybody has one */
+                        aria-label={
+                          !you
+                            ? undefined
+                            : r?.score != null
+                              ? `Edit your rating, ${r.score} now`
+                              : `Rate ${movie.title}`
+                        }
                         style={{ fontSize: '0.7rem', padding: '2px 8px', minHeight: 24 }}
                         onClick={() => setEditing(p)}
                       >
@@ -454,9 +558,9 @@ export function MovieDetail({ movie, onClose }: { movie: Movie; onClose: () => v
                  * asked for the URL.
                  */}
                 <RatingPhoto id={r?.picture} who={p.name} onPhoto={bigPicture.open} />
-                {!r && (
+                {word && (
                   <span className="muted" style={{ fontSize: '0.8rem' }}>
-                    Not rated yet
+                    {word}
                   </span>
                 )}
               </div>
@@ -483,6 +587,7 @@ export function MovieDetail({ movie, onClose }: { movie: Movie; onClose: () => v
           personName={personProfile.name}
           color={personProfile.color}
           viewGroup={movie.groupId ?? ''}
+          myName={myName}
           onClose={() => setPersonProfile(null)}
         />
       )}

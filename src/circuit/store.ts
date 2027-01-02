@@ -6,12 +6,14 @@
 // store keeps a 30-step undo/redo history. Signing in or out resets it; a realtime
 // change from somebody else does not — see adoptState for why.
 import { CellRefused } from './cellRefused'
+import { NotMoved } from './notMoved'
 import { BoardNotLoaded, boardToShow } from './boardLoad'
 import { isBare, stepDay } from './sessions'
 import { useSyncExternalStore } from 'react'
 import type { CircuitAdapter } from './adapter'
 import { showToast } from './toast'
-import { isAuthDenial } from '../finance/auth'
+import { answered } from '../auth/answered'
+import { isAuthDenial, peekPersistedUserId } from '../finance/auth'
 import type {
   CircuitState,
   DayLog,
@@ -49,14 +51,28 @@ export interface CircuitStore {
   deleteLog(id: ID, shown?: DayLog): Promise<void>
   saveMovie(m: Movie): Promise<void>
   deleteMovie(id: ID): Promise<void>
+  /**
+   * Put a title you added, and that is in no circuit, into one you are in.
+   *
+   * ⚠️ NOT LIKE THE REST OF THESE. It shows people something, so nothing on the board changes until the
+   * server says it has moved. It throws NotMoved when it has not, for the dialog to say, and it is not
+   * in the undo history: a title is not taken back out of a circuit.
+   */
+  moveMovie(id: ID, groupId: string): Promise<void>
   saveWatchlist(w: WatchlistItem): Promise<void>
   deleteWatchlist(id: ID): Promise<void>
   savePool(p: Pool): Promise<void>
   deletePool(id: ID): Promise<void>
   saveVote(v: PoolVote): Promise<void>
   deleteVote(id: ID): Promise<void>
-  saveRating(r: Rating): Promise<void>
+  /**
+   * Whether it landed. When it did not, the store has said why and taken it back off the board, so
+   * there is nothing to hang a photo on and nothing more to say.
+   */
+  saveRating(r: Rating): Promise<boolean>
   deleteRating(id: ID): Promise<void>
+  /** circuit_rating_picture has taken this, so the board has it. ⚠️ It writes nothing: that call did. */
+  pictureHung(id: ID, picture: string | null): void
 }
 
 function upsert<T extends { id: ID }>(arr: T[], item: T): T[] {
@@ -88,12 +104,32 @@ const METHOD = {
   ratings: { save: 'saveRating', del: 'deleteRating' },
 } as const
 
+/**
+ * A rating as the board will have it once it is saved.
+ *
+ * ⚠️ A SAVE SAYS NOTHING ABOUT THE PHOTO, here or on the server: circuit_rating_picture is the only
+ * thing that writes it. Painted as it was sent, a save took the photo off the board; an undo, a redo
+ * and the replay below each put back the one there was when they were made.
+ */
+const withItsPhoto = (s: CircuitState, r: Rating): Rating => ({
+  ...r,
+  picture: s.ratings?.find((x) => x.id === r.id)?.picture,
+})
 function applyOpToState(s: CircuitState, op: Op): CircuitState {
+  if (op.kind === 'save' && op.coll === 'ratings')
+    op = { ...op, item: withItsPhoto(s, op.item as Rating) }
   /* ⚠️ `?? []`: pools and votes are optional on CircuitState so a board cached before they
      existed still deserialises, and a cached board is exactly what the first op lands on */
   const arr = (s[op.coll] ?? []) as Array<{ id: ID }>
-  if (op.kind === 'save') return { ...s, [op.coll]: upsert(arr, op.item as { id: ID }) }
-  return { ...s, [op.coll]: removeById(arr, op.id) }
+  if (op.kind === 'delete') return { ...s, [op.coll]: removeById(arr, op.id) }
+  let item: Entity = op.item
+  if (op.coll === 'movies') {
+    /* ⚠️ A SAVE OF A TITLE THAT IS THERE DOES NOT SAY WHICH CIRCUIT IT IS IN, here or on the server. An
+       undo, a redo and the replay below each hold the title as it was, which can be before it moved */
+    const there = s.movies.find((m) => m.id === item.id)
+    if (there) item = { ...(item as Movie), groupId: there.groupId }
+  }
+  return { ...s, [op.coll]: upsert(arr, item) }
 }
 /**
  * The day on screen that a save or a clear is about to replace, and null when the board shows no
@@ -202,9 +238,21 @@ export function createCircuitStore(): CircuitStore {
    * real race, and the reason this outlives the promise resolving — it stops the row flickering
    * out and back. After a few seconds the server is simply right and we stop arguing with it.
    */
-  const recent = new Map<string, { op: Op; at: number }>()
+  const recent = new Map<string, { op: Op; at: number; out: boolean }>()
   const RECENT_MS = 4000
-  /** the refresh that is out, and the one to run after it — see refresh */
+  /**
+   * ⚠️ AND A TITLE OR A RATING WITH NO ANSWER YET IS NOT "AFTER A FEW SECONDS". On a slow phone an add
+   * took longer than that, a board landed without it, and the title just added went off the screen until
+   * the next one. So those two stay while they are out, and the few seconds start with the answer. Only
+   * those two: the adapter gives up on one after fifteen seconds, and the rest can wait for ever.
+   */
+  const held = ({ op, out }: { op: Op; out: boolean }) =>
+    out && (op.coll === 'movies' || op.coll === 'ratings')
+  /** how many refreshes have been sent, which of them is on screen, and who waits for which */
+  let asked = 0
+  let shown = 0
+  const waiting = new Map<number, () => void>()
+  /** the refresh that is out, or has been for too long to wait for, and the one to run after it */
   let refreshing: Promise<void> | null = null
   let queued: Promise<void> | null = null
 
@@ -249,7 +297,10 @@ export function createCircuitStore(): CircuitStore {
     if (a)
       void a
         .load()
-        .then(replaceState)
+        .then((next) => {
+          /* somebody else's, when they have signed in since */
+          if (adapter === a) replaceState(next)
+        })
         .catch(() => undefined)
   }
   const clearHistory = () => {
@@ -292,7 +343,7 @@ export function createCircuitStore(): CircuitStore {
     let out = next
     // insertion order, so several edits to the same board replay in the order they were made
     for (const [key, entry] of recent) {
-      if (now - entry.at > RECENT_MS) {
+      if (!held(entry) && now - entry.at > RECENT_MS) {
         recent.delete(key)
         continue
       }
@@ -307,15 +358,42 @@ export function createCircuitStore(): CircuitStore {
    * the board we are about to fetch would paint the edit back on — the precise illusion that
    * reload exists to dispel.
    */
-  const runOp = (op: Op, what: string, shown?: DayLog | null): Promise<void> => {
+  const runOp = (op: Op, what: string, shown?: DayLog | null): Promise<boolean> => {
     const key = opKey(op)
-    recent.set(key, { op, at: Date.now() })
-    return persistOp(need(), op, shown).catch((err) => {
-      recent.delete(key)
-      persistFailed(what, err)
-    })
+    const mine = { op, at: Date.now(), out: true }
+    recent.set(key, mine)
+    return persistOp(need(), op, shown).then(
+      () => {
+        if (held(mine)) mine.at = Date.now()
+        mine.out = false
+        return true
+      },
+      (err) => {
+        /* and not a later write of the same thing, which may land */
+        if (recent.get(key) === mine) recent.delete(key)
+        persistFailed(what, err)
+        return false
+      },
+    )
   }
-  const dispatch = (op: Op, record: boolean, shown = dayShown(state, op)): Promise<void> => {
+  /**
+   * The title a step would delete from under somebody else's rating of it, or null.
+   *
+   * ⚠️ UNDO HAS NO QUESTION IN FRONT OF IT. ✕ says what goes with a title; taking back "I added Fargo" is
+   * the same delete, a rating goes with its title, and it was somebody else's writing that went. Signed
+   * out there is nobody else's: the demo's undo is as it was.
+   */
+  const ratedByOthers = (op: Op): Movie | null => {
+    const me = peekPersistedUserId()
+    if (!me || op.kind !== 'delete' || op.coll !== 'movies') return null
+    if (!state.ratings?.some((r) => r.movieId === op.id && r.userId !== me)) return null
+    return state.movies.find((m) => m.id === op.id) ?? null
+  }
+  /** What most writes are: if it did not land that has been said, and nobody asks. */
+  const dispatch = (op: Op, record: boolean, shown?: DayLog | null): Promise<void> =>
+    sendOp(op, record, shown).then(() => undefined)
+  /** The same, answering whether it landed. */
+  const sendOp = (op: Op, record: boolean, shown = dayShown(state, op)): Promise<boolean> => {
     const inv = inverseOf(state, op)
     state = applyOpToState(state, op)
     if (record) {
@@ -330,11 +408,15 @@ export function createCircuitStore(): CircuitStore {
   /** One entry taken back or put again, and kept for the other button. */
   const step = (entry: HistEntry, was: Op, to: Op, onto: HistEntry[], what: 'undo' | 'redo') => {
     const op = stepOp(state, was, to)
-    if (!op) {
-      /* the entry goes: it is about a number that is not there any more */
+    const rated = op && ratedByOthers(op)
+    if (!op || rated) {
+      /* the entry goes: it is about a number, or a title, that is not as it was any more */
       refreshHist()
       emit()
-      showToast(`Not ${what === 'undo' ? 'undone' : 'redone'} — that day has changed since`)
+      showToast(
+        `Not ${what === 'undo' ? 'undone' : 'redone'} — ` +
+          (rated ? `somebody else has rated “${rated.title}”` : 'that day has changed since'),
+      )
       return Promise.resolve()
     }
     const shown = dayShown(state, op)
@@ -342,10 +424,10 @@ export function createCircuitStore(): CircuitStore {
     onto.push(entry)
     refreshHist()
     emit()
-    return runOp(op, what, shown)
+    return runOp(op, what, shown).then(() => undefined)
   }
 
-  return {
+  const store: CircuitStore = {
     async init(a) {
       if (adapter === a) return
       if (unsub) {
@@ -360,10 +442,16 @@ export function createCircuitStore(): CircuitStore {
          succeeded — and the next cell typed on that day sent the wiped one back to its old value
          as if that had been typed (review, 10 Dec 2026). `recent` was cleared a line above, so
          all it can hold here is writes made on THIS adapter since. */
-      replaceState(withRecent(await a.load()))
+      const first = await a.load()
+      /* ⚠️ AND NOT ONCE ANOTHER HAS TAKEN OVER, here and below. Somebody signed out, or somebody else
+         signed in, while this was on its way: it was painted over theirs, and then listened to */
+      if (adapter !== a) return
+      replaceState(withRecent(first))
       // Every board from elsewhere lands straight away — including the echo of our own write,
       // which is why `recent` exists to put the last few seconds of our edits back on top.
-      unsub = a.subscribe((external) => adoptState(withRecent(external)))
+      unsub = a.subscribe((external) => {
+        if (adapter === a) adoptState(withRecent(external))
+      })
     },
     /**
      * ⚠️ THE CIRCUIT OPENING AGAIN FETCHES THE BOARD AGAIN (OPEN-DECISIONS §20b, Evan's answer of
@@ -381,8 +469,8 @@ export function createCircuitStore(): CircuitStore {
      * The one in flight was asked before whatever the new caller just did, so dropping the call
      * dropped the very change it was made for: a circuit joined while the Circuit was refreshing
      * was not on the board (found 4 Dec 2026). Every caller in that window shares the one run
-     * after, so a burst still costs two fetches, and each caller's promise settles once the board
-     * includes the moment it asked.
+     * after, so a burst still costs two fetches, and each caller's promise settles once a board that
+     * includes the moment it asked has come, or the one it asked for has failed.
      *
      * ⚠️ THIS ORDERS refresh() AGAINST refresh() AND NOTHING ELSE. The room's first load, the
      * refresh behind a kept board and a friend's edit all fetch the board too, outside this queue —
@@ -400,17 +488,42 @@ export function createCircuitStore(): CircuitStore {
       }
       const a = adapter
       const reload = a.reload!
-      refreshing = (async () => {
+      const mine = ++asked
+      const told = new Promise<void>((done) => waiting.set(mine, done))
+      const answer = (async () => {
+        let whole = false
         try {
           const next = await reload()
-          if (adapter === a) adoptState(withRecent(next))
+          /* not over the answer to one asked for since, when it comes after it */
+          if (adapter === a && mine > shown) {
+            shown = mine
+            whole = !next.loadFailed?.length
+            adoptState(withRecent(next))
+          } else if (adapter === a && !next.loadFailed?.length && state.loadFailed?.length) {
+            /* ⚠️ NOR OVER ONE THAT FAILED, which has the board from before with a mark on it, and the mark
+               is what keeps Save and Add me shut. This one is whole, and from before whatever the later
+               was asked for: a join, or a rating. But the line is back, so ask for the board again */
+            void refresh()
+          }
         } catch {
           /* the board on screen stays; the next change or reload brings the rest */
         }
-      })().finally(() => {
-        refreshing = null
-      })
-      return refreshing
+        for (const [n, done] of waiting)
+          if (n === mine || (whole && n < mine)) {
+            waiting.delete(n)
+            done()
+          }
+      })()
+      /* ⚠️ THE NEXT ONE DOES NOT WAIT FOR EVER, AND WHOEVER ASKED DOES. On a line that had stalled, whatever
+         was asked for next waited behind one that was not coming, so Retry sent nothing. But to say
+         "answered" when it was not is worse: a circuit just joined offered Add me beside the claim the join
+         had filed (review, 2 Jan 2027). A button that is waiting has its own limit, where it is drawn. */
+      refreshing = answered(answer)
+        .catch(() => undefined)
+        .finally(() => {
+          refreshing = null
+        })
+      return told
     },
     getState: () => state,
     subscribe(listener) {
@@ -432,6 +545,32 @@ export function createCircuitStore(): CircuitStore {
     deleteLog: (id, shown) => dispatch({ kind: 'delete', coll: 'logs', id }, true, shown),
     saveMovie: (m) => dispatch({ kind: 'save', coll: 'movies', item: m }, true),
     deleteMovie: (id) => dispatch({ kind: 'delete', coll: 'movies', id }, true),
+    async moveMovie(id, groupId) {
+      const a = need()
+      /* today the database would take one into a circuit you are not in, so it is asked here */
+      if (!a.moveMovie || !state.groups?.some((g) => g.id === groupId)) throw new NotMoved()
+      try {
+        await a.moveMovie(id, groupId)
+      } catch (e) {
+        /* this board may be what is behind: the title is in a circuit already, or gone */
+        void store.refresh()
+        throw e
+      }
+      if (adapter !== a) return
+      const moved = <T extends Op>(op: T): T =>
+        op.kind === 'save' && op.coll === 'movies' && op.item.id === id
+          ? { ...op, item: { ...op.item, groupId } }
+          : op
+      /* and wherever the title is kept to be put back from: undone and redone, or deleted and brought
+         back, it goes in again as a new one and has to say where */
+      for (const e of [...undoStack, ...redoStack]) {
+        e.do = moved(e.do)
+        e.undo = moved(e.undo)
+      }
+      for (const r of recent.values()) r.op = moved(r.op)
+      state = { ...state, movies: state.movies.map((m) => (m.id === id ? { ...m, groupId } : m)) }
+      emit()
+    },
     saveWatchlist: (w) => dispatch({ kind: 'save', coll: 'watchlist', item: w }, true),
     deleteWatchlist: (id) => dispatch({ kind: 'delete', coll: 'watchlist', id }, true),
     savePool: (p) => dispatch({ kind: 'save', coll: 'pools', item: p }, true),
@@ -441,11 +580,19 @@ export function createCircuitStore(): CircuitStore {
        reverse in the place it was cast. */
     saveVote: (v) => dispatch({ kind: 'save', coll: 'votes', item: v }, false),
     deleteVote: (id) => dispatch({ kind: 'delete', coll: 'votes', id }, false),
+    pictureHung(id, picture) {
+      state = {
+        ...state,
+        ratings: state.ratings?.map((r) => (r.id === id ? { ...r, picture } : r)),
+      }
+      emit()
+    },
     /* ⚠️ recorded for undo, unlike a vote: a rating is written work — a note, tags, a score —
        and taking one back by accident should be recoverable the way any other edit is */
-    saveRating: (r) => dispatch({ kind: 'save', coll: 'ratings', item: r }, true),
+    saveRating: (r) => sendOp({ kind: 'save', coll: 'ratings', item: r }, true),
     deleteRating: (id) => dispatch({ kind: 'delete', coll: 'ratings', id }, true),
   }
+  return store
 }
 
 /** App-wide singleton. Call connectCircuit() (see connect.ts) to wire an adapter. */
