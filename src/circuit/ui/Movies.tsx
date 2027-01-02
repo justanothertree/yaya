@@ -5,7 +5,7 @@
 import { useMemo, useState } from 'react'
 import { circuitStore, useCircuit } from '../store'
 import { moviesInGroup } from '../groupFilter'
-import type { CircuitGroup, Movie, Person } from '../types'
+import type { Movie, Person } from '../types'
 import { MovieRate } from './MovieRate'
 import { AddMovie } from './AddMovie'
 import { MoviePersonProfile } from './MoviePersonProfile'
@@ -37,11 +37,9 @@ const stickyTh: React.CSSProperties = {
 
 export function Movies({
   viewGroup = '',
-  groups = [],
   myName,
 }: {
   viewGroup?: string
-  groups?: CircuitGroup[]
   /** your display name, for the column you have before any person row gives you one */
   myName?: string | null
 } = {}) {
@@ -202,6 +200,11 @@ export function Movies({
     </span>
   )
 
+  /* ⚠️ ONE, KEYED, FOR BOTH BOARDS BELOW. A title coming in turns the empty one into the other, and the
+     dialog open over it was taken down with it, and put up again with nothing typed in it */
+  const add = adding && (
+    <AddMovie key="add" onClose={() => setAdding(false)} viewGroup={viewGroup} />
+  )
   if (movies.length === 0)
     return (
       <div>
@@ -212,9 +215,7 @@ export function Movies({
           {viewGroup ? 'Nothing rated in this circuit yet.' : 'Nothing rated yet.'} Rate a movie, a
           meal, a beer — anything you want to compare.
         </p>
-        {adding && (
-          <AddMovie onClose={() => setAdding(false)} viewGroup={viewGroup} groups={groups} />
-        )}
+        {add}
       </div>
     )
 
@@ -565,7 +566,7 @@ export function Movies({
           onClose={() => setRate(null)}
         />
       )}
-      {adding && <AddMovie onClose={() => setAdding(false)} />}
+      {add}
       {profile && (
         <MoviePersonProfile
           personId={profile.id}

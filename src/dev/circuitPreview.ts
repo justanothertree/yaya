@@ -97,8 +97,27 @@ function logRows(): Row[] {
   }))
 }
 
+/** the reviews and their ratings. Nothing else here reads them, so they are this file's to keep */
+const reviews: Record<string, Map<string, Row>> = {
+  circuit_movies: new Map(),
+  circuit_ratings: new Map(),
+}
+const keyOf = (row: Row) => String(row.id ?? `${String(row.movie_id)}::${String(row.user_id)}`)
+/** a title as it is now; its ratings go with it when it goes */
+function putReview(table: string, key: string, row: Row | null) {
+  if (row) reviews[table].set(key, row)
+  else reviews[table].delete(key)
+  if (!row && table === 'circuit_movies')
+    for (const [k, r] of reviews.circuit_ratings)
+      if (r.movie_id === key) reviews.circuit_ratings.delete(k)
+  echo()
+}
+
 function select(table: string): Row[] {
   switch (table) {
+    case 'circuit_movies':
+    case 'circuit_ratings':
+      return [...reviews[table].values()].map((r) => ({ ...r }))
     case 'circuit_people':
       return peopleRows()
     case 'circuit_logs':
@@ -193,7 +212,12 @@ function upsert(table: string, row: Row): Answer {
     echo()
     return ok()
   }
-  /* films, pools, votes and ratings have nothing to do with the grid; accepted and forgotten */
+  if (reviews[table]) {
+    const was = reviews[table].get(keyOf(row)) ?? { created_by: PREVIEW_ME.id }
+    putReview(table, keyOf(row), { ...was, ...row })
+    return ok()
+  }
+  /* pools and votes have nothing to do with the grid; accepted and forgotten */
   return ok()
 }
 
@@ -230,28 +254,42 @@ const holdsAll = (a: Row[], b: Row[]) =>
 
 /**
  * A row, or nothing when its key is there already. A new review or pool comes this way too
- * (supabaseAdapter's saveNew), and none is ever there already: upsert forgets them.
+ * (supabaseAdapter's addRow), and a pool is never there already: upsert forgets it.
  */
 function insert(table: string, row: Row): Answer {
-  if (table === 'circuit_logs' && pvCircuitLogs().some((g) => g.id === row.id)) {
-    return no('duplicate key value violates unique constraint "circuit_logs_pkey"', '23505')
-  }
+  const there =
+    table === 'circuit_logs'
+      ? pvCircuitLogs().some((g) => g.id === row.id)
+      : reviews[table]?.has(keyOf(row))
+  if (there) return no(`duplicate key value violates unique constraint "${table}_pkey"`, '23505')
   return upsert(table, row)
+}
+
+const dropping = (table: string, r: Row) => {
+  if (table === 'circuit_logs') {
+    pvCircuitLogDrop(String(r.id))
+    echo()
+  } else putReview(table, keyOf(r), null)
+  return { id: r.id }
+}
+const editing = (cols: Row) => (table: string, r: Row) => {
+  const now = { ...r, ...cols }
+  putReview(table, keyOf(r), now)
+  return now
 }
 
 /**
  * A thenable that runs once awaited, and can be narrowed first — PostgREST's shape. ⚠️ EVERY
  * CONDITION IS ASKED OF THE ROW, and one that matches nothing is no error: it answers with no rows.
- * A double that took the row on its id alone would show a day being cleared that the server keeps.
+ * A double that took the row on its id alone would show a day being cleared that the server keeps,
+ * and an edit of a title that is not there.
  */
-function deleting(table: string) {
+function narrowed(table: string, each: (table: string, r: Row) => Row) {
   const where: Array<(r: Row) => boolean> = []
   const run = (): Answer => {
-    if (table !== 'circuit_logs' || !where.length) return ok([])
-    const gone = logRows().filter((r) => where.every((asks) => asks(r)))
-    for (const r of gone) pvCircuitLogDrop(String(r.id))
-    if (gone.length) echo()
-    return ok(gone.map((r) => ({ id: r.id })))
+    if ((table !== 'circuit_logs' && !reviews[table]) || !where.length) return ok([])
+    const hit = select(table).filter((r) => where.every((asks) => asks(r)))
+    return ok(hit.map((r) => each(table, r)))
   }
   const q = {
     eq(col: string, v: string) {
@@ -281,7 +319,8 @@ const client = {
       select: () => later('read', ok(select(table))),
       upsert: (row: Row) => later('write', upsert(table, row)),
       insert: (row: Row) => later('write', insert(table, row)),
-      delete: () => deleting(table),
+      update: (cols: Row) => narrowed(table, editing(cols)),
+      delete: () => narrowed(table, dropping),
     }
   },
   /* the cell writer is the one function here that writes */

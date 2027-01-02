@@ -6,6 +6,7 @@
 // store keeps a 30-step undo/redo history. Signing in or out resets it; a realtime
 // change from somebody else does not — see adoptState for why.
 import { CellRefused } from './cellRefused'
+import { NotMoved } from './notMoved'
 import { BoardNotLoaded, boardToShow } from './boardLoad'
 import { isBare, stepDay } from './sessions'
 import { useSyncExternalStore } from 'react'
@@ -49,6 +50,14 @@ export interface CircuitStore {
   deleteLog(id: ID, shown?: DayLog): Promise<void>
   saveMovie(m: Movie): Promise<void>
   deleteMovie(id: ID): Promise<void>
+  /**
+   * Put a title you added, and that is in no circuit, into one you are in.
+   *
+   * ⚠️ NOT LIKE THE REST OF THESE. It shows people something, so nothing on the board changes until the
+   * server says it has moved. It throws NotMoved when it has not, for the dialog to say, and it is not
+   * in the undo history: a title is not taken back out of a circuit.
+   */
+  moveMovie(id: ID, groupId: string): Promise<void>
   saveWatchlist(w: WatchlistItem): Promise<void>
   deleteWatchlist(id: ID): Promise<void>
   savePool(p: Pool): Promise<void>
@@ -92,8 +101,15 @@ function applyOpToState(s: CircuitState, op: Op): CircuitState {
   /* ⚠️ `?? []`: pools and votes are optional on CircuitState so a board cached before they
      existed still deserialises, and a cached board is exactly what the first op lands on */
   const arr = (s[op.coll] ?? []) as Array<{ id: ID }>
-  if (op.kind === 'save') return { ...s, [op.coll]: upsert(arr, op.item as { id: ID }) }
-  return { ...s, [op.coll]: removeById(arr, op.id) }
+  if (op.kind === 'delete') return { ...s, [op.coll]: removeById(arr, op.id) }
+  let item: Entity = op.item
+  if (op.coll === 'movies') {
+    /* ⚠️ A SAVE OF A TITLE THAT IS THERE DOES NOT SAY WHICH CIRCUIT IT IS IN, here or on the server. An
+       undo, a redo and the replay below each hold the title as it was, which can be before it moved */
+    const there = s.movies.find((m) => m.id === item.id)
+    if (there) item = { ...(item as Movie), groupId: there.groupId }
+  }
+  return { ...s, [op.coll]: upsert(arr, item) }
 }
 /**
  * The day on screen that a save or a clear is about to replace, and null when the board shows no
@@ -345,7 +361,7 @@ export function createCircuitStore(): CircuitStore {
     return runOp(op, what, shown)
   }
 
-  return {
+  const store: CircuitStore = {
     async init(a) {
       if (adapter === a) return
       if (unsub) {
@@ -432,6 +448,32 @@ export function createCircuitStore(): CircuitStore {
     deleteLog: (id, shown) => dispatch({ kind: 'delete', coll: 'logs', id }, true, shown),
     saveMovie: (m) => dispatch({ kind: 'save', coll: 'movies', item: m }, true),
     deleteMovie: (id) => dispatch({ kind: 'delete', coll: 'movies', id }, true),
+    async moveMovie(id, groupId) {
+      const a = need()
+      /* today the database would take one into a circuit you are not in, so it is asked here */
+      if (!a.moveMovie || !state.groups?.some((g) => g.id === groupId)) throw new NotMoved()
+      try {
+        await a.moveMovie(id, groupId)
+      } catch (e) {
+        /* this board may be what is behind: the title is in a circuit already, or gone */
+        void store.refresh()
+        throw e
+      }
+      if (adapter !== a) return
+      const moved = <T extends Op>(op: T): T =>
+        op.kind === 'save' && op.coll === 'movies' && op.item.id === id
+          ? { ...op, item: { ...op.item, groupId } }
+          : op
+      /* and wherever the title is kept to be put back from: undone and redone, or deleted and brought
+         back, it goes in again as a new one and has to say where */
+      for (const e of [...undoStack, ...redoStack]) {
+        e.do = moved(e.do)
+        e.undo = moved(e.undo)
+      }
+      for (const r of recent.values()) r.op = moved(r.op)
+      state = { ...state, movies: state.movies.map((m) => (m.id === id ? { ...m, groupId } : m)) }
+      emit()
+    },
     saveWatchlist: (w) => dispatch({ kind: 'save', coll: 'watchlist', item: w }, true),
     deleteWatchlist: (id) => dispatch({ kind: 'delete', coll: 'watchlist', id }, true),
     savePool: (p) => dispatch({ kind: 'save', coll: 'pools', item: p }, true),
@@ -446,6 +488,7 @@ export function createCircuitStore(): CircuitStore {
     saveRating: (r) => dispatch({ kind: 'save', coll: 'ratings', item: r }, true),
     deleteRating: (id) => dispatch({ kind: 'delete', coll: 'ratings', id }, true),
   }
+  return store
 }
 
 /** App-wide singleton. Call connectCircuit() (see connect.ts) to wire an adapter. */

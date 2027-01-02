@@ -11,6 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
  *
  * The real room, store and Supabase adapter, over a server that answers as the real policies do:
  *   a title goes into a circuit you are in, or into none; into another it is refused
+ *   an edit reaches the titles of your circuits and the ones you made. Any other is no row, and no error
  *   a rating is yours, and only on a title you can see: your circuit's, one you made, one you rated
  * and an admin is sent every title there is, and may rate no more of them than anybody else.
  * `wrote` has every write that was sent, so "no circuit was made for them" is asked of it.
@@ -24,6 +25,9 @@ const server = {
   mine: [] as { id: string; name: string }[],
   movies: new Map<string, Row>(),
   ratings: new Map<string, Row>(),
+  /** who is in which circuit, and what they are called */
+  members: {} as Record<string, string[]>,
+  names: {} as Record<string, string>,
   /** whether you run the site */
   admin: false,
 }
@@ -43,6 +47,10 @@ const refused = (table: string) => ({
   },
 })
 const rowsOf: Record<string, () => Row[]> = {
+  circuit_group_members: () =>
+    Object.entries(server.members)
+      .filter(([g]) => inCircuit(g))
+      .flatMap(([group_id, ids]) => ids.map((user_id) => ({ group_id, user_id }))),
   circuit_people: () => server.people,
   circuit_person_groups: () => server.personGroups,
   circuit_groups: () => server.mine,
@@ -72,34 +80,66 @@ function put(verb: 'insert' | 'upsert', table: string, row: Row) {
   }
   return refused(table)
 }
-function deleting(table: string) {
+type Answer = { data: Row[] | null; error: { code: string; message: string } | null }
+/** PostgREST's shape: nothing is sent until it is awaited, and then with every condition on it */
+function narrowed(run: (fits: (r: Row) => boolean) => Answer) {
   const where: Array<[string, unknown]> = []
   const q = {
     eq: (col: string, v: unknown) => (where.push([col, v]), q),
+    is: (col: string, v: unknown) => (where.push([col, v]), q),
+    select: () => q,
     abortSignal: () => q,
-    then: (done: (a: { error: null }) => unknown) => {
-      wrote.push(`delete ${table}`)
-      const rows = table === 'circuit_ratings' ? server.ratings : server.movies
-      for (const [k, r] of rows) if (where.every(([c, v]) => r[c] === v)) rows.delete(k)
-      return Promise.resolve({ error: null }).then(done)
-    },
+    then: (done: (a: Answer) => unknown, fail?: (e: unknown) => unknown) =>
+      Promise.resolve(
+        structuredClone(run((r) => where.every(([c, v]) => (r[c] ?? null) === v))),
+      ).then(done, fail),
   }
   return q
 }
+const deleting = (table: string) =>
+  narrowed((fits) => {
+    wrote.push(`delete ${table}`)
+    const rows = table === 'circuit_ratings' ? server.ratings : server.movies
+    for (const [k, r] of rows) if (fits(r)) rows.delete(k)
+    return { data: null, error: null }
+  })
+/** only titles are edited, and who made one is the database's to keep */
+const updating = (table: string, cols: Row) =>
+  narrowed((fits) => {
+    wrote.push(`update ${table}`)
+    titlesSent.push(cols)
+    const hit = [...server.movies.values()].filter(
+      (m) => (inCircuit(m.group_id) || m.created_by === ME) && fits(m),
+    )
+    const now: Row[] = hit.map((m) => ({ ...m, ...cols, created_by: m.created_by }))
+    for (const m of now) server.movies.set(String(m.id), m)
+    return { data: now, error: null }
+  })
 const fake = {
   from: (table: string) => ({
-    select: async () => ({
-      data: structuredClone(rowsOf[table]?.() ?? []),
-      error: null,
-    }),
-    insert: async (row: Row) => put('insert', table, structuredClone(row)),
+    select: () =>
+      narrowed((fits) => ({ data: (rowsOf[table]?.() ?? []).filter(fits), error: null })),
+    insert: (row: Row) => {
+      const answer = Promise.resolve(put('insert', table, structuredClone(row)))
+      return Object.assign(answer, { abortSignal: () => answer })
+    },
+    update: (cols: Row) => updating(table, structuredClone(cols)),
     upsert: (row: Row) => {
       const answer = Promise.resolve(put('upsert', table, structuredClone(row)))
       return Object.assign(answer, { abortSignal: () => answer })
     },
     delete: () => deleting(table),
   }),
-  rpc: async (fn: string) => (called.push(fn), { data: [], error: null }),
+  rpc: async (fn: string) => (
+    called.push(fn),
+    {
+      data:
+        fn === 'list_member_directory'
+          ? Object.entries(server.names).map(([user_id, name]) => ({ user_id, name }))
+          : [],
+      error: null,
+    }
+  ),
   channel: () => ({ on: () => undefined }),
   removeChannel: async () => 'ok',
 }
@@ -149,6 +189,8 @@ beforeEach(() => {
     mine: [],
     movies: new Map(),
     ratings: new Map(),
+    members: {},
+    names: {},
     admin: false,
   })
   for (const list of [wrote, called, titlesSent]) list.length = 0
@@ -345,6 +387,8 @@ function crew() {
     { person_id: 'p-al', group_id: 'g-crew' },
     { person_id: 'p-zed', group_id: 'g-crew' },
   ]
+  server.members = { 'g-crew': ['acct-al', ME] }
+  server.names = { 'acct-al': 'Al' }
   server.movies.set('m-heat', {
     id: 'm-heat',
     title: 'Heat',
@@ -578,6 +622,127 @@ describe('people you share no circuit with', () => {
     const mine = screen.getByRole('dialog', { name: 'Zeddy' }).textContent!
     expect(mine).toContain('Closest to A member (avg 3.0 apart, 3 shared)')
     expect(mine).not.toContain('acct-')
+  })
+})
+
+/**
+ * Where a title goes, asked from the room as somebody uses it. There are two ways into the Add dialog, an
+ * empty board's and a full one's, and the second was never told of the circuits or of the one in view.
+ */
+describe('where a new title goes, and moving it later', () => {
+  const club = () => {
+    server.mine.push({ id: 'g-club', name: 'The Club' })
+    server.members['g-club'] = [ME]
+  }
+  const goes = () => screen.getByRole('combobox', { name: 'Where it goes' }) as HTMLSelectElement
+  const groupOf = (title: string) =>
+    [...server.movies.values()].find((m) => m.title === title)?.group_id
+  const look = (title: string) => {
+    press(`${title} — see all ratings`)
+    return screen.getByRole('dialog', { name: new RegExp(title) })
+  }
+
+  it('from a board with titles on it, is the circuit in view, and says so first', async () => {
+    crew()
+    club()
+    await open()
+    press(/^＋ Add/)
+    expect([...goes().options].map((o) => o.textContent)).toEqual([
+      'The Crew',
+      'The Club',
+      'Just me',
+    ])
+    expect(goes().value).toBe('g-crew')
+    press('Cancel')
+    fireEvent.change(screen.getByRole('combobox', { name: 'Which circuit to show' }), {
+      target: { value: 'g-club' },
+    })
+    await add('Fargo')
+    await add('Ronin')
+    expect([groupOf('Fargo'), groupOf('Ronin')]).toEqual(['g-club', 'g-club'])
+    nothingRefused()
+  })
+
+  /* a friend's title arrives, and the room draws the board it did not have a moment ago */
+  it('keeps what was typed when the first title lands behind it', async () => {
+    server.mine = [{ id: 'g-crew', name: 'The Crew' }]
+    await open()
+    press('＋ Add a review')
+    const typed = () => screen.getByPlaceholderText('Movie title') as HTMLInputElement
+    fireEvent.change(typed(), { target: { value: 'Fargo' } })
+    fireEvent.change(goes(), { target: { value: '' } })
+    crew()
+    await act(() => circuitStore.refresh())
+    expect(columns()).toContain('Al📊')
+    expect([typed().value, goes().value]).toEqual(['Fargo', ''])
+  })
+
+  it('kept to yourself, then moved: with its rating, to the people who were named', async () => {
+    crew()
+    club()
+    await open()
+    press(/^＋ Add/)
+    fireEvent.change(goes(), { target: { value: '' } })
+    fireEvent.change(screen.getByPlaceholderText('Movie title'), { target: { value: 'Fargo' } })
+    press('Add')
+    await settle()
+    press('Rate Fargo as Zeddy')
+    await give('82', 'Zeddy · Fargo')
+    expect(groupOf('Fargo')).toBeNull()
+    wrote.length = 0
+    const dialog = look('Fargo')
+    expect(dialog.textContent).toContain('1 of 1 rated')
+    press('Move to circuit', dialog)
+    const sheet = screen.getByRole('dialog', { name: 'Move “Fargo” to a circuit' })
+    fireEvent.change(within(sheet).getByRole('combobox'), { target: { value: 'g-crew' } })
+    await settle()
+    expect(sheet.textContent).toContain('Al will see it. So will anyone who joins later.')
+    expect(sheet.textContent).toContain('Your rating goes with it.')
+    press('Move it', sheet)
+    await settle()
+    expect(wrote).toEqual(['update circuit_movies'])
+    expect(groupOf('Fargo')).toBe('g-crew')
+    expect(theRatings()).toContainEqual([expect.any(String), ME, 82])
+    /* and the title is that circuit's now: its people are listed, and it is not offered again */
+    expect(dialog.textContent).toContain('It’s in The Crew now.')
+    expect(dialog.textContent).toContain('1 of 2 rated')
+    press('Close', dialog)
+    expect(look('Fargo').textContent).not.toMatch(/Move to|Just me/)
+    nothingRefused()
+  })
+
+  it('is offered for nothing else: not theirs, not a circuit’s, and not with no circuit', async () => {
+    crew()
+    server.movies.set('m-soup', {
+      ...server.movies.get('m-heat'),
+      id: 'm-soup',
+      title: 'Soup',
+      group_id: null,
+    })
+    server.ratings.set(key('m-soup', ME), { movie_id: 'm-soup', user_id: ME, score: 44 })
+    await open()
+    for (const title of ['Heat', 'Soup']) {
+      const dialog = look(title)
+      expect(dialog.textContent).not.toMatch(/Move to|Just me/)
+      press('Close', dialog)
+    }
+    server.mine = []
+    await open()
+    await add('Fargo')
+    expect(look('Fargo').textContent).not.toMatch(/Move to|Just me/)
+  })
+
+  it('an edit made by somebody who is behind says so when the title has gone', async () => {
+    crew()
+    await open()
+    const dialog = look('Heat')
+    server.movies.delete('m-heat')
+    fireEvent.change(within(dialog).getByRole('combobox'), { target: { value: 'tv' } })
+    await settle()
+    expect(
+      screen.getByText('Not saved — that title is gone, or isn’t yours to change any more'),
+    ).toBeTruthy()
+    expect(server.movies.size).toBe(0)
   })
 })
 

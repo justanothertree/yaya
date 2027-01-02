@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { CircuitState, Pool, WatchlistItem } from '../types'
+import type { CircuitState, Movie, Pool, WatchlistItem } from '../types'
 
 /**
  * What the pool files a typed option as, and how it counts them (the owner's Ratings notes,
@@ -18,10 +18,16 @@ const thing = (title: string, kind: string, poolId = 'p1'): WatchlistItem => ({
 })
 let state: CircuitState
 const saveWatchlist = vi.hoisted(() => vi.fn<(w: WatchlistItem) => Promise<void>>(async () => {}))
+const saveMovie = vi.hoisted(() => vi.fn<(m: Movie) => Promise<void>>(async () => {}))
 
 vi.mock('../store', () => ({
   useCircuit: () => state,
-  circuitStore: { getState: () => state, saveWatchlist },
+  circuitStore: {
+    getState: () => state,
+    saveWatchlist,
+    saveMovie,
+    deleteWatchlist: async () => {},
+  },
 }))
 vi.mock('../../finance/auth', () => ({ peekPersistedUserId: () => 'me' }))
 vi.mock('../../finance/client', () => ({ getSupabaseClientOrNull: () => null }))
@@ -62,6 +68,22 @@ const goTo = (pool: string) =>
   fireEvent.change(screen.getByRole('combobox', { name: 'Which pool' }), {
     target: { value: pool },
   })
+
+/* it is the other way a title is added, and one that does not say it is yours cannot be moved */
+it('a winner from a pool of your own is put on the board as yours, in no circuit', () => {
+  vi.useFakeTimers()
+  try {
+    holding([thing('Sushi', 'food')])
+    render(<Watchlist />)
+    fireEvent.click(screen.getByRole('button', { name: '🎲 Pick for us' }))
+    act(() => void vi.runAllTimers())
+    fireEvent.click(screen.getByRole('button', { name: '★ Rate it' }))
+    const [m] = saveMovie.mock.calls[0]
+    expect([m.title, m.groupId ?? null, m.createdBy]).toEqual(['Sushi', null, 'me'])
+  } finally {
+    vi.useRealTimers()
+  }
+})
 
 describe('what a typed option is filed as', () => {
   it('is Other in a pool with nothing in it, and the chip says so before it is added', () => {

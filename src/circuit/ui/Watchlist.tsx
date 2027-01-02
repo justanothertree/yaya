@@ -388,9 +388,11 @@ export function Watchlist() {
       rt: allWatchlist.find((x) => x.id === w.id)?.rt,
       /* nobody has rated it yet — this is the row to hang a rating on, not a rating */
       ratings: {},
-      /* null, not `defaultMovieGroup()` — see above. A film with no group is visible to the
-         person who rated it and to nobody else. */
+      /* null, not `defaultMovieGroup()` — see above. One in no circuit is for whoever put it there,
+         and can be moved into one from its dialog. */
       groupId: groupId ?? undefined,
+      /* yours, as the server will say once it has it — see AddMovie */
+      createdBy: peekPersistedUserId() ?? undefined,
     })
     void circuitStore.deleteWatchlist(w.id)
     setLanded(null)

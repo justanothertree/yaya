@@ -75,7 +75,7 @@ describe('the button each Ratings sheet points at', () => {
   })
 
   it('is Add when adding a review', () => {
-    render(<AddMovie onClose={() => {}} />)
+    render(<AddMovie onClose={() => {}} viewGroup="" />)
     expect([look('Add'), look('Cancel')]).toEqual(['filled', 'quiet'])
   })
 

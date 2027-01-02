@@ -166,8 +166,9 @@ export interface Movie {
   /** Circuit (group) this film belongs to. Null is in none: it is for whoever added it, and the
    *  server also sends it to an admin (see `isForYou`). Undefined in the signed-out demo. */
   groupId?: string | null
-  /** the account that added it, null when that was not recorded. The server stamps it, so it is read
-   *  and never sent. Undefined where it is not known here: just added, or the signed-out demo. */
+  /** the account that added it, null when that was not recorded. The server stamps it, so it is never
+   *  sent: on one just added here it is what the server will say. Undefined where it is not known: a
+   *  board kept from before this was read, or the signed-out demo. */
   createdBy?: string | null
 }
 

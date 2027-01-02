@@ -3,29 +3,32 @@
 import { useId, useState } from 'react'
 import { circuitStore, useCircuit } from '../store'
 import type { CircuitGroup, Movie } from '../types'
+import { everyBoardPublic } from '../circuitPeople'
 import { REVIEW_KINDS, kindOf } from '../reviewKinds'
 import { defaultMovieGroup } from './movieMeta'
 import { Modal } from './Modal'
 import { peekPersistedUserId } from '../../finance/auth'
 import { todayISO } from '../dates'
 
-// A new movie must join a group everyone in the crew can see, or it's invisible to
-// members (RLS scopes by group membership). Default to wherever the collection already
-// lives — the group most existing movies belong to — falling back to the user's first
-// group. This is what a movie added with no group silently broke: it siloed in a private
-// group and friends couldn't see it. Now just the STARTING point for the picker below,
-// not the final word — see the comment on the picker itself for why that changed.
+/**
+ * ⚠️ WHERE THE TITLE GOES IS SAID, ALWAYS, AND CHOSEN (Evan, 1 Jan 2027). It was asked only of somebody in
+ * two circuits or more, and then only from a board with nothing on it: the other way in was given neither
+ * the circuits nor the one being looked at. Everybody else's title went where `defaultMovieGroup` said,
+ * without a word. In one circuit, that was into it, with no way to keep a title to yourself. In none, it
+ * was into none, which nobody was told is why no friend could see it.
+ *
+ * So the circuits come from the board itself, with whether they are known yet, and no caller can forget
+ * them.
+ */
 export function AddMovie({
   onClose,
   onAdded,
-  viewGroup = '',
-  groups = [],
+  viewGroup,
 }: {
   onClose: () => void
   onAdded?: (m: Movie) => void
   /** the circuit filter you're currently looking at — '' means "all circuits" */
-  viewGroup?: string
-  groups?: CircuitGroup[]
+  viewGroup: string
 }) {
   const [picked, setPicked] = useState('movie')
   /** the category they are typing, once they choose to name their own */
@@ -47,24 +50,36 @@ export function AddMovie({
   /* one typed here can be one there is ("tv"), and then it is that one: see kindOf. Nothing typed is
      not a category, and kindOf would call it a film */
   const k = kindOf(own === null ? picked : own.trim() || 'other')
-  const state = useCircuit()
-  /* ⚠️ only once the server has said which circuits you are in: see CircuitState.groupsLoaded */
-  const inNoCircuit =
-    !!peekPersistedUserId() && !!state.groupsLoaded && (state.groups ?? []).length === 0
+  const { people, groups = [], groupsLoaded = false } = useCircuit()
+  const me = peekPersistedUserId()
+  /* the circuits are only ever known for somebody who is signed in */
+  const asks = !!me || groupsLoaded
   /**
-   * Which circuit a new review joins used to be entirely invisible — silently whichever one
-   * already had the most reviews, with no indication on screen, which is exactly what read as
-   * "confusing" about adding one while looking at 'All circuits': there IS no current circuit
-   * in that view, so the silent default could land somewhere you didn't expect. If you're
-   * looking at a SPECIFIC circuit, that's obviously where a new review should join — so that's
-   * the default now, edited here only if you deliberately change it. Only shown at all when
-   * there's more than one circuit to choose between.
+   * Where it goes: a circuit, null for none, and undefined until the server has said which you are in
+   * (see CircuitState.groupsLoaded). An empty list before that reads the same as being in none, and a
+   * title was kept out of the circuit it was for by somebody being quick.
+   *
+   * It starts as the circuit you are looking at, or else the one with the most titles. ⚠️ ONCE: a board
+   * coming in with this open may not change where it goes under somebody about to press Add.
    */
-  const [group, setGroup] = useState(() => viewGroup || defaultMovieGroup())
+  const [goes, setGoes] = useState<CircuitGroup | null | undefined>(undefined)
+  /** the circuit it was going to, when you are not in that one any more */
+  const [lost, setLost] = useState<string | null>(null)
+  if (groupsLoaded && goes === undefined) {
+    const start = groups.some((g) => g.id === viewGroup) ? viewGroup : defaultMovieGroup()
+    setGoes(groups.find((g) => g.id === start) ?? null)
+  }
+  /* ⚠️ TO JUST ME, AND NEVER TO ANOTHER OF YOURS: that would be people nobody mentioned. It stays there,
+     too, if the circuit comes back. Showing it to them is for you to say */
+  if (goes && !groups.some((g) => g.id === goes.id)) {
+    setLost(goes.name)
+    setGoes(null)
+  }
+  const ready = !asks || goes !== undefined
 
   const save = () => {
     const t = title.trim()
-    if (!t) return
+    if (!t || !ready) return
     const id = 'm' + (crypto.randomUUID?.() ?? String(Date.now()))
     const movie: Movie = {
       id,
@@ -73,7 +88,10 @@ export function AddMovie({
       date: date || undefined,
       rt: k.watched ? rt.trim() || undefined : undefined,
       ratings: {},
-      groupId: group,
+      groupId: asks ? (goes?.id ?? null) : defaultMovieGroup(),
+      /* not sent: it is what the server will say. Until it has, this is how the title is known to be
+         yours, and a title of yours can be moved */
+      createdBy: me ?? undefined,
     }
     void circuitStore.saveMovie(movie)
     onAdded?.(movie)
@@ -100,7 +118,7 @@ export function AddMovie({
           <button
             className="btn"
             onClick={save}
-            disabled={!title.trim()}
+            disabled={!title.trim() || !ready}
             style={{
               background: 'var(--accent, #7c6af7)',
               color: 'var(--btn-text)',
@@ -112,30 +130,48 @@ export function AddMovie({
         </>
       }
     >
-      {groups.length > 1 && (
-        <label style={{ ...label, marginTop: 0 }}>
-          Circuit
-          <select
-            value={group ?? ''}
-            onChange={(e) => setGroup(e.target.value || undefined)}
-            style={field}
-          >
-            {groups.map((g) => (
-              <option key={g.id} value={g.id}>
-                {g.name}
-              </option>
-            ))}
-          </select>
-          <span className="muted" style={{ fontSize: '0.78rem', fontWeight: 400 }}>
-            Only people in this circuit will see it.
-          </span>
-        </label>
-      )}
-      {inNoCircuit && (
-        <p style={{ margin: 0, fontSize: '0.85rem' }}>
-          <strong>Where it goes: Just me.</strong>{' '}
-          <span className="muted">You’re not in a circuit, so it isn’t shared with one.</span>
-        </p>
+      {asks && (
+        <div className="cz-goes">
+          {groups.length > 0 && goes !== undefined && (
+            <label style={{ ...label, marginTop: 0 }}>
+              Where it goes
+              <select
+                value={goes?.id ?? ''}
+                onChange={(e) => {
+                  setLost(null)
+                  setGoes(groups.find((g) => g.id === e.target.value) ?? null)
+                }}
+                style={{ ...field, minHeight: 44 }}
+              >
+                {groups.map((g) => (
+                  <option key={g.id} value={g.id}>
+                    {g.name}
+                  </option>
+                ))}
+                <option value="">Just me</option>
+              </select>
+            </label>
+          )}
+          {/* always here, so a reader hears it change */}
+          <p role="status">
+            {lost ? (
+              `You’re not in ${lost} any more, so this is Just me now.`
+            ) : goes === undefined ? (
+              'Checking which circuits you’re in…'
+            ) : goes ? (
+              `Everyone in ${goes.name} will see it${
+                everyBoardPublic(people, goes.id) ? ', and so can people who aren’t signed in' : ''
+              }.`
+            ) : groups.length ? (
+              'It isn’t shared with a circuit. You can move it into one later.'
+            ) : (
+              <>
+                <strong>Where it goes: Just me.</strong> You’re not in a circuit, so it isn’t shared
+                with one.
+              </>
+            )}
+          </p>
+        </div>
       )}
       <span style={label}>What is it?</span>
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.4rem', marginTop: 4 }}>
@@ -194,7 +230,12 @@ export function AddMovie({
           autoFocus
           value={title}
           onChange={(e) => setTitle(e.target.value)}
-          onKeyDown={(e) => e.key === 'Enter' && save()}
+          onKeyDown={(e) => {
+            if (e.key !== 'Enter') return
+            /* ⚠️ the focus is back on ＋ Add by the end of this, and the same press would press it */
+            e.preventDefault()
+            save()
+          }}
           placeholder={placeholderFor(k.id)}
           style={field}
         />

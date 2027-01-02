@@ -36,8 +36,18 @@ export interface CircuitAdapter {
   saveLog(log: DayLog, shown?: DayLog | null): Promise<void>
   deleteLog(id: ID, shown?: DayLog | null): Promise<void>
 
+  /**
+   * A new title is added in `movie.groupId`. ⚠️ An edit of one that is there does not say where it goes:
+   * the circuit on a device can be from before it moved. See moveMovie.
+   */
   saveMovie(movie: Movie): Promise<void>
   deleteMovie(id: ID): Promise<void>
+  /**
+   * Put a title you added, and that is in no circuit, into one. ⚠️ It shows people something, so it
+   * answers only once it is done, and throws NotMoved when it is not. Optional, because the signed-out
+   * sandbox has no circuits to move one into.
+   */
+  moveMovie?(id: ID, groupId: string): Promise<void>
 
   saveWatchlist(item: WatchlistItem): Promise<void>
   deleteWatchlist(id: ID): Promise<void>

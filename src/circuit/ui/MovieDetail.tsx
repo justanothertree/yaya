@@ -18,6 +18,7 @@ import { ratersOf } from './raters'
 import { useSeenPicture } from '../../pictures/seen'
 import { useBigPicture } from '../../pictures/useBigPicture'
 import { MovieRate } from './MovieRate'
+import { MoveTitle } from './MoveTitle'
 import { MoviePersonProfile } from './MoviePersonProfile'
 import { personInk } from '../personInk'
 import { kindOf, kindsPresent } from '../reviewKinds'
@@ -179,6 +180,9 @@ export function MovieDetail({
             </label>
           )}
         </div>
+
+        {/* only while it is on the board: the copy this opened with outlives a title that has gone */}
+        {you && live && <MoveTitle movie={live} me={you.id} />}
 
         {/* Gut reactions */}
         {sentDist.some((c) => c > 0) && (

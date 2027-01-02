@@ -8,9 +8,11 @@ import type { Movie, Pool } from './types'
  *
  *   an insert of an id it holds        23505, duplicate key
  *   an upsert of an id it does NOT     42501, refused by the row policy — the bug, kept on purpose
- *   an upsert of an id it holds        the row is replaced
+ *   an upsert of an id it holds        the columns sent are written, and no others
+ *   an update that matches no row      no error, and no rows back. It makes nothing
+ *   an update of a row it holds        the columns sent are written, and the row comes back
  *
- * supabase/tests/new-reviews-and-pools.sql asks the real policies the same three questions.
+ * supabase/tests/new-reviews-and-pools.sql asks the real policies the first three.
  */
 type Row = Record<string, unknown>
 type Refusal = { code: string; message: string }
@@ -41,8 +43,36 @@ function write(verb: 'insert' | 'upsert', table: string, row: Row): { error: Ref
       error: { code: '23505', message: 'duplicate key value violates unique constraint' },
     }
   if (verb === 'upsert' && !there) return { error: policy(table) }
-  rows.set(String(row.id), { ...row })
+  rows.set(String(row.id), { ...rows.get(String(row.id)), ...row })
   return { error: null }
+}
+/** a write as supabase-js hands it over: it can be called off, and it is an answer once awaited */
+const asked = <T>(answer: T) => {
+  const q = Object.assign(Promise.resolve(answer), { abortSignal: () => q })
+  return q
+}
+/** PostgREST's shape: nothing is sent until it is awaited, and then with every condition on it */
+function updating(table: string, cols: Row) {
+  const where: Row = {}
+  const q = {
+    eq: (col: string, v: unknown) => ((where[col] = v), q),
+    select: () => q,
+    abortSignal: () => q,
+    then: (done: (a: { data: Row[] | null; error: Refusal | null }) => unknown) => {
+      sent.push(`update ${table} ${String(where.id)}`)
+      if (refuse) {
+        const error = refuse
+        refuse = null
+        return Promise.resolve({ data: null, error }).then(done)
+      }
+      const rows = [...held[table].values()].filter((r) =>
+        Object.entries(where).every(([c, v]) => r[c] === v),
+      )
+      for (const r of rows) Object.assign(r, cols)
+      return Promise.resolve({ data: structuredClone(rows), error: null }).then(done)
+    },
+  }
+  return q
 }
 const fake = {
   from: (table: string) => ({
@@ -51,13 +81,14 @@ const fake = {
       await late
       return { data, error: null }
     },
-    insert: async (row: Row) => write('insert', table, row),
-    upsert: async (row: Row) => write('upsert', table, row),
+    insert: (row: Row) => asked(write('insert', table, row)),
+    upsert: (row: Row) => asked(write('upsert', table, row)),
+    update: (cols: Row) => updating(table, cols),
     delete: () => ({
-      eq: async (_col: string, id: string) => {
+      eq: (_col: string, id: string) => {
         sent.push(`delete ${table} ${id}`)
         held[table].delete(id)
-        return { error: null }
+        return asked({ error: null })
       },
     }),
   }),
@@ -165,10 +196,12 @@ describe('something the server holds', () => {
     const board = await a.load()
     await a.saveMovie({ ...board.movies[0], kind: 'show' })
     await a.savePool({ ...board.pools![0], name: 'Mondays' })
-    expect(sent).toEqual(['upsert circuit_movies m-heat', 'upsert pools p-old'])
-    expect(held.circuit_movies.get('m-heat')).toMatchObject({
+    expect(sent).toEqual(['update circuit_movies m-heat', 'upsert pools p-old'])
+    expect(held.circuit_movies.get('m-heat')).toEqual({
+      id: 'm-heat',
       title: 'Heat',
       kind: 'show',
+      date: null,
       rt: '83%',
       group_id: 'g-crew',
     })
@@ -180,7 +213,7 @@ describe('something the server holds', () => {
     await a.load()
     await a.saveMovie(DUMPLINGS)
     await a.saveMovie({ ...DUMPLINGS, kind: 'drink' })
-    expect(sent).toEqual(['insert circuit_movies m-dumplings', 'upsert circuit_movies m-dumplings'])
+    expect(sent).toEqual(['insert circuit_movies m-dumplings', 'update circuit_movies m-dumplings'])
     expect(held.circuit_movies.get('m-dumplings')).toEqual({ ...DUMPLINGS_ROW, kind: 'drink' })
   })
 
@@ -258,7 +291,7 @@ describe('a board that is slow to land', () => {
     await a.saveMovie(DUMPLINGS)
     await a.savePool(FRIDAY)
     expect(sent).toEqual([
-      'upsert circuit_movies m-heat',
+      'update circuit_movies m-heat',
       'upsert pools p-old',
       'insert circuit_movies m-dumplings',
       'insert pools p-friday',
@@ -278,7 +311,7 @@ describe('a board that is slow to land', () => {
     sent.length = 0
     await a.saveMovie({ ...DUMPLINGS, kind: 'drink' })
     await a.savePool({ ...FRIDAY, name: 'Saturday' })
-    expect(sent).toEqual(['upsert circuit_movies m-dumplings', 'upsert pools p-friday'])
+    expect(sent).toEqual(['update circuit_movies m-dumplings', 'upsert pools p-friday'])
   })
 
   /* the way round that loses something: an edit of a row that is not there is refused to a member */
@@ -326,18 +359,93 @@ describe('a board that is slow to land', () => {
     sent.length = 0
     await a.saveMovie({ ...DUMPLINGS, kind: 'drink' })
     await a.savePool({ id: 'p-old', name: 'Sundays', audience: 'friends', ownerUserId: 'josh' })
-    expect(sent).toEqual(['upsert circuit_movies m-dumplings', 'insert pools p-old'])
+    expect(sent).toEqual(['update circuit_movies m-dumplings', 'insert pools p-old'])
   })
 
-  it('is believed about one added here when it was asked for after the add', async () => {
+  it('is believed about a pool added here when it was asked for after the add', async () => {
     const a = createSupabaseAdapter()
     await a.load()
-    await a.saveMovie(DUMPLINGS)
+    await a.savePool(FRIDAY)
     /* deleted on another device */
-    held.circuit_movies.delete('m-dumplings')
+    held.pools.delete('p-friday')
     await a.reload!()
     sent.length = 0
-    await a.saveMovie(DUMPLINGS)
-    expect(sent).toEqual(['insert circuit_movies m-dumplings'])
+    await a.savePool(FRIDAY)
+    expect(sent).toEqual(['insert pools p-friday'])
+  })
+})
+
+/**
+ * ⚠️ AN EDIT OF A TITLE SAYS WHAT WAS EDITED AND NO MORE (1 Jan 2027). It went as the whole row, its
+ * circuit with it, and as a new title when no board had it. So a device that had been asleep put a title
+ * that had moved back out of its circuit, and one somebody had deleted came back from the dead because
+ * somebody else had its dialog open.
+ */
+describe('an edit of a title the server has held', () => {
+  const GONE = 'Not saved — that title is gone, or isn’t yours to change any more'
+
+  it('does not say which circuit it is in, so an old board cannot undo a move', async () => {
+    held.circuit_movies.set('m-heat', { ...held.circuit_movies.get('m-heat'), group_id: null })
+    const a = createSupabaseAdapter()
+    const board = await a.load()
+    /* moved on another device, and this one has not heard */
+    held.circuit_movies.get('m-heat')!.group_id = 'g-crew'
+    expect(board.movies[0].groupId).toBeNull()
+    await a.saveMovie({ ...board.movies[0], kind: 'tv' })
+    expect(held.circuit_movies.get('m-heat')).toMatchObject({ kind: 'tv', group_id: 'g-crew' })
+  })
+
+  /* the board says so a beat later, which is when the next edit used to go as a new title */
+  it('does not bring back one that somebody deleted, before or after the board says so', async () => {
+    for (const told of [false, true]) {
+      held.circuit_movies.set('m-heat', { id: 'm-heat', title: 'Heat', group_id: 'g-crew' })
+      said.length = sent.length = 0
+      localStorage.clear()
+      const s = createCircuitStore()
+      await s.init(createSupabaseAdapter())
+      const opened = s.getState().movies[0]
+      held.circuit_movies.delete('m-heat')
+      if (told) await s.refresh()
+      await s.saveMovie({ ...opened, kind: 'tv' })
+      await new Promise((r) => setTimeout(r, 0))
+      await s.refresh()
+      expect([told, sent]).toEqual([told, ['update circuit_movies m-heat']])
+      expect(held.circuit_movies.has('m-heat')).toBe(false)
+      expect(said).toEqual([GONE])
+      expect(s.getState().movies).toEqual([])
+    }
+  })
+
+  it('nor does undoing an edit of it', async () => {
+    const s = createCircuitStore()
+    await s.init(createSupabaseAdapter())
+    await s.saveMovie({ ...s.getState().movies[0], kind: 'tv' })
+    held.circuit_movies.delete('m-heat')
+    await s.undo()
+    expect(held.circuit_movies.size).toBe(0)
+    expect(said).toEqual([GONE])
+  })
+
+  it('but undoing your own delete of it does, in the circuit it was in', async () => {
+    const s = createCircuitStore()
+    await s.init(createSupabaseAdapter())
+    await s.saveMovie({ ...s.getState().movies[0], kind: 'tv' })
+    await s.deleteMovie('m-heat')
+    await s.undo()
+    expect(held.circuit_movies.get('m-heat')).toMatchObject({ kind: 'tv', group_id: 'g-crew' })
+    /* and the edit before it is still an edit */
+    await s.undo()
+    expect(held.circuit_movies.get('m-heat')).toMatchObject({ kind: 'movie', group_id: 'g-crew' })
+    expect(said).toEqual([])
+  })
+
+  /* ⚠️ sent together, the undo went as an edit of a title that was going, and nothing came back */
+  it('and so does undoing it at once, while the delete is still out', async () => {
+    const s = createCircuitStore()
+    await s.init(createSupabaseAdapter())
+    await Promise.all([s.deleteMovie('m-heat'), s.undo()])
+    expect(sent).toEqual(['delete circuit_movies m-heat', 'insert circuit_movies m-heat'])
+    expect(held.circuit_movies.get('m-heat')).toMatchObject({ title: 'Heat', group_id: 'g-crew' })
+    expect(said).toEqual([])
   })
 })

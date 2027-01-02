@@ -3538,10 +3538,12 @@ section[id] {
  * set `opacity` and could not see the filter arrive, so it undoes `filter` beside it.
  * scripts/pressed-state.test.mjs asks that of every scoped `:disabled` opacity on a `.btn`.
  */
-/* the other two are busy and still holding the focus: see NameRow.tsx and BugReport.tsx */
+/* the others are busy and still holding the focus: see NameRow.tsx, BugReport.tsx and MoveTitle.tsx */
 .btn:disabled,
 .inst-send-form .btn[aria-disabled='true'],
-.bug-card .btn[aria-disabled='true'] {
+.bug-card .btn[aria-disabled='true'],
+.cz-move .btn[aria-disabled='true'],
+.cz-move-btn[aria-disabled='true'] {
   opacity: 0.45;
   filter: saturate(0.35);
   cursor: not-allowed;
@@ -7061,6 +7063,61 @@ button.appearance-slider-val:not(:disabled):focus-visible {
 .cz-aud.is-on {
   border-color: var(--accent, #7c6af7);
   box-shadow: inset 0 0 0 1px var(--accent, #7c6af7);
+}
+/* where a new title goes, and putting one into a circuit later (AddMovie.tsx, MoveTitle.tsx) */
+.cz-goes p,
+.cz-move-who p {
+  margin: 0.35rem 0 0;
+  font-size: 0.85rem;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.cz-move-who p + p {
+  margin-top: 0.6rem;
+}
+.cz-move {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem 0.75rem;
+  margin: 0 0 0.85rem;
+  font-size: 0.85rem;
+  overflow-wrap: anywhere;
+}
+.cz-move .btn {
+  font-size: 0.85rem;
+  padding: 0.3rem 0.75rem;
+  min-height: 36px;
+}
+.cz-move-btn {
+  min-height: 44px;
+}
+.cz-move-which {
+  display: block;
+  margin-bottom: 0.75rem;
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+.cz-move-which select {
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  margin-top: 4px;
+  padding: 0.45rem 0.6rem;
+}
+.cz-move-failed {
+  margin: 0.85rem 0 0;
+  font-weight: 600;
+}
+/* the two hold the focus and are only put there by the page, so a ring would say they can be pressed */
+.cz-move:focus,
+.cz-move-who:focus {
+  outline: none;
+}
+@media (max-width: 640px), (pointer: coarse) {
+  .cz-move .btn {
+    min-height: 44px;
+  }
 }
 .cz-pick-people {
   max-height: min(16rem, 40vh);

@@ -47,22 +47,35 @@ const fake = {
     }),
     insert: (row: Row) => {
       sent.push(`add ${String(row.id)}`)
-      return new Promise<Answer>((answer) =>
+      const answer = new Promise<Answer>((done) =>
         out.push({
-          land: () => (held.movies.set(String(row.id), row), answer({ error: null })),
-          refuse: () => answer(no('TypeError: Failed to fetch')),
+          land: () => (held.movies.set(String(row.id), row), done({ error: null })),
+          refuse: () => done(no('TypeError: Failed to fetch')),
         }),
       )
+      return Object.assign(answer, { abortSignal: () => answer })
     },
     upsert: (row: Row) => {
-      if (table !== 'circuit_ratings')
-        return request(`edit ${String(row.id)}`, () => ({ error: null }))
       return request(`rate ${String(row.movie_id)} ${String(row.score)}`, () => {
         if (!held.movies.has(String(row.movie_id)))
           return no('new row violates row-level security policy for table "circuit_ratings"')
         held.ratings.set(key(row), row)
         return { error: null }
       })
+    },
+    /* an edit of a title, which the tests refuse or answer as they do a rating */
+    update: () => {
+      let id = ''
+      const q = {
+        eq: (_col: string, v: string) => ((id = v), q),
+        select: () => q,
+        abortSignal: () => q,
+        then: (done: (a: Answer & { data: Row[] }) => unknown, fail?: (e: unknown) => unknown) =>
+          request(`edit ${id}`, () => ({ error: null }))
+            .then((a) => ({ ...a, data: [{ id }] }))
+            .then(done, fail),
+      }
+      return q
     },
     delete: () => {
       const where: Row = {}
@@ -72,10 +85,15 @@ const fake = {
         eq: (col: string, v: unknown) => ((where[col] = v), q),
         abortSignal: (s: AbortSignal) => (signals.push(s), q),
         then: (done: (a: Answer) => unknown, fail?: (e: unknown) => unknown) => {
-          const asked = request(`clear ${String(where.movie_id)}`, () => {
-            held.ratings.delete(key(where))
-            return { error: null }
-          })
+          const ofTitle = table === 'circuit_movies'
+          const asked = request(
+            ofTitle ? `drop ${String(where.id)}` : `clear ${String(where.movie_id)}`,
+            () => {
+              if (ofTitle) held.movies.delete(String(where.id))
+              else held.ratings.delete(key(where))
+              return { error: null }
+            },
+          )
           for (const s of signals) asked.abortSignal(s)
           return asked.then(done, fail)
         },
@@ -314,6 +332,40 @@ describe('several writes of one rating', () => {
     expect(sent).toEqual(['add m-fargo'])
     expect(new Set(said)).toEqual(new Set(['Not saved — check your connection']))
     expect(now(s)).toEqual([])
+  })
+})
+
+describe('a rating given while its title is being edited', () => {
+  it('goes after the edit, and goes all the same when the edit does not land', async () => {
+    const a = createSupabaseAdapter()
+    await a.load()
+    holding = true
+    const edited = a.saveMovie({ id: 'm-heat', title: 'Heat', kind: 'tv', ratings: {} })
+    const rated = a.saveRating(rating('m-heat', 82))
+    await settle()
+    expect(sent).toEqual(['edit m-heat'])
+    answers[0](no('TypeError: Failed to fetch'))
+    await expect(edited).rejects.toThrow('Failed to fetch')
+    await settle()
+    answers[1]()
+    await rated
+    expect(sent).toEqual(['edit m-heat', 'rate m-heat 82'])
+    expect([...held.ratings.values()].map((r) => r.score)).toEqual([82])
+  })
+})
+
+/* ⚠️ sent together, the drop could land first and take away nothing, and the title stayed for good */
+describe('a title taken back before it is there', () => {
+  it('is dropped after it lands, and not before', async () => {
+    const s = await open()
+    const all = [s.saveMovie(FARGO), s.undo()]
+    await settle()
+    expect(sent).toEqual(['add m-fargo'])
+    out[0].land()
+    await Promise.all(all)
+    expect(sent).toEqual(['add m-fargo', 'drop m-fargo'])
+    expect([...held.movies.keys()]).toEqual(['m-heat'])
+    expect(said).toEqual([])
   })
 })
 
