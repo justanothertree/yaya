@@ -236,7 +236,10 @@ export async function submitScore(
     p_game_mode: entry.gameMode || 'survival',
     p_apples: entry.applesEaten ?? null,
     p_time: entry.timeElapsed ?? null,
-    p_created_at: entry.date,
+    /* ⚠️ NO TIME IS SENT. submit_score still has a `p_created_at`, for tabs opened before this, and
+       without it a run is filed under the database's own now(). A browser's clock can be wrong, and
+       a slow one filed the run on another day: missing from Today, and above an equal score.
+       `entry.date` is for the copy kept on this device (OPEN-DECISIONS §110). */
   }
   if (name && client && url && anon) {
     try {
