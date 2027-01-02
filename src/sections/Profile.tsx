@@ -1466,7 +1466,9 @@ export function Profile({ authed, username }: { authed: boolean; username?: stri
 
   /**
    * ⚠️ `movies_rated` IS NOT EVERY RATING. It is films, on the boards of circuits you both share, so
-   * somebody who has only rated beers has 0 there. (From 3 Nov to 31 Dec 2026 it was 0 for every
+   * somebody who has only rated beers has 0 there. So does somebody in no circuit, on their own page
+   * too, until §113's SQL is applied; from then your own page counts your films in no circuit, and
+   * nobody else's page or view of yours changes. (From 3 Nov to 31 Dec 2026 it was 0 for every
    * member: it counted an old map that had been emptied. §94, §101.) list_achievements counts every
    * rating, behind the same visibility check, and this page already reads it.
    */
@@ -2088,10 +2090,12 @@ export function Profile({ authed, username }: { authed: boolean; username?: stri
               <strong style={{ fontSize: '1.6rem' }}>{p.movies_rated}</strong>{' '}
               {/* ⚠️ "your" needs a you. Signed out there is no shared circuit to be counted
                 against, and the demo answers a member the same way, so there the number is simply
-                how many they have rated: of every kind, until §108's SQL is applied. */}
+                how many they have rated: of every kind, until §108's SQL is applied.
+                ⚠️ And "shared" needs somebody else. On your own page your films in no circuit are
+                counted too, once §113's is, so it says how many and not where. */}
               <span className="muted">
                 {p.movies_rated === 1 ? 'movie' : 'movies'} rated
-                {authed && !demo && ' in your shared circuits'}
+                {authed && !demo && !p.is_me && ' in your shared circuits'}
               </span>
             </p>
           </div>

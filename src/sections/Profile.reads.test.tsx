@@ -2320,18 +2320,55 @@ describe('a rating saved while a profile is open', () => {
 describe('the Movies card', () => {
   const ME = { ...BO_FIELDS(), is_me: true }
 
+  /** the card's words after its number, or null with no card on the page */
+  const words = () =>
+    screen.queryByText('🎬 Movies', { selector: 'h3' })?.closest('.card')?.querySelector('.muted')
+      ?.textContent ?? null
+
   it('says "1 movie rated" on a member’s page, and keeps the plural for more', async () => {
-    answers.get_member_profile = [ok({ ...ME, movies_rated: 1 })]
+    answers.get_member_profile = [ok({ ...BO, movies_rated: 1 })]
     const view = render(<Profile authed />)
     await settle()
-    expect(screen.getByText('movie rated in your shared circuits')).toBeTruthy()
-    expect(screen.queryByText('movies rated in your shared circuits')).toBeNull()
+    expect(words()).toBe('movie rated in your shared circuits')
     view.unmount()
-    answers.get_member_profile = [ok({ ...ME, movies_rated: 2 })]
+    answers.get_member_profile = [ok({ ...BO, movies_rated: 2 })]
     render(<Profile authed />)
     await settle()
-    expect(screen.getByText('movies rated in your shared circuits')).toBeTruthy()
-    expect(screen.queryByText('movie rated in your shared circuits')).toBeNull()
+    expect(words()).toBe('movies rated in your shared circuits')
+  })
+
+  /* Your own films in no circuit are counted on your own page and nowhere else, once §113's SQL is
+     applied. There is nobody you share those with, and before it the count is of films in your
+     circuits. So there it says how many, and not where: right with that SQL and without it. */
+  it('does not say "in your shared circuits" on your own page', async () => {
+    const club = [{ name: 'Film club', people: ['Ev'] }]
+    for (const shared_circuits of [club, []]) {
+      for (const [movies_rated, says] of [
+        [1, 'movie rated'],
+        [4, 'movies rated'],
+      ] as const) {
+        answers.get_member_profile = [ok({ ...ME, shared_circuits, movies_rated })]
+        const view = render(<Profile authed />)
+        await settle()
+        expect(words()).toBe(says)
+        view.unmount()
+      }
+    }
+  })
+
+  it('is drawn for somebody in no circuit who has rated, and not for 0', async () => {
+    answers.get_member_profile = [ok({ ...ME, movies_rated: 2 })]
+    const view = render(<Profile authed />)
+    await settle()
+    expect(within(card(/^🎬 Movies$/) as HTMLElement).getByText('2')).toBeTruthy()
+    expect(screen.queryByText(/Circuits together/)).toBeNull()
+    /* and the line under the cards says what is missing, which ratings are not */
+    expect(screen.getByText(/no circuits yet/).textContent).not.toContain('ratings')
+    view.unmount()
+    answers.get_member_profile = [ok(ME)]
+    render(<Profile authed />)
+    await settle()
+    expect(words()).toBeNull()
   })
 
   it('says "1 movie rated" signed out and on the demo', async () => {
