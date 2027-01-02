@@ -1,49 +1,66 @@
-// Full-richness movie rating sheet: score + vibes + sentiment + rewatch + recommend
-// + tip-of-the-cap + tags + hot-take, for one person on one movie. Writes via the store.
-import { useEffect, useMemo, useState } from 'react'
+// The rating dialog, for one person on one title: the score first, and everything optional (vibes,
+// gut reaction, again, recommend, tips, tags, a note, a photo) behind "Add more". Writes via the store.
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
 import { circuitStore, useCircuit } from '../store'
 import { ratingId } from '../types'
 import type { Movie, MovieReview } from '../types'
 import { Modal } from './Modal'
 import { BoardLoad } from './BoardLoad'
-import { mayRateSave, mustReseed, type RateSeed } from '../rateSheet'
-import { AddPicture } from '../../pictures/AddPicture'
+import {
+  extrasIn,
+  mayRateSave,
+  mustReseed,
+  whatSaveDoes,
+  type RateFields,
+  type RateSeed,
+  type SaveDoes,
+} from '../rateSheet'
+import { RateScore } from './RateScore'
+import { tipsFor, wordsFor } from './rateWords'
+import { AddPicture, type PictureProgress } from '../../pictures/AddPicture'
 import { useSeenPicture } from '../../pictures/seen'
 import { useBigPicture } from '../../pictures/useBigPicture'
 import { setRatingPicture } from '../picture'
+import { showToast } from '../toast'
 import { ratingsChanged } from '../../profile/profileReads'
-import {
-  MV_ICONS,
-  REC,
-  REWATCH,
-  SENTIMENT,
-  TAG_PRESETS,
-  TIPS,
-  scoreColor,
-  useMoviesWithRatings,
-} from './movieMeta'
+import { MV_ICONS, REC, REWATCH, SENTIMENT, scoreColor, useMoviesWithRatings } from './movieMeta'
 import { peekPersistedUserId } from '../../finance/auth'
 import { personInk } from '../personInk'
+import './MovieRate.css'
 
-const sectionLabel: React.CSSProperties = {
-  fontSize: '0.72rem',
-  fontWeight: 700,
-  textTransform: 'uppercase',
-  letterSpacing: '0.06em',
-  opacity: 0.6,
-  margin: '0.9rem 0 0.4rem',
+/** one of the optional questions: its name is over it, and is what a screen reader calls the group */
+function Part({ name, hint, children }: { name: string; hint?: string; children: ReactNode }) {
+  const id = useId()
+  return (
+    <div
+      className="rate-part"
+      role="group"
+      aria-labelledby={id}
+      aria-describedby={hint ? id + 'hint' : undefined}
+    >
+      <div className="rate-label" id={id}>
+        {name}
+      </div>
+      {hint && (
+        <p className="rate-hint" id={id + 'hint'}>
+          {hint}
+        </p>
+      )}
+      {children}
+    </div>
+  )
 }
 
 function Chip({
   on,
   onClick,
+  onContextMenu,
   children,
-  color,
 }: {
   on: boolean
   onClick: () => void
-  children: React.ReactNode
-  color?: string
+  onContextMenu?: (e: React.MouseEvent) => void
+  children: ReactNode
 }) {
   /* ⚠️ `aria-pressed` IS THE ONLY PLACE ON/OFF IS SAID IN WORDS. The fill is colour alone, and
      every group in the sheet is made of these — so a screen reader heard five plain buttons under
@@ -51,23 +68,29 @@ function Chip({
   return (
     <button
       type="button"
+      className="rate-chip"
       onClick={onClick}
+      onContextMenu={onContextMenu}
       aria-pressed={on}
-      style={{
-        border: `1px solid ${on ? color || 'var(--accent, #7c6af7)' : 'var(--b2, rgba(127,127,127,0.35))'}`,
-        background: on ? color || 'var(--accent, #7c6af7)' : 'transparent',
-        color: on ? '#fff' : 'inherit',
-        borderRadius: 999,
-        padding: '4px 10px',
-        fontSize: '0.8rem',
-        fontWeight: 600,
-        cursor: 'pointer',
-        lineHeight: 1.3,
-      }}
     >
       {children}
     </button>
   )
+}
+
+/** what Save would do, said beside it whenever that is not simply saving what is on screen */
+const SAVE_SAYS: Record<SaveDoes, string> = {
+  saves: '',
+  'saves with no score': 'It will save with no score.',
+  removes: 'Nothing is left, so Save takes this rating away.',
+  nothing: 'Nothing to save yet.',
+}
+const NO_PHOTO: PictureProgress = { at: 'none', failed: false }
+const photoSays = ({ at, failed }: PictureProgress, waiting: boolean): string => {
+  if (at === 'sending')
+    return waiting ? 'Waiting for your photo, then this saves.' : 'Your photo is going up.'
+  if (failed) return 'Your photo was not added. Try it again under Add more.'
+  return at === 'chosen' ? 'Your photo is not added yet. Press Keep it under Add more.' : ''
 }
 
 type RateProps = {
@@ -102,7 +125,18 @@ export function MovieRate(props: RateProps) {
   useEffect(() => {
     if (mustReseed(seed, unloaded)) setSeed((s) => ({ gen: s.gen + 1, fromLoadedBoard: true }))
   }, [seed, unloaded])
-  return <RateForm key={seed.gen} {...props} movie={live} canSave={mayRateSave(seed, unloaded)} />
+  /* out here so that filling the form again leaves the fold as it was */
+  const [more, setMore] = useState(false)
+  return (
+    <RateForm
+      key={seed.gen}
+      {...props}
+      movie={live}
+      canSave={mayRateSave(seed, unloaded)}
+      more={more}
+      onMore={() => setMore((m) => !m)}
+    />
+  )
 }
 
 function RateForm({
@@ -112,9 +146,11 @@ function RateForm({
   color,
   onClose,
   canSave,
-}: RateProps & { canSave: boolean }) {
+  more,
+  onMore,
+}: RateProps & { canSave: boolean; more: boolean; onMore: () => void }) {
   const existing = movie.ratings[personId]
-  const isMovie = (movie.kind ?? 'movie') === 'movie'
+  const words = wordsFor(movie.kind)
   const rv = existing?.review ?? {}
   const [score, setScore] = useState<number | null>(existing?.score ?? null)
   const [icons, setIcons] = useState<string[]>(existing?.icons ?? [])
@@ -125,6 +161,11 @@ function RateForm({
   const [tags, setTags] = useState<string[]>(rv.tags ?? [])
   const [note, setNote] = useState(rv.note ?? '')
   const [customTag, setCustomTag] = useState('')
+  /* what it came with, and every tag typed since: a chip taken off stays where it was, to be put
+     back, rather than going from under the finger with the focus in it */
+  const [cameWith] = useState({ tips, tags })
+  const [typedTags, setTypedTags] = useState<string[]>([])
+  const moreId = useId()
   /**
    * ⚠️ HELD HERE AND ATTACHED AFTER THE SAVE, because circuit_rating_picture refuses an
    * attachment to a rating that does not exist yet — "no such rating", which is the right answer
@@ -134,6 +175,9 @@ function RateForm({
   const [picture, setPicture] = useState<string | null>(existing?.picture ?? null)
   const shot = useSeenPicture(picture)
   const bigPicture = useBigPicture()
+  const [photo, setPhoto] = useState(NO_PHOTO)
+  /** Save was pressed with a photo still on its way up */
+  const [waiting, setWaiting] = useState(false)
 
   // this person's other rated movies, ranked — to show where the current score lands
   /* ⚠️ merged: on the raw list this ranking was always empty for a signed-in rater, so the
@@ -152,31 +196,54 @@ function RateForm({
   const toggle = (arr: string[], set: (v: string[]) => void, v: string) =>
     set(arr.includes(v) ? arr.filter((x) => x !== v) : [...arr, v])
 
-  // vibes stack: the same reaction can be added multiple times (🔥×3). icons is a flat
-  // list with repeats; click adds one, right-click removes one.
+  /* vibes stack: the same reaction can be there several times (🔥×3). icons is a flat list with
+     repeats: a tap puts one on or takes them all off, ＋ adds another, right-click takes one off */
   const iconCount = (id: string) => icons.filter((x) => x === id).length
   // functional updaters so rapid repeats accumulate (don't read a stale `icons`)
   const addIcon = (id: string) => setIcons((prev) => [...prev, id])
+  const tapIcon = (id: string) =>
+    setIcons((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]))
   const removeIcon = (id: string) =>
     setIcons((prev) => {
       const i = prev.indexOf(id)
       return i < 0 ? prev : [...prev.slice(0, i), ...prev.slice(i + 1)]
     })
+  const addTag = () => {
+    const t = customTag.trim().toLowerCase()
+    if (!t) return
+    toggle(tags, setTags, t)
+    setTypedTags((prev) => [...prev, t])
+    setCustomTag('')
+  }
 
-  const save = () => {
+  const form: RateFields = {
+    score,
+    icons,
+    sentiment,
+    rewatch,
+    rec,
+    tips,
+    tags,
+    note,
+    picture,
+  }
+  const extras = extrasIn(form)
+  const tipChips = tipsFor(movie.kind, cameWith.tips)
+
+  /** `hung` is the photo to hang on it: the one in the form, or the one that has just landed */
+  const write = (hung: string | null) => {
     if (!canSave) return
-    const review: MovieReview = { sentiment, rewatch, rec, tips, tags, note: note.trim() }
-    const reviewEmpty =
-      sentiment == null &&
-      rewatch == null &&
-      rec == null &&
-      !tips.length &&
-      !tags.length &&
-      !review.note
-    /* ⚠️ A PHOTOGRAPH IS CONTENT. Without it in this test, attaching a picture and nothing else
-       counted as "empty", so Save deleted the row — and the attachment with it, since the column
-       lives on the row. A photo of the place you ate is a rating of it. */
-    const allEmpty = score == null && !icons.length && reviewEmpty && !picture
+    const does = whatSaveDoes({ ...form, picture: hung }, !!existing)
+    if (does === 'removes')
+      void circuitStore.deleteRating(ratingId(movie.id, personId)).then(ratingsChanged)
+    else if (does !== 'nothing') void keep(hung)
+    onClose()
+  }
+  const keep = async (hung: string | null) => {
+    /* ⚠️ OVER WHAT WAS THERE, so a part of a review this dialog does not ask about is not dropped
+       because somebody opened it and pressed Save (CLAUDE.md §8) */
+    const review: MovieReview = { ...rv, sentiment, rewatch, rec, tips, tags, note: note.trim() }
+    const reviewed = extrasIn({ ...form, icons: [], picture: null }) > 0
     /**
      * ⚠️ ONE ROW, NOT THE WHOLE FILM. This used to be
      *     saveMovie({ ...movie, ratings: { ...movie.ratings, [personId]: … } })
@@ -186,92 +253,84 @@ function RateForm({
      * Reviewing at the same time is the normal case here, so the write had to stop being able to
      * reach anybody else's work. The policies enforce the same thing server-side.
      */
-    const id = ratingId(movie.id, personId)
-    if (allEmpty) {
-      void circuitStore.deleteRating(id).then(ratingsChanged)
-      onClose()
-      return
+    await circuitStore.saveRating({
+      id: ratingId(movie.id, personId),
+      movieId: movie.id,
+      userId: personId,
+      score,
+      icons: icons.length ? icons : undefined,
+      review: reviewed ? review : undefined,
+    })
+    /* ⚠️ ONLY WHEN IT CHANGED. saveRating does not touch the column, so an unchanged
+       attachment needs no round trip — and sending one on every Save would mean a rating
+       opened and closed rewrote a photograph it never looked at. */
+    if (hung !== (existing?.picture ?? null)) {
+      const bad = await setRatingPicture(movie.id, hung).catch(() => ({ why: 'not sent' }))
+      /* the dialog has gone, so the page says it. A first rating that was refused has no row to
+         hang a photo on, and the store has just said why: this must not talk over that. */
+      if (bad && bad.why !== 'no such rating')
+        showToast(hung ? 'Your photo was not added' : 'Your photo was not taken off')
     }
-    void (async () => {
-      await circuitStore.saveRating({
-        id,
-        movieId: movie.id,
-        userId: personId,
-        score,
-        icons: icons.length ? icons : undefined,
-        review: reviewEmpty ? undefined : review,
-      })
-      /* ⚠️ ONLY WHEN IT CHANGED. saveRating does not touch the column, so an unchanged
-         attachment needs no round trip — and sending one on every Save would mean a rating
-         opened and closed rewrote a photograph it never looked at. */
-      if (picture !== (existing?.picture ?? null)) await setRatingPicture(movie.id, picture)
-      /* once it is on the server, so a profile open beside this counts it — see profileReads */
-      ratingsChanged()
-    })()
-    onClose()
+    /* once it is on the server, so a profile open beside this counts it — see profileReads */
+    ratingsChanged()
   }
+
+  /**
+   * ⚠️ A PHOTO STILL GOING UP IS WAITED FOR. Save used to close the dialog over it: the picture landed
+   * in the gallery with no rating to hang on, and the rating was saved without it. What it waits with
+   * is the form as it is when the photo lands, which is why this is the latest render's and not the
+   * one that pressed Keep it.
+   */
+  const latest = useRef({ waiting, write })
+  latest.current = { waiting, write }
+  useEffect(
+    () => () => {
+      /* cancelled: a photo landing after this has nothing to save */
+      latest.current.waiting = false
+    },
+    [],
+  )
+  const onKept = ({ id }: { id: string }) => {
+    setPicture(id)
+    setPhoto(NO_PHOTO)
+    setWaiting(false)
+    if (latest.current.waiting) latest.current.write(id)
+  }
+  const onProgress = (p: PictureProgress) => {
+    setPhoto(p)
+    if (p.at !== 'sending') setWaiting(false)
+  }
+  const save = () => (photo.at === 'sending' ? setWaiting(true) : write(picture))
 
   return (
     <Modal
       title={
-        <span>
+        <span className="rate-title">
           <span style={{ color: personInk(color) }}>{personName}</span>
           <span style={{ opacity: 0.6, fontWeight: 400 }}> · {movie.title}</span>
         </span>
       }
       onClose={onClose}
       footer={
-        <>
+        <div className="rate-foot">
+          {/* ⚠️ DOWN HERE, WHERE IT IS SEEN WHATEVER IS FOLDED OR SCROLLED AWAY */}
+          <p className="rate-says" role="status">
+            {[photoSays(photo, waiting), SAVE_SAYS[whatSaveDoes(form, !!existing)]]
+              .filter(Boolean)
+              .join(' ')}
+          </p>
           <button className="btn btn-ghost" onClick={onClose}>
             Cancel
           </button>
-          <button
-            className="btn"
-            onClick={save}
-            disabled={!canSave}
-            style={{
-              background: 'var(--accent, #7c6af7)',
-              color: 'var(--btn-text)',
-              borderColor: 'transparent',
-            }}
-          >
+          <button className="btn" onClick={save} disabled={!canSave}>
             Save
           </button>
-        </>
+        </div>
       }
     >
       {/* why Save is off, said where Save is — the room's own notice is behind this sheet */}
       <BoardLoad what="the ratings" />
-      {/* score — the caption above is a <div>, not a <label>, so each control is named itself:
-          unnamed, the slider was read as "slider, 0" and the box by its placeholder, "–" */}
-      <div style={sectionLabel}>Score</div>
-      <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-        <input
-          type="range"
-          min={0}
-          max={100}
-          value={score ?? 0}
-          aria-label="Score out of 100"
-          onChange={(e) => setScore(Number(e.target.value))}
-          style={{ flex: 1, accentColor: scoreColor(score) }}
-        />
-        <input
-          type="number"
-          min={0}
-          max={100}
-          value={score ?? ''}
-          placeholder="–"
-          aria-label="Score out of 100"
-          onChange={(e) => setScore(e.target.value === '' ? null : Number(e.target.value))}
-          style={{
-            width: 64,
-            textAlign: 'center',
-            fontWeight: 800,
-            padding: '0.3rem',
-            color: scoreColor(score),
-          }}
-        />
-      </div>
+      <RateScore score={score} onScore={setScore} />
 
       {/* live ranking context: where this score lands among this person's other movies */}
       {ranked.length > 0 &&
@@ -289,7 +348,7 @@ function RateForm({
           ]
           return (
             <>
-              <div style={sectionLabel}>Where it ranks for {personName}</div>
+              <div className="rate-label">Where it ranks for {personName}</div>
               <div
                 style={{
                   background: 'var(--b1, rgba(127,127,127,0.07))',
@@ -353,180 +412,180 @@ function RateForm({
           )
         })()}
 
-      {/* vibes — stack the same reaction by clicking again */}
-      <div style={sectionLabel}>
-        Vibes (optional){' '}
-        <span className="muted" style={{ fontWeight: 400, textTransform: 'none' }}>
-          — click to add, right-click to remove
-        </span>
-      </div>
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.4rem' }}>
-        {MV_ICONS.map((ic) => {
-          const n = iconCount(ic.id)
-          return (
-            <button
-              key={ic.id}
-              type="button"
-              title={`${ic.label} — click +1, right-click −1`}
-              onClick={() => addIcon(ic.id)}
-              onContextMenu={(e) => {
-                e.preventDefault()
-                removeIcon(ic.id)
-              }}
-              style={{
-                fontSize: '1.2rem',
-                padding: '2px 7px',
-                borderRadius: 8,
-                cursor: 'pointer',
-                border: `1px solid ${n > 0 ? 'var(--accent, #7c6af7)' : 'transparent'}`,
-                background: n > 0 ? 'var(--b1, rgba(124,106,247,0.15))' : 'transparent',
-                opacity: n > 0 ? 1 : 0.5,
-              }}
-            >
-              {ic.emoji}
-              {n > 1 && (
-                <sup style={{ fontSize: '0.6rem', fontWeight: 700, marginLeft: 1 }}>{n}</sup>
-              )}
-            </button>
-          )
-        })}
-      </div>
+      {/* ⚠️ ONE NAME WHETHER IT IS OPEN OR SHUT, and `aria-expanded` says which. The count is why a
+          rating that has extras does not have to open by itself: the score still comes first, and
+          nobody is left thinking their note has gone. */}
+      <button
+        type="button"
+        className="btn btn-ghost rate-more"
+        aria-expanded={more}
+        aria-controls={moreId}
+        onClick={onMore}
+      >
+        <span aria-hidden>{more ? '▾' : '▸'}</span> Add more
+        {extras > 0 && ` · ${extras} added`}
+      </button>
 
-      {/* gut reaction */}
-      <div style={sectionLabel}>Gut reaction</div>
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.4rem' }}>
-        {SENTIMENT.map((s, i) => (
-          <Chip
-            key={i}
-            on={sentiment === i}
-            onClick={() => setSentiment(sentiment === i ? null : i)}
-          >
-            {s.e} {s.l}
-          </Chip>
-        ))}
-      </div>
+      {/* ⚠️ HIDDEN, NOT TAKEN OUT. A photo on its way up, or chosen and not kept yet, lives in the
+          control in here, and a control that is taken out forgets it. */}
+      <div id={moreId} hidden={!more}>
+        <Part name="Vibes" hint="Tap to add, tap again to take it off. ＋ adds the same one again.">
+          <div className="rate-chips">
+            {MV_ICONS.map((ic) => {
+              const n = iconCount(ic.id)
+              return (
+                <span key={ic.id} className="rate-vibe">
+                  <Chip
+                    on={n > 0}
+                    onClick={() => tapIcon(ic.id)}
+                    onContextMenu={(e) => {
+                      e.preventDefault()
+                      removeIcon(ic.id)
+                    }}
+                  >
+                    {ic.emoji} {ic.label}
+                    {n > 1 && ` ×${n}`}
+                  </Chip>
+                  {n > 0 && (
+                    <button
+                      type="button"
+                      className="rate-chip rate-another"
+                      aria-label={`Another ${ic.label}`}
+                      onClick={() => addIcon(ic.id)}
+                    >
+                      ＋
+                    </button>
+                  )}
+                </span>
+              )
+            })}
+          </div>
+        </Part>
 
-      {/* do it again — "watch" for movies, generic elsewhere */}
-      <div style={sectionLabel}>{isMovie ? 'Watch it again?' : 'Again?'}</div>
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.4rem' }}>
-        {REWATCH.map((rw) => (
-          <Chip
-            key={rw.v}
-            on={rewatch === rw.v}
-            onClick={() => setRewatch(rewatch === rw.v ? null : rw.v)}
-          >
-            {rw.e} {rw.l}
-          </Chip>
-        ))}
-      </div>
-
-      {/* recommend */}
-      <div style={sectionLabel}>Recommend?</div>
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.4rem' }}>
-        {REC.map((rc) => (
-          <Chip key={rc.v} on={rec === rc.v} onClick={() => setRec(rec === rc.v ? null : rc.v)}>
-            {rc.e} {rc.l}
-          </Chip>
-        ))}
-      </div>
-
-      {/* tip of the cap — soundtrack/plot/cinematography only make sense for movies */}
-      {isMovie && (
-        <>
-          <div style={sectionLabel}>🎩 Tip of the cap</div>
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.4rem' }}>
-            {TIPS.map((t) => (
-              <Chip key={t.id} on={tips.includes(t.id)} onClick={() => toggle(tips, setTips, t.id)}>
-                {t.e} {t.l}
+        <Part name="Gut reaction">
+          <div className="rate-chips">
+            {SENTIMENT.map((s, i) => (
+              <Chip
+                key={i}
+                on={sentiment === i}
+                onClick={() => setSentiment(sentiment === i ? null : i)}
+              >
+                {s.e} {s.l}
               </Chip>
             ))}
           </div>
-        </>
-      )}
+        </Part>
 
-      {/* tags */}
-      <div style={sectionLabel}>Tags</div>
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.4rem' }}>
-        {[...new Set([...TAG_PRESETS, ...tags])].map((t) => (
-          <Chip key={t} on={tags.includes(t)} onClick={() => toggle(tags, setTags, t)}>
-            {t}
-          </Chip>
-        ))}
-      </div>
-      <div style={{ display: 'flex', gap: '0.4rem', marginTop: '0.5rem' }}>
-        <input
-          value={customTag}
-          placeholder="add a custom tag…"
-          onChange={(e) => setCustomTag(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' && customTag.trim()) {
-              toggle(tags, setTags, customTag.trim().toLowerCase())
-              setCustomTag('')
-            }
-          }}
-          style={{ flex: 1, padding: '0.35rem 0.5rem' }}
-        />
-        <button
-          className="btn"
-          onClick={() => {
-            if (customTag.trim()) {
-              toggle(tags, setTags, customTag.trim().toLowerCase())
-              setCustomTag('')
-            }
-          }}
-        >
-          Add
-        </button>
-      </div>
+        <Part name={words.again}>
+          <div className="rate-chips">
+            {REWATCH.map((rw) => (
+              <Chip
+                key={rw.v}
+                on={rewatch === rw.v}
+                onClick={() => setRewatch(rewatch === rw.v ? null : rw.v)}
+              >
+                {rw.e} {words.answers[rw.v]}
+              </Chip>
+            ))}
+          </div>
+        </Part>
 
-      {/* hot take */}
-      <div style={sectionLabel}>Hot take</div>
-      <textarea
-        value={note}
-        placeholder="a line or two…"
-        onChange={(e) => setNote(e.target.value)}
-        rows={3}
-        style={{ width: '100%', padding: '0.5rem', resize: 'vertical', fontFamily: 'inherit' }}
-      />
+        <Part name={words.recommend}>
+          <div className="rate-chips">
+            {REC.map((rc) => (
+              <Chip key={rc.v} on={rec === rc.v} onClick={() => setRec(rec === rc.v ? null : rc.v)}>
+                {rc.e} {rc.l}
+              </Chip>
+            ))}
+          </div>
+        </Part>
 
-      {/**
-       * ⚠️ ONLY WITH AN ACCOUNT, and `canRateAs` is not that check. It is `!me || raterId === me`
-       * — signed out can rate anybody, deliberately, because the public board is a playground.
-       * A photograph is different: it goes to an ACCOUNT's gallery through an RPC that refuses
-       * `auth.uid() is null`. Seen in the pane on the signed-out board, which offered "+ Add a
-       * photo" and a file picker for an upload that could only answer "not authenticated".
-       */}
-      {peekPersistedUserId() ? (
-        <>
-          {/* a photograph of it */}
-          <div style={sectionLabel}>Photo</div>
-          {picture ? (
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
-              {shot ? (
-                /* ⚠️ A BUTTON, NOT AN IMG WITH AN onClick. A 72px thumbnail that enlarges is a
-                   control, so it needs to be reachable by keyboard and to say what it does —
-                   this shipped yesterday as a bare <img> with no handler at all, so the only
-                   copy of the photograph anybody could see was 72px tall. */
-                <button
-                  type="button"
-                  className="btn btn-ghost pics-zoom"
-                  aria-label="See this photo full size"
-                  onClick={() => bigPicture.open(shot.url, shot.alt)}
+        {tipChips.length > 0 && (
+          <Part name="🎩 Tip of the cap">
+            <div className="rate-chips">
+              {tipChips.map((t) => (
+                <Chip
+                  key={t.id}
+                  on={tips.includes(t.id)}
+                  onClick={() => toggle(tips, setTips, t.id)}
                 >
-                  <img src={shot.thumbUrl} alt={shot.alt ?? ''} />
-                </button>
-              ) : (
-                <span className="muted">finding it…</span>
-              )}
-              <button className="btn btn-ghost" onClick={() => setPicture(null)}>
-                Remove
-              </button>
+                  {t.e} {t.l}
+                </Chip>
+              ))}
             </div>
-          ) : (
-            <AddPicture label="+ Add a photo" onKept={(k) => setPicture(k.id)} />
-          )}
-        </>
-      ) : null}
+          </Part>
+        )}
+
+        <Part name="Tags">
+          <div className="rate-chips">
+            {[...new Set([...words.tags, ...cameWith.tags, ...typedTags])].map((t) => (
+              <Chip key={t} on={tags.includes(t)} onClick={() => toggle(tags, setTags, t)}>
+                {t}
+              </Chip>
+            ))}
+          </div>
+          <div className="rate-own">
+            <input
+              value={customTag}
+              placeholder="add a custom tag…"
+              aria-label="Your own tag"
+              onChange={(e) => setCustomTag(e.target.value)}
+              onKeyDown={(e) => e.key === 'Enter' && addTag()}
+            />
+            <button type="button" className="btn btn-ghost" onClick={addTag}>
+              Add
+            </button>
+          </div>
+        </Part>
+
+        <Part name="Hot take">
+          <textarea
+            className="rate-note"
+            value={note}
+            placeholder={words.note}
+            aria-label="Hot take"
+            onChange={(e) => setNote(e.target.value)}
+            rows={3}
+          />
+        </Part>
+
+        {/**
+         * ⚠️ ONLY WITH AN ACCOUNT, and `canRateAs` is not that check. It is `!me || raterId === me`
+         * — signed out can rate anybody, deliberately, because the public board is a playground.
+         * A photograph is different: it goes to an ACCOUNT's gallery through an RPC that refuses
+         * `auth.uid() is null`. Seen in the pane on the signed-out board, which offered "+ Add a
+         * photo" and a file picker for an upload that could only answer "not authenticated".
+         */}
+        {peekPersistedUserId() ? (
+          <Part name="Photo">
+            {picture ? (
+              <div className="rate-photo">
+                {shot ? (
+                  /* ⚠️ A BUTTON, NOT AN IMG WITH AN onClick. A 72px thumbnail that enlarges is a
+                     control, so it needs to be reachable by keyboard and to say what it does —
+                     this shipped yesterday as a bare <img> with no handler at all, so the only
+                     copy of the photograph anybody could see was 72px tall. */
+                  <button
+                    type="button"
+                    className="btn btn-ghost pics-zoom"
+                    aria-label="See this photo full size"
+                    onClick={() => bigPicture.open(shot.url, shot.alt)}
+                  >
+                    <img src={shot.thumbUrl} alt={shot.alt ?? ''} />
+                  </button>
+                ) : (
+                  <span className="muted">finding it…</span>
+                )}
+                <button type="button" className="btn btn-ghost" onClick={() => setPicture(null)}>
+                  Remove
+                </button>
+              </div>
+            ) : (
+              <AddPicture label="+ Add a photo" onKept={onKept} onProgress={onProgress} />
+            )}
+          </Part>
+        ) : null}
+      </div>
       {bigPicture.viewer}
     </Modal>
   )
